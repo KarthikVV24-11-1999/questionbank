@@ -3,7 +3,7 @@ import { ROLES } from '../../../../platform/auth/roles.js';
 import type { ExamChoice, LearnerProfile } from '../../domain/learner-profile.js';
 import { err, ok } from '../../domain/result.js';
 import { applicationError, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, CurriculumSource, LearnerProfileStore } from '../ports.js';
+import type { ApplicationContext, CurriculumSource, LearnerProfileStore, ScopeNode } from '../ports.js';
 import {
   GetLearnerProfileHandler,
   GetLearnerScopeHandler,
@@ -44,7 +44,7 @@ function memoryStore() {
 
 /** Curriculum as a script: the taxonomy version the exam resolves to is whatever the test sets, and every read is counted. */
 function curriculum() {
-  const state = { taxonomy: T1, resolveFails: null as ApplicationError | null, optionsFail: null as ApplicationError | null, calls: [] as string[] };
+  const state = { taxonomy: T1, syllabus: [{ nodeId: 'mech', parentNodeId: null, displayName: 'Mechanics', depth: 0 }] as ScopeNode[], resolveFails: null as ApplicationError | null, optionsFail: null as ApplicationError | null, calls: [] as string[] };
   const source: CurriculumSource = {
     examOptions: async () => (state.optionsFail ? err(state.optionsFail) : ok([{ examCode: 'JEE_MAIN', displayName: 'JEE Main', years: ['2027'] }])),
     resolveExam: async (examCode, targetYear) => {
@@ -55,12 +55,12 @@ function curriculum() {
     },
     scopeOptions: async (taxonomyVersionId) => {
       state.calls.push(`scopeOptions ${taxonomyVersionId}`);
-      return ok({ taxonomyVersionId, conceptTotal: 10, nodes: [{ nodeId: 'mech', parentNodeId: null, displayName: 'Mechanics', depth: 0 }] });
+      return ok({ taxonomyVersionId, conceptTotal: 10, nodes: state.syllabus });
     },
     resolveScope: async (taxonomyVersionId, nodeIds) => {
       state.calls.push(`resolveScope ${taxonomyVersionId} ${nodeIds.join(',')}`);
       // a node belongs to one version: the chapters of the new version are not the old one's
-      const known = taxonomyVersionId === T1 ? ['mech', 'optics'] : ['new-mech'];
+      const known = taxonomyVersionId === T1 ? ['mech', 'optics', 'kin'] : ['new-mech'];
       const unknown = nodeIds.filter((id) => !known.includes(id));
       if (unknown.length > 0) return err(applicationError('NotFound', 'SCOPE_NODES_UNKNOWN', `no node ${unknown.join(', ')}`));
       return ok({ conceptIdentityIds: nodeIds.flatMap((id) => [`${id}-c1`, `${id}-c2`]), conceptTotal: 10 });
@@ -231,6 +231,25 @@ describe('the scope (FR-STU-02)', () => {
     const { update, options } = await chosen();
     value(await update.handle({ scopeNodeIds: ['mech'] }, asLearner()));
     expect(value(await options.handle({}, asLearner()))).toEqual({ taxonomyVersionId: T1, conceptTotal: 10, nodes: [{ nodeId: 'mech', parentNodeId: null, displayName: 'Mechanics', depth: 0 }], selected: ['mech'] });
+  });
+
+  it('offers subjects and their chapters only, in the order Curriculum gave them, and leaves topics out; a scope saved at topic level still loads and resolves', async () => {
+    const { update, options, get, state } = await chosen();
+    state.syllabus = [
+      { nodeId: 'phys', parentNodeId: null, displayName: 'Physics', depth: 0 },
+      { nodeId: 'mech', parentNodeId: 'phys', displayName: 'Mechanics', depth: 1 },
+      { nodeId: 'kin', parentNodeId: 'mech', displayName: 'Kinematics', depth: 2 },
+      { nodeId: 'optics', parentNodeId: 'phys', displayName: 'Optics', depth: 1 },
+      { nodeId: 'chem', parentNodeId: null, displayName: 'Chemistry', depth: 0 },
+    ];
+    value(await update.handle({ scopeNodeIds: ['kin'] }, asLearner()));
+    const offered = value(await options.handle({}, asLearner()));
+    expect(offered.nodes.map((node) => node.nodeId)).toEqual(['phys', 'mech', 'optics', 'chem']);
+    expect(offered.nodes.every((node) => node.depth <= 1)).toBe(true);
+    expect(offered.conceptTotal).toBe(10);
+    expect(offered.selected).toEqual(['kin']);
+    const profile = value(await get.handle({}, asLearner()));
+    expect(profile.scope).toMatchObject({ status: 'in_force', nodeIds: ['kin'], conceptCount: 2 });
   });
 
   it('refuses to offer chapters before an exam is chosen', async () => {

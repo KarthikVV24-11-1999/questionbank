@@ -24,7 +24,7 @@ import type { SessionPorts } from './session/ports.js';
  * a record of another form. If the record held events the server never had, the result says so (`discarded`, DEC-M7-34) and the screen tells the learner.
  */
 export type BootResult =
-  | { readonly kind: 'ready'; readonly session: AttemptSession; readonly form: Paper; readonly discarded?: DiscardedRecord }
+  | { readonly kind: 'ready'; readonly session: AttemptSession; readonly form: Paper; readonly discarded?: DiscardedRecord; readonly grows?: boolean }
   | { readonly kind: 'package-refused'; readonly refusal: PackageRefusal }
   | { readonly kind: 'cannot-start'; readonly reason: string };
 
@@ -143,7 +143,8 @@ export async function bootPractice(params: BootPracticeParams): Promise<BootResu
     server = await api.getAttempt(attemptId);
   } catch (error) {
     if (unreachable(error) && record !== null && record.serverOffsetMs !== null) {
-      return { kind: 'ready', session: AttemptSession.resume({ record: { ...record, serverOffsetMs: record.serverOffsetMs }, server: null }, ports), form: loaded.paper };
+      // the strategy is the server's word and it could not be asked: a run is not offered more questions on a guess (adding needs the connection in any case)
+      return { kind: 'ready', session: AttemptSession.resume({ record: { ...record, serverOffsetMs: record.serverOffsetMs }, server: null }, ports), form: loaded.paper, grows: false };
     }
     if (unknownToServer(error)) return { kind: 'cannot-start', reason: 'there is no such run' };
     throw error;
@@ -155,5 +156,7 @@ export async function bootPractice(params: BootPracticeParams): Promise<BootResu
   }
   if (server.state !== 'in_progress' && server.state !== 'submitted') return { kind: 'cannot-start', reason: `the run is ${server.state.replace('_', ' ')}` };
   const session = record !== null ? AttemptSession.resume({ record, server }, ports) : AttemptSession.resume({ record: null, server, deviceRef: params.deviceRef }, ports);
-  return { kind: 'ready', session, form: loaded.paper };
+  // Only a run the server says is of a strategy that can be added to is offered more questions: the diagnostic (`breadth`) is a fixed length (FR-STU-03 rule 1), and a server that does not say is not guessed at.
+  const strategy = server.selectionStrategy;
+  return { kind: 'ready', session, form: loaded.paper, grows: strategy !== null && strategy !== 'breadth' };
 }

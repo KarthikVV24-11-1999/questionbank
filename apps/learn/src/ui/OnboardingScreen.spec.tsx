@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
 import { emptyProfile, FakeProfileApi, MemoryDrafts, NODE, refusal } from '../testing/profile-fakes.js';
 import { NO_DRAFTS } from '../onboarding/draft.js';
 import { OnboardingScreen } from './OnboardingScreen.js';
+import { groupBySubject } from './ChapterPicker.js';
 import type { ScreenContext } from './screen-context.js';
 
 afterEach(cleanup);
@@ -367,5 +368,86 @@ describe('onboarding, the rest of what it says and shows', () => {
     open({ profiles });
     await screen.findByRole('form', { name: 'What you have studied' });
     expect(screen.queryByRole('link', { name: 'Change what you have studied' })).toBeNull();
+  });
+});
+
+describe('what you have studied: chapters under their own subject', () => {
+  const T = '00000000-0000-4000-8000-0000000000d1';
+  const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, '0')}`;
+  const [chem, bonding, kinetics, phys, mechanics, optics, topic] = [id(0xb1), id(0xb2), id(0xb3), id(0xb4), id(0xb5), id(0xb6), id(0xb7)];
+  // as the server hands them over: a subject, then its chapters (each with what is under it), then the next subject
+  const NODES = [
+    { nodeId: chem, parentNodeId: null, displayName: 'Chemistry', depth: 0 },
+    { nodeId: bonding, parentNodeId: chem, displayName: 'Bonding', depth: 1 },
+    { nodeId: kinetics, parentNodeId: chem, displayName: 'Kinetics', depth: 1 },
+    { nodeId: phys, parentNodeId: null, displayName: 'Physics', depth: 0 },
+    { nodeId: mechanics, parentNodeId: phys, displayName: 'Mechanics', depth: 1 },
+    { nodeId: topic, parentNodeId: mechanics, displayName: 'Kinematics', depth: 2 },
+    { nodeId: optics, parentNodeId: phys, displayName: 'Optics', depth: 1 },
+  ];
+
+  async function coverage(selected: string[] = [], nodes = NODES) {
+    const profiles = new FakeProfileApi();
+    profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: T }, currentClass: 'class_12', onboarding: { steps: [], next: 'coverage', skipped: false } };
+    profiles.options = { taxonomyVersionId: T, conceptTotal: 9, selected, nodes };
+    const kit = open({ profiles });
+    await screen.findByRole('form', { name: 'What you have studied' });
+    return { ...kit, profiles };
+  }
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+
+  it('shows each chapter inside its own subject, in the order given, and no topic', async () => {
+    await coverage();
+    const chemistry = within(screen.getByRole('group', { name: 'Chemistry' }));
+    const physics = within(screen.getByRole('group', { name: 'Physics' }));
+    expect(chemistry.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Chemistry', 'Bonding', 'Kinetics']);
+    expect(physics.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Physics', 'Mechanics', 'Optics']);
+    expect(screen.queryByRole('checkbox', { name: 'Kinematics' })).toBeNull();
+    expect(screen.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Chemistry', 'Bonding', 'Kinetics', 'Physics', 'Mechanics', 'Optics']);
+  });
+
+  it('picks all of a subject\'s chapters when the subject is ticked and clears them when it is unticked, and says when only some are picked', async () => {
+    await coverage();
+    await userEvent.click(box('Physics'));
+    expect([box('Mechanics').checked, box('Optics').checked, box('Bonding').checked, box('Physics').checked]).toEqual([true, true, false, true]);
+    await userEvent.click(box('Optics'));
+    expect([box('Physics').checked, box('Physics').indeterminate]).toEqual([false, true]);
+    await userEvent.click(box('Physics'));
+    expect([box('Mechanics').checked, box('Optics').checked]).toEqual([true, true]);
+    await userEvent.click(box('Physics'));
+    expect([box('Mechanics').checked, box('Optics').checked, box('Physics').indeterminate]).toEqual([false, false, false]);
+  });
+
+  it('sends the chapters ticked and never the subject\'s own box', async () => {
+    const { profiles } = await coverage();
+    await userEvent.click(box('Chemistry'));
+    await userEvent.click(box('Mechanics'));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(profiles.updates).toHaveLength(1));
+    expect(profiles.updates[0]).toEqual({ scopeNodeIds: [bonding, kinetics, mechanics] });
+  });
+
+  it('shows the chapters already picked ticked under their subject, and a subject whose chapters are all picked ticked', async () => {
+    await coverage([bonding, kinetics, optics]);
+    expect([box('Bonding').checked, box('Kinetics').checked, box('Chemistry').checked, box('Chemistry').indeterminate]).toEqual([true, true, true, false]);
+    expect([box('Optics').checked, box('Mechanics').checked, box('Physics').checked, box('Physics').indeterminate]).toEqual([true, false, false, true]);
+  });
+
+  it('lets a scope saved earlier at topic level load: nothing is ticked that is not drawn, and a new pick replaces it', async () => {
+    const { profiles } = await coverage([topic]);
+    expect(screen.getAllByRole('checkbox').every((entry) => !(entry as HTMLInputElement).checked)).toBe(true);
+    await userEvent.click(box('Optics'));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(profiles.updates).toHaveLength(1));
+    expect(profiles.updates[0]).toEqual({ scopeNodeIds: [optics] });
+  });
+
+  it('groups subjects with their direct chapters only, in the order handed over', () => {
+    expect(groupBySubject(NODES).map((group) => [group.subject.displayName, group.chapters.map((chapter) => chapter.displayName)])).toEqual([
+      ['Chemistry', ['Bonding', 'Kinetics']],
+      ['Physics', ['Mechanics', 'Optics']],
+    ]);
+    expect(groupBySubject([])).toEqual([]);
+    expect(groupBySubject([{ nodeId: 'a', parentNodeId: 'gone', displayName: 'Orphan', depth: 1 }])).toEqual([]);
   });
 });

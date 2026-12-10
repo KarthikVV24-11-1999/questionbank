@@ -235,6 +235,12 @@ export class ListExamChoicesHandler {
   }
 }
 
+/** The deepest level of the syllabus a learner is asked about: 0 is a subject and 1 a chapter. Topics, at 2, are not offered (the scope still resolves a chapter to everything under it). */
+export const LAST_PICKED_DEPTH = 1;
+
+/** The nodes a learner is offered, in the order they were handed over: subjects and chapters. */
+export const subjectsAndChapters = (nodes: readonly ScopeNode[]): readonly ScopeNode[] => nodes.filter((node) => node.depth <= LAST_PICKED_DEPTH);
+
 export interface ScopeOptionsView {
   readonly taxonomyVersionId: string;
   readonly nodes: readonly ScopeNode[];
@@ -262,7 +268,9 @@ export class GetScopeOptionsHandler {
     const options = await this.deps.curriculum.scopeOptions(current.value.taxonomyVersionId, context);
     if (!options.ok) return err(options.error);
     const selected = scopeStatus(profile, options.value.taxonomyVersionId) === 'in_force' ? profile.scope!.nodeIds : [];
-    return ok(Object.freeze({ ...options.value, selected }));
+    // What is offered is the subjects and their chapters. A learner knows which chapters they have studied and does not think in topics; a chapter resolves to its topics when the scope is read (`resolveScope`).
+    // The concepts total and the picks already made are of the whole syllabus: a scope saved at topic level earlier still loads and still resolves, it is only not drawn here.
+    return ok(Object.freeze({ ...options.value, nodes: subjectsAndChapters(options.value.nodes), selected }));
   }
 }
 

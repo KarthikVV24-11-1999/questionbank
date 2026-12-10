@@ -104,6 +104,7 @@ export const attemptDto = (overrides: Partial<AttemptDto> = {}): AttemptDto => (
   sessionRef: 's',
   shiftId: 's',
   slotCount: 3,
+  selectionStrategy: null,
   durationMs: 10_800_000,
   intervalCapMs: 90_000,
   windowClosesAt: '2026-10-21T12:00:00.000Z',
@@ -214,13 +215,13 @@ export class FakeApi implements AssessmentApi {
   async createPracticeAttempt(request: PracticeRequest, key: string): Promise<AttemptDto> {
     this.calls.push('createPracticeAttempt');
     this.practiceRequests.push({ request, key });
-    return attemptDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'created', slotCount: request.count });
+    return attemptDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'created', slotCount: request.count, selectionStrategy: 'filtered' });
   }
   readonly diagnosticRequests: { request: DiagnosticRequest; key: string }[] = [];
   async createDiagnosticAttempt(request: DiagnosticRequest, key: string): Promise<AttemptDto> {
     this.calls.push('createDiagnosticAttempt');
     this.diagnosticRequests.push({ request, key });
-    return attemptDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'created', slotCount: request.count });
+    return attemptDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'created', slotCount: request.count, selectionStrategy: 'breadth' });
   }
   /** What the server says of each answered slot, by slot; a slot not named is `correct`. */
   readonly verdicts = new Map<string, Verdict>();
@@ -240,7 +241,7 @@ export class FakeApi implements AssessmentApi {
     this.calls.push('growPracticeAttempt');
     this.grown.push({ attemptId, count });
     if (this.growFailure !== null) throw this.growFailure;
-    return attemptDto({ attemptId, mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'in_progress', slotCount: count });
+    return attemptDto({ attemptId, mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'in_progress', slotCount: count, selectionStrategy: 'filtered' });
   }
   /** When set, the server is out of reach for `getAttempt` with this failure; the package and the key are still served (as the service worker's copy would be). */
   attemptFailure: Error | null = null;

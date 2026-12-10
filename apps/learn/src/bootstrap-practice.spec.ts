@@ -10,7 +10,7 @@ const signedRun = (document: unknown = aRunDocument()) => {
   const bytes = encode(document);
   return { bytes, ...signer.sign(bytes), keyId: signer.keyId };
 };
-const RUN = { attemptId: 'run-1', mode: 'practice' as const, formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, startedAt: '2026-11-04T09:00:00.000Z', serverNow: '2026-11-04T09:05:00.000Z', slotCount: 3 };
+const RUN = { attemptId: 'run-1', mode: 'practice' as const, formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, startedAt: '2026-11-04T09:00:00.000Z', serverNow: '2026-11-04T09:05:00.000Z', slotCount: 3, selectionStrategy: 'filtered' };
 const inProgress = (over = {}) => attemptWithLogDto({ ...RUN, state: 'in_progress', ...over });
 function server(over: Partial<ReturnType<typeof inProgress>> | null = {}) {
   const api = new FakeApi(signedRun(), key);
@@ -104,6 +104,28 @@ describe('bringing a practice run up to be sat (M8-24)', () => {
     if (again.kind !== 'ready') return;
     expect(again.session.getSnapshot().projection.slots.find((slot) => slot.slot === slotIds[0])?.answer).toBe('b');
     expect(again.session.getSnapshot().remainingMs).toBeNull();
+  });
+
+  it('says a run may be added to only when the server names a strategy other than the diagnostic\'s, and never on a guess or from the device alone', async () => {
+    const grows = async (over: Parameters<typeof server>[0]) => {
+      const result = await bootPractice(params(server(over), aRig()));
+      return result.kind === 'ready' ? result.grows : result.kind;
+    };
+    expect(await grows({ selectionStrategy: 'filtered' })).toBe(true);
+    expect(await grows({ selectionStrategy: 'targeted' })).toBe(true);
+    expect(await grows({ selectionStrategy: 'breadth' })).toBe(false);
+    expect(await grows({ selectionStrategy: null })).toBe(false);
+
+    const rig = aRig();
+    const first = await bootPractice(params(server(), rig));
+    if (first.kind !== 'ready') throw new Error('should be ready');
+    first.session.goTo(slotIds[0]);
+    first.session.select(slotIds[0], 'b');
+    await rig.records.settle();
+    const offline = server();
+    offline.attemptFailure = new TypeError('network unreachable');
+    const again = await bootPractice(params(offline, rig));
+    expect(again.kind === 'ready' && again.grows).toBe(false);
   });
 
   it('does not hide a server that refuses, nor an outage when the device has written nothing down to carry on from', async () => {

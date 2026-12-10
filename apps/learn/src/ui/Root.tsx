@@ -70,12 +70,18 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
   if (booted === null) return <p role="status">Opening your paper…</p>;
   if (booted.kind === 'package-refused') return <p role="alert">{REFUSALS[booted.refusal]}</p>;
   if (booted.kind === 'cannot-start') return <p role="alert">The attempt could not be started: {booted.reason}.</p>;
-  if (booted.discarded === undefined) return <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice })} />;
+  if (booted.discarded === undefined) return <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} />;
   // Said once, above the paper (DEC-M7-34): the device held answers the server never had and could not be reconciled with it.
   return (
     <>
       <p role="note">Some of your earlier answers could not be found on the server, so this paper has started again from the beginning.</p>
-      <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice })} />
+      <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} />
     </>
   );
+}
+
+/** A run the server did not say could be added to is given no means of adding to it. */
+function withoutGrowing(practice: PracticeLinks): PracticeLinks {
+  const { feedback, told } = practice;
+  return { feedback, told };
 }

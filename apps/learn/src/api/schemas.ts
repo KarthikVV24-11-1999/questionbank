@@ -14,6 +14,8 @@ export const attemptSchema = z.object({
   sessionRef: z.string().nullable(),
   shiftId: z.string().nullable(),
   slotCount: z.number().int(),
+  /** A practice run's pinned strategy, null for anything else. `breadth` is the diagnostic, which is a fixed length and is not offered more questions. */
+  selectionStrategy: z.string().nullable(),
   durationMs: z.number().int().nullable(),
   /** The one cap on a visit's time on item. Read, never chosen: the projection the learner sees uses this and no other. */
   intervalCapMs: z.number().int().min(1),

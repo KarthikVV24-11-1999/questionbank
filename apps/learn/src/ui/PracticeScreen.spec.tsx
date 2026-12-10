@@ -20,7 +20,7 @@ const signedRun = () => {
   const bytes = encode(aRunDocument());
   return { bytes, ...signer.sign(bytes), keyId: signer.keyId };
 };
-const RUN = attemptWithLogDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, state: 'in_progress', slotCount: 3 });
+const RUN = attemptWithLogDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, state: 'in_progress', slotCount: 3, selectionStrategy: 'filtered' });
 
 function sit(over: { api?: FakeApi } = {}) {
   const rig = aRig();
@@ -311,6 +311,19 @@ describe('the learner is told how an answer came out, and can add questions (M8-
       await vi.waitFor(() => expect(kit.opened).toHaveBeenCalledWith('?practice=run-1'));
       expect(kit.api.grown).toEqual([{ attemptId: 'run-1', count: 5 }]);
       expect(QUESTIONS_ADDED).toBe(5);
+    });
+
+    it('offers no way to add questions to the diagnostic, which is a fixed length, nor to a run whose strategy the server did not say', async () => {
+      for (const selectionStrategy of ['breadth', null]) {
+        const api = new FakeApi(signedRun(), key);
+        api.practicePackageResponse = signedRun();
+        api.stored = { ...RUN, selectionStrategy };
+        const kit = sit({ api });
+        expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add more questions' }), String(selectionStrategy)).toBeNull();
+        kit.view.unmount();
+      }
     });
 
     it('says in words when it cannot, because there is no connection, and the run is as it was and goes on', async () => {

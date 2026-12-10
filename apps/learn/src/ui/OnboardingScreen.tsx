@@ -4,6 +4,7 @@ import type { ExamChoicesDto, LearnerProfileDto, OnboardingStep, ProfileChange, 
 import { mergeChange, sendDraft, withDraft, type DraftStore, type Standing } from '../onboarding/draft.js';
 import { sentDraft, stepCompleted } from '../onboarding/onboarding-events.js';
 import { TOKENS } from '../tokens.js';
+import { ChapterPicker } from './ChapterPicker.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote, useSubmit } from './use-remote.js';
 
@@ -180,11 +181,7 @@ function Step({ loaded, coverageHref, save, busy }: { readonly loaded: Loaded; r
           <>
             <fieldset>
               <legend>Which of these have you already studied?</legend>
-              {options.nodes.map((node) => (
-                <label key={node.nodeId} style={{ display: 'block', marginLeft: `${node.depth * 16}px` }}>
-                  <input type="checkbox" name="chapter" value={node.nodeId} defaultChecked={options.selected.includes(node.nodeId)} /> {node.displayName}
-                </label>
-              ))}
+              <ChapterPicker options={options} />
             </fieldset>
             <p role="note">Practice and what we suggest next are drawn from these. A mock exam is always the full paper.</p>
             <button type="submit" disabled={busy}>

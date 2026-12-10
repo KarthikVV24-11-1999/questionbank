@@ -10,6 +10,6 @@ export interface PracticeLinks {
   readonly feedback: (slotId: string) => Promise<Verdict>;
   /** The learner has been told a verdict for an answer: once for each answer, whoever asks how often. */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
-  /** Adds questions to the run and brings the screen up on the run as it now is, with the package it now has, verified as the first was. Rejects with words for the learner. */
-  readonly grow: () => Promise<void>;
+  /** Adds questions to the run and brings the screen up on the run as it now is, with the package it now has, verified as the first was. Rejects with words for the learner. Absent for a run that is not added to (the diagnostic is a fixed length). */
+  readonly grow?: () => Promise<void>;
 }

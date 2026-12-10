@@ -191,7 +191,7 @@ export class CreatePracticeAttemptHandler implements Handler<CreatePracticeAttem
 
 /**
  * Grows a run in progress (M7-27): more items, chosen under the policy the run pinned when it was created, none repeating one already in it. Each is
- * appended as a new slot — a new pin, and a new ledger row — and no slot already there is touched.
+ * appended as a new slot — a new pin, and a new ledger row — and no slot already there is touched. **A `breadth` run, the diagnostic, is not grown**: it is refused under its own code.
  */
 export class GrowPracticeAttemptHandler implements Handler<GrowPracticeAttempt, ReturnType<typeof toAttemptView>> {
   readonly name = 'GrowPracticeAttempt';
@@ -215,6 +215,10 @@ export class GrowPracticeAttemptHandler implements Handler<GrowPracticeAttempt, 
       return err(applicationError('RuleViolation', 'ATTEMPT_NOT_PRACTICE', 'only a practice run grows', 'mode'));
     }
     if (!policy.ok) return err(fromAssessment(policy.error));
+    // The diagnostic is a `breadth` run and is a fixed length (FR-STU-03 rule 1): a gate here, because hiding the button is only the client's good intentions.
+    if (policy.value.selectionStrategy === 'breadth') {
+      return err(applicationError('RuleViolation', 'DIAGNOSTIC_IS_FIXED_LENGTH', 'the diagnostic is a fixed number of questions and cannot be added to', 'selectionStrategy'));
+    }
 
     const chosen = await choose(
       this.deps,

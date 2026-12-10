@@ -105,7 +105,7 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
             }))}
             onGo={(slotId) => session.goTo(slotId)}
           />
-          {practice === undefined ? null : <GrowControl grow={practice.grow} />}
+          {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
           <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} />
         </main>
       )}

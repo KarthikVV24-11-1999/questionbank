@@ -117,6 +117,27 @@ describe('a practice run is created and grown under its pinned policy', () => {
     expect(after.map((slot) => slot.ordinal)).toEqual([1, 2, 3, 4]);
   });
 
+  it('refuses to grow the diagnostic, a breadth run, under its own code and adds nothing, while a run of any other strategy still grows (FR-STU-03 rule 1)', async () => {
+    const { deps, attempts } = rig();
+    const diagnostic = expectValue(await new CreatePracticeAttemptHandler(deps).handle(create({ selectionStrategy: 'breadth', scopeFilter: undefined, count: 2, idempotencyKey: 'diagnostic' }) as never, learner()));
+    expect(diagnostic.attempt.selectionStrategy).toBe('breadth');
+    const refused = expectError(await new GrowPracticeAttemptHandler(deps).handle({ attemptId: diagnostic.attempt.attemptId, count: 1 }, learner()));
+    expect([refused.kind, refused.code]).toEqual(['RuleViolation', 'DIAGNOSTIC_IS_FIXED_LENGTH']);
+    expect(attempts.stored.get(diagnostic.attempt.attemptId)!.slots).toHaveLength(2);
+    const ordinary = expectValue(await new CreatePracticeAttemptHandler(deps).handle(create({ count: 2, idempotencyKey: 'ordinary' }) as never, learner()));
+    expect(ordinary.attempt.selectionStrategy).toBe('filtered');
+    expect(expectValue(await new GrowPracticeAttemptHandler(deps).handle({ attemptId: ordinary.attempt.attemptId, count: 1 }, learner())).slotCount).toBe(3);
+  });
+
+  it('says in the attempt it returns which strategy a practice run pinned, and nothing of the kind for a mock', async () => {
+    const { deps, attempts } = rig();
+    const grown = expectValue(await new CreatePracticeAttemptHandler(deps).handle(create({ count: 1 }) as never, learner()));
+    expect(grown.attempt.selectionStrategy).toBe('filtered');
+    const mock = (await import('../../../testing/assessment-fixtures.js')).anAttempt({ studentId: id(TAG.student, 1), attemptId: id(TAG.attempt, 9) });
+    attempts.stored.set(mock.attemptId, mock);
+    expect((await import('./views.js')).toAttemptView(mock, NOW.toISOString()).selectionStrategy).toBeNull();
+  });
+
   it('stops growing when the catalogue has nothing further, and refuses someone else\'s run and a mock', async () => {
     const { deps, attempts } = rig({ candidates: [cand(1), cand(2)] });
     const created = expectValue(await new CreatePracticeAttemptHandler(deps).handle(create({ count: 5 }) as never, learner()));

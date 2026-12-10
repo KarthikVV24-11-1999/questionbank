@@ -541,6 +541,24 @@ describe('a practice run has routes (M7-53, D78)', () => {
   const practice = (who: Student, key: string, body: Record<string, unknown> = {}) =>
     http().post('/v1/assessment/practice-attempts').set('Authorization', who.auth).set('Idempotency-Key', key).send({ examProfileVersionId: profile.profileVersionId, selectionStrategy: 'filtered', scopeFilter: { itemTypes: ['SINGLE_CORRECT_MCQ'] }, count: 2, ...body });
 
+  it('says which strategy a run pinned, and refuses to grow the diagnostic, a breadth run, with a named code and adds no slot', async () => {
+    now = INSIDE;
+    const who = student();
+    const diagnostic = await practice(who, `d-${randomUUID()}`, { selectionStrategy: 'breadth', scopeFilter: undefined, count: 2 });
+    expect(diagnostic.status, JSON.stringify(diagnostic.body)).toBe(201);
+    expect(diagnostic.body.attempt).toMatchObject({ mode: 'practice', selectionStrategy: 'breadth', slotCount: 2 });
+    const runId = diagnostic.body.attempt.attemptId as string;
+    expect((await start(who, runId)).status).toBe(200);
+    const refused = await http().post(`/v1/assessment/attempts/${runId}/practice-items`).set('Authorization', who.auth).send({ count: 1 });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(refused.body).toMatchObject({ status: 422, code: 'RuleViolation', reason: 'DIAGNOSTIC_IS_FIXED_LENGTH' });
+    const { rows } = await database.pool.query<{ n: string }>('SELECT count(*)::text AS n FROM assessment.attempt_slot WHERE attempt_id = $1', [runId]);
+    expect(rows[0]!.n).toBe('2');
+    expect((await http().get(`/v1/assessment/attempts/${runId}`).set('Authorization', who.auth)).body).toMatchObject({ selectionStrategy: 'breadth', slotCount: 2 });
+    const ordinary = await practice(who, `o-${randomUUID()}`);
+    expect(ordinary.body.attempt.selectionStrategy).toBe('filtered');
+  });
+
   it('is created, grown, sat and told how an answer went, by the learner it belongs to and by no one else', async () => {
     now = INSIDE;
     const who = student();

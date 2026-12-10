@@ -105,6 +105,32 @@ async function publishedTaxonomy(deps: CurriculumQueryDependencies, taxonomyVers
   return ok(loaded.value.aggregate);
 }
 
+const byName = (a: ScopeNodeView, b: ScopeNodeView): number => (a.displayName < b.displayName ? -1 : a.displayName > b.displayName ? 1 : a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0);
+
+/**
+ * The nodes of a taxonomy as a tree walked top-down (DEC-M8-39): each subject, then each of its chapters with what is under it, then the next subject. A flat sort by depth puts every subject before every chapter
+ * before every topic, which groups nothing, and a screen that draws a tree from it has to re-sort a list it was handed (the learner's coverage step showed 608 checkboxes in that order). **Siblings are in
+ * alphabetical order, not the syllabus's**: a taxonomy version stores no order among siblings (a node has its parent and depth and nothing else, and the dataset's own order is lost when it is loaded, D134),
+ * so this is the one deterministic order there is. A node whose parent is not among the nodes is listed as a root, so that nothing is dropped.
+ */
+export function inSyllabusOrder(nodes: readonly ScopeNodeView[]): ScopeNodeView[] {
+  const present = new Set(nodes.map((node) => node.nodeId));
+  const childrenOf = new Map<string | null, ScopeNodeView[]>();
+  for (const node of nodes) {
+    const parent = node.parentNodeId !== null && present.has(node.parentNodeId) ? node.parentNodeId : null;
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), node]);
+  }
+  const ordered: ScopeNodeView[] = [];
+  const visit = (parent: string | null): void => {
+    for (const node of [...(childrenOf.get(parent) ?? [])].sort(byName)) {
+      ordered.push(node);
+      visit(node.nodeId);
+    }
+  };
+  visit(null);
+  return ordered;
+}
+
 export class ListScopeNodesQuery implements Handler<ListScopeNodes, ScopeNodesView> {
   readonly name = 'ListScopeNodes';
   readonly policy = policy('ListScopeNodes', SYSTEM);
@@ -116,11 +142,11 @@ export class ListScopeNodesQuery implements Handler<ListScopeNodes, ScopeNodesVi
     if (!permitted.ok) return permitted;
     const version = await publishedTaxonomy(this.deps, query.taxonomyVersionId);
     if (!version.ok) return version;
-    const nodes = [...version.value.nodes].sort((a, b) => a.depth - b.depth || (a.displayName < b.displayName ? -1 : a.displayName > b.displayName ? 1 : a.conceptNodeId < b.conceptNodeId ? -1 : 1));
+    const nodes = version.value.nodes.map((node): ScopeNodeView => ({ nodeId: node.conceptNodeId, parentNodeId: node.parentNodeId ?? null, displayName: node.displayName, depth: node.depth }));
     return ok(
       Object.freeze({
         taxonomyVersionId: version.value.taxonomyVersionId,
-        nodes: nodes.map((node) => ({ nodeId: node.conceptNodeId, parentNodeId: node.parentNodeId ?? null, displayName: node.displayName, depth: node.depth })),
+        nodes: inSyllabusOrder(nodes),
         conceptTotal: version.value.nodes.length,
       }),
     );

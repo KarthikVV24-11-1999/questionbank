@@ -651,7 +651,7 @@ components:
 
     Attempt:
       type: object
-      required: [attemptId, formId, mode, state, sessionRef, shiftId, slotCount, durationMs, intervalCapMs, windowClosesAt, startedAt, deadline, serverNow, submission]
+      required: [attemptId, formId, mode, state, sessionRef, shiftId, slotCount, selectionStrategy, durationMs, intervalCapMs, windowClosesAt, startedAt, deadline, serverNow, submission]
       properties:
         attemptId: { type: string, format: uuid }
         formId: { type: [string, 'null'], format: uuid, description: Null for a practice run. }
@@ -660,6 +660,7 @@ components:
         sessionRef: { type: [string, 'null'] }
         shiftId: { type: [string, 'null'] }
         slotCount: { type: integer }
+        selectionStrategy: { type: [string, 'null'], description: "The strategy a practice run pinned (filtered, targeted, spaced_review or breadth), null for anything else. `breadth` is the diagnostic, which is a fixed length and is refused when asked to grow." }
         durationMs: { type: [integer, 'null'], description: Null for an untimed attempt. }
         intervalCapMs: { type: integer, minimum: 1, description: The longest one visit-to-leave interval counts towards time on item. Pinned for this attempt; a device projects with this value and chooses none of its own. }
         windowClosesAt: { type: [string, 'null'], format: date-time }

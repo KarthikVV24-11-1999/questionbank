@@ -40,6 +40,7 @@ export interface PracticePolicy {
   readonly difficultyBand: DifficultyBand | null;
   readonly excludeRecentlySeen: boolean;
   /** A practice run shows correctness after each response. Fixed, not a choice. */
+  /** Fixed, for the diagnostic too, which is a `breadth` practice run: it is marked as it is sat, not held to the end as a mock is (DEC-M8-38). */
   readonly feedbackMode: 'immediate';
   /** A practice run can be put down and picked up. Fixed, not a choice. */
   readonly pausable: true;

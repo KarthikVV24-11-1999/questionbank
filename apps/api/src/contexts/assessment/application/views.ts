@@ -1,4 +1,5 @@
 import type { Attempt } from '../domain/attempt.js';
+import { practicePolicyOf } from '../domain/delivery-policy.js';
 import type { Form } from '../domain/form.js';
 import type { ResponseAnswer, ResponseEvent } from '../domain/response-event.js';
 
@@ -83,6 +84,8 @@ export interface AttemptView {
   readonly sessionRef: string | null;
   readonly shiftId: string | null;
   readonly slotCount: number;
+  /** The selection strategy a practice run pinned (`filtered`, `targeted`, `spaced_review`, `breadth`), so a screen can tell the diagnostic, which is a fixed length, from a run that can be added to. Null for anything that is not a practice run. */
+  readonly selectionStrategy: string | null;
   /** Null for an untimed attempt. */
   readonly durationMs: number | null;
   /** The one cap on a visit's time on item, pinned for this attempt: the device projects with this value and no other. */
@@ -94,6 +97,11 @@ export interface AttemptView {
   readonly submission: { readonly reason: string; readonly submittedAt: string; readonly pastDeadline: boolean } | null;
 }
 
+function practiceStrategyOf(attempt: Attempt): string | null {
+  const policy = practicePolicyOf(attempt.deliveryPolicy);
+  return policy !== null && policy.ok ? policy.value.selectionStrategy : null;
+}
+
 export function toAttemptView(attempt: Attempt, serverNow: string): AttemptView {
   return Object.freeze({
     attemptId: attempt.attemptId,
@@ -103,6 +111,7 @@ export function toAttemptView(attempt: Attempt, serverNow: string): AttemptView 
     sessionRef: attempt.sessionRef,
     shiftId: attempt.shiftId,
     slotCount: attempt.slots.length,
+    selectionStrategy: practiceStrategyOf(attempt),
     durationMs: attempt.durationMs,
     intervalCapMs: attempt.intervalCapMs,
     windowClosesAt: attempt.windowClosesAt,

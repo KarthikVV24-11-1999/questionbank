@@ -141,6 +141,7 @@ export class StubServer {
       sessionRef: '2026-01-27/shift-1',
       shiftId: '2026-01-27/shift-1',
       slotCount: 3,
+      selectionStrategy: null,
       durationMs: this.options.durationMs,
       intervalCapMs: this.options.intervalCapMs,
       windowClosesAt: new Date(now + 86_400_000).toISOString(),

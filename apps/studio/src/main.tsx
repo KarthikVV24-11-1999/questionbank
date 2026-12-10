@@ -22,7 +22,8 @@ import { createLiveItemBrowserApi } from './features/item-browser/item-browser-a
  * **There is no login UI yet.** `readDevToken`/`decodeSubject` below are a
  * named stand-in, not a design: Identity's real token issuance is M8's
  * (DEC-M0-7). A developer sets `localStorage['qb-dev-token']` to a bearer
- * token the M0-05 auth stub issued; nothing here decides who that is.
+ * token the M0-05 auth stub issued; nothing here decides who that is. No staff member can use
+ * Authoring against the identity session the API now requires, until it has a sign-in (D133).
  */
 
 function readDevToken(): string | null {

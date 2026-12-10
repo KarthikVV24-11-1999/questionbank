@@ -883,6 +883,20 @@ The relay claims only messages whose type has a consumer. `ItemPublished` and `S
 **Trigger** A host with a monitoring system: load the rules, check them with `promtool`, point a receiver at the page alerts, and correct the runbook (docs/DEPLOYMENT.md, "What a page means") with what the first real page taught.
 **Cited** `infra/observability/slo.json`
 
+### D133 — Studio's Authoring cannot load for anyone: it takes who the staff member is from a token it can decode, and a session has none
+
+Studio's Authoring reads `localStorage['qb-dev-token']` and decodes the `sub` claim from its payload with `atob` to learn who is signed in (`apps/studio/src/main.tsx`, `decodeSubject`); that identifier is the "mine" filter of the item browser and the author it asks the API for. The API now authenticates a person by an identity session (ADR-0056), a row in Postgres reached by an opaque token, so there is no payload to decode, and a browser holds it in a cookie script cannot read (ADR-0065). With the old stub token Authoring would decode a subject and the API would then refuse the token; with a real session it cannot find out who it is. So a sign-in screen alone (D121) is not enough: Studio also needs the staff member's identifier from the server, and the one identity route that reads a session (`GET /v1/identity/session`) says only whether it is in force and whether another sign-in ended it, not whose it is. **Seen walking the apps in a browser, M8 Track O. Not fixed here.** No staff member can use Authoring, review or any other Studio surface until Studio has a sign-in on the identity session and a way to read the signed-in person's identifier.
+
+**Trigger** The first person who is not a developer to author or review content in Studio: a sign-in on the same routes as the learner app's, the session in the same cookie, and a route that returns the signed-in person's identifier and roles, with Authoring reading it in place of `decodeSubject`.
+**Cited** `apps/studio/src/main.tsx`
+
+### D134 — A learner's chapters are listed alphabetically under their subject, because the taxonomy stores no order among siblings
+
+The coverage step lists each subject and, under it, its chapters. The syllabus has an order (the seed dataset lists the chapters of each subject in the order the NTA syllabus does), but a taxonomy version keeps a node's parent and depth and nothing else: `curriculum.concept_node` has no sibling position, and a loaded version is read back by depth and then by an identifier derived from the node's key, so the dataset's order is gone once it is loaded. What Curriculum hands over is therefore the one deterministic order there is, siblings by name and then by identifier (`inSyllabusOrder`), and "syllabus order" was not available to fix at the source. A learner finds their chapters under their subject, alphabetically, which is findable but is not the order their textbook is in. Fixing it needs a sibling position stored with each node (a migration of a table whose published versions are immutable, and a change to the loader and to the model that carries a node), and was not done for the order of a list.
+
+**Trigger** A learner or a reviewer who says the chapters are in the wrong order, or the first change to the taxonomy's model: a position among siblings, written by the loader from the dataset's order and read back in it.
+**Cited** `apps/api/src/contexts/curriculum/application/queries/learner-queries.ts`
+
 ## Closed
 
 ### D88 — The learner screens were told their exam profile and taxonomy by the address, and named a concept by its identifier *(closed by M8 Track G, [ADR-0062](adr/ADR-0062-the-concept-map-is-the-learners-whole-history-and-topics-are-named-by-curriculum.md))*
