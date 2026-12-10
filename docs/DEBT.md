@@ -826,9 +826,9 @@ The learner app signs a person in (ADR-0065). Studio, which authors and reviews 
 **Trigger** The manual review (before the first student's data) and the penetration test (M9); a scheduled run of the job, if an unchanged lockfile is to be watched.
 **Cited** `tools/security/scan.mjs`
 
-### D126 — Five moderate advisories remain, all in the test tooling
+### D126 — Seven moderate advisories remain, all in the test tooling
 
-`pnpm audit` reports five at moderate, none at high: vitest and `@vitest/mocker` 3.2.7 (path traversal and code injection through the mock server, fixed in 4.1.12), and `minimatch` 5, 9 and 10 and `glob` 10 under the coverage tool (fixed in minimatch 11 and glob 14). All are in the dev dependencies of the test runner and none is in a shipped bundle or the API image (which holds no dependencies). The version that closes the vitest ones is a major upgrade of the runner across every package, with a behaviour change in the mocking the specs use; it is not done here because it is a larger change than this track and a risk to every test. The gate is at high, so these are printed on every run and do not fail it.
+`pnpm audit` reports seven at moderate, none at high (five when this was written; the registry has since published a second advisory each for `minimatch` and `glob`, and `cross-spawn` and `ws` were lifted past theirs by overrides in `package.json`): vitest and `@vitest/mocker` 3.2.7 (path traversal and code injection through the mock server, fixed in 4.1.12), and `minimatch` 5, 9 and 10 and `glob` 10 under the coverage tool (fixed in minimatch 11 and glob 14). All are in the dev dependencies of the test runner and none is in a shipped bundle or the API image (which holds no dependencies). The version that closes the vitest ones is a major upgrade of the runner across every package, with a behaviour change in the mocking the specs use; it is not done here because it is a larger change than this track and a risk to every test. The gate is at high, so these are printed on every run and do not fail it.
 
 **Trigger** The next planned upgrade of vitest to 4.1.12 or later, or a high-severity advisory in the same packages.
 **Cited** `package.json`
@@ -896,13 +896,6 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 
 **Trigger** A learner or a reviewer who says the chapters are in the wrong order, or the first change to the taxonomy's model: a position among siblings, written by the loader from the dataset's order and read back in it.
 **Cited** `apps/api/src/contexts/curriculum/application/queries/learner-queries.ts`
-
-### D135 — Seven moderate advisories stand in the test tooling, and clearing them is a major-version jump each
-
-The security gate fails on `high` and above (`tools/security/scan.mjs`), and the audit prints seven below it: `vitest` 3.2.7 and `@vitest/mocker` 3.2.7 (a path traversal through a redirect mock, and code injection through an unauthenticated manual mock registration), `minimatch` 9.0.9 and 10.2.6 (a denial of service through glob parts, and an `escape()` that does not match its input) and `glob` 10.5.0 (an aborted search that can still walk the filesystem, and an absolute `ignore` pattern bypassed when the path contains braces). All five packages are test and build tooling, reached through `vitest`, its coverage plugin and `test-exclude`; none is in what a learner or a staff member downloads or in the API's runtime. The two high findings of the same audit, `cross-spawn` and `ws`, were lifted by overrides in the root `package.json`, since a patch release cleared them. These need a major version each (vitest 3 to 4, `glob` to 13 or later, `minimatch` to 11), and the gate does not fail on them, so they were left as warnings.
-
-**Trigger** The vitest 4 upgrade, which brings `@vitest/mocker` and a newer `glob` and `minimatch` with it; or an advisory that raises any of these to `high`, which fails the gate.
-**Cited** `tools/security/scan.mjs`
 
 ## Closed
 
