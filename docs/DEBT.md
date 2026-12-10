@@ -897,6 +897,13 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Trigger** A learner or a reviewer who says the chapters are in the wrong order, or the first change to the taxonomy's model: a position among siblings, written by the loader from the dataset's order and read back in it.
 **Cited** `apps/api/src/contexts/curriculum/application/queries/learner-queries.ts`
 
+### D135 — Seven moderate advisories stand in the test tooling, and clearing them is a major-version jump each
+
+The security gate fails on `high` and above (`tools/security/scan.mjs`), and the audit prints seven below it: `vitest` 3.2.7 and `@vitest/mocker` 3.2.7 (a path traversal through a redirect mock, and code injection through an unauthenticated manual mock registration), `minimatch` 9.0.9 and 10.2.6 (a denial of service through glob parts, and an `escape()` that does not match its input) and `glob` 10.5.0 (an aborted search that can still walk the filesystem, and an absolute `ignore` pattern bypassed when the path contains braces). All five packages are test and build tooling, reached through `vitest`, its coverage plugin and `test-exclude`; none is in what a learner or a staff member downloads or in the API's runtime. The two high findings of the same audit, `cross-spawn` and `ws`, were lifted by overrides in the root `package.json`, since a patch release cleared them. These need a major version each (vitest 3 to 4, `glob` to 13 or later, `minimatch` to 11), and the gate does not fail on them, so they were left as warnings.
+
+**Trigger** The vitest 4 upgrade, which brings `@vitest/mocker` and a newer `glob` and `minimatch` with it; or an advisory that raises any of these to `high`, which fails the gate.
+**Cited** `tools/security/scan.mjs`
+
 ## Closed
 
 ### D88 — The learner screens were told their exam profile and taxonomy by the address, and named a concept by its identifier *(closed by M8 Track G, [ADR-0062](adr/ADR-0062-the-concept-map-is-the-learners-whole-history-and-topics-are-named-by-curriculum.md))*

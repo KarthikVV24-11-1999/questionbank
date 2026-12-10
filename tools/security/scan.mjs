@@ -10,6 +10,7 @@
 // a password in a variable called `x` passes it. Neither is a manual security review (an M8 acceptance line, not yet done) or an independent penetration test (M9's); D125 in docs/DEBT.md
 // carries the gap. A green run of this script is the absence of those findings, and not the presence of security.
 //
+// The moderate findings it prints and does not fail on are in test tooling, and are D135.
 // Exit code 0: nothing at or above the level, no credential-shaped text, and both looks were made. 1: a finding, or a look that could not be made.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
