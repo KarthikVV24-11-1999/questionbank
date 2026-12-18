@@ -266,6 +266,14 @@ describe('GetAttempt', () => {
     r.responses.findByAttempt = async () => err(conflictError('CONFLICT', 'down', 'x'));
     expect(expectError(await new GetAttemptHandler(r.deps).handle({ attemptId }, ctx())).code).toBe('CONFLICT');
   });
+
+  it('fails, rather than say no question was checked, when the checks cannot be read: a screen that unlocked a checked question would let the answer be changed', async () => {
+    const r = rig();
+    const attemptId = await started(r);
+    expect(expectValue(await new GetAttemptHandler(r.deps).handle({ attemptId }, ctx())).checkedSlotIds).toEqual([]);
+    r.deps.checks.checkedSlotIds = async () => err(conflictError('CONFLICT', 'down', 'x'));
+    expect(expectError(await new GetAttemptHandler(r.deps).handle({ attemptId }, ctx())).code).toBe('CONFLICT');
+  });
 });
 
 describe('GetAttemptResult', () => {
