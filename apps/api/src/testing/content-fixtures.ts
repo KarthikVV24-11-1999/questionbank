@@ -1,4 +1,6 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
+import { ok } from '../contexts/content/domain/result.js';
+import type { FingerprintRepository } from '../contexts/content/domain/repository-ports.js';
 import { createContentBody, type Block, type ContentBody } from '../contexts/content/domain/content-body.js';
 import type { CreateItemVersionProps, DifficultyBand } from '../contexts/content/domain/item-version.js';
 import type { CreateProvenanceProps } from '../contexts/content/domain/provenance.js';
@@ -128,3 +130,25 @@ export function itemVersionProps(
     ...overrides,
   };
 }
+
+/**
+ * A fingerprint store that has already fingerprinted everything: for specs about one of the other publication preconditions, which should not each have to submit and fingerprint
+ * a question first. The specs of the fingerprint precondition itself use the real store.
+ */
+export const alwaysFingerprinted: FingerprintRepository = {
+  async save() {
+    return ok(true as const);
+  },
+  async findByItemVersionId(itemVersionId) {
+    return ok({ itemId: 'item', itemVersionId, subject: 'physics', exactHash: 'e', skeletonHash: 's', normalizedText: 't', computedAt: '2026-08-13T09:00:00.000Z' });
+  },
+  async findByExactHash() {
+    return ok([]);
+  },
+  async findBySkeletonHash() {
+    return ok([]);
+  },
+  async findSimilarCandidates() {
+    return ok([]);
+  },
+};

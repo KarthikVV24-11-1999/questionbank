@@ -1,5 +1,6 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { isRole } from '../../../platform/auth/roles.js';
+import { SUBJECT_ENTRY_PREFIX } from '../domain/subjects.js';
 import { sessionState, SESSION_TOUCH_EVERY_MS } from '../domain/session-policy.js';
 import type { Clock, SessionStore, TokenFactory, UserStore } from './ports.js';
 
@@ -37,7 +38,9 @@ export class SessionAuthenticator {
     if (found === null || found.user.disabledAt !== null) return { ok: false, code: 'USER_DISABLED' };
     if (now.getTime() - session.lastSeenAt.getTime() >= SESSION_TOUCH_EVERY_MS) await this.deps.sessions.touch(session.sessionId, now);
     // a role the application does not know is a role nothing authorizes: dropped here, so it fails closed
-    const roles = Object.freeze(found.user.roles.filter(isRole));
+    // A subject reaches the policies as an entry beside the roles, which is where content already reads it. It is read from its own column, never from the roles, so no role can
+    // be made to look like one.
+    const roles = Object.freeze([...found.user.roles.filter(isRole), ...(found.user.subjects ?? []).map((subject) => `${SUBJECT_ENTRY_PREFIX}${subject}`)]);
     return { ok: true, principal: Object.freeze({ kind: 'human', id: found.user.userId, roleContext: roles }), sessionId: session.sessionId, steppedUpAt: session.steppedUpAt };
   }
 }

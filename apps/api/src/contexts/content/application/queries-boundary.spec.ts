@@ -12,7 +12,7 @@ import type {
 import type { Item } from '../domain/item.js';
 import type { ItemVersion } from '../domain/item-version.js';
 import type { MediaAsset, MediaAssetVersion } from '../domain/media-asset.js';
-import type { SolutionVersion } from '../domain/solution.js';
+import type { Solution, SolutionVersion } from '../domain/solution.js';
 import {
   ListMediaAssetsHandler,
   ListMyDraftsHandler,
@@ -41,6 +41,12 @@ class StubItems implements ItemRepository {
   }
   async deleteDraft(): Promise<Result<true, RepositoryError>> {
     return ok(true);
+  }
+  async findByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
+  async findByState(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
   }
   async findDraftsByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
     return err(rejected);
@@ -79,6 +85,9 @@ class StubSolutions implements SolutionRepository {
     return ok(solution);
   }
   async findById(): Promise<Result<never, RepositoryError>> {
+    return err(missing);
+  }
+  async findForItemVersion(): Promise<Result<Solution, RepositoryError>> {
     return err(missing);
   }
   async findPublishedForItemVersion(): Promise<Result<SolutionVersion, RepositoryError>> {

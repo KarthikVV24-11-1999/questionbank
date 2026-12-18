@@ -4,7 +4,7 @@
 
 ## Context
 
-Five contexts (content, curriculum, learning, assessment, scoring) read step-up from a header the caller sends: `x-step-up: satisfied`. A policy that declared `requiresStepUp` was satisfied by anyone holding a staff session who set that header, so the control that was meant to stop a stolen session publishing, approving or changing roles stopped nothing. D101 recorded that nothing could satisfy it; the header was what could, by being sent.
+Five contexts (content, curriculum, learning, assessment, scoring) read step-up from a header the caller sends: `x-step-up: satisfied`. A policy that declared `requiresStepUp` was satisfied by anyone holding a staff session who set that header, so the control that was meant to stop a stolen session publishing or changing roles stopped nothing. D101 recorded that nothing could satisfy it; the header was what could, by being sent.
 
 ## Decision
 
@@ -12,7 +12,7 @@ Five contexts (content, curriculum, learning, assessment, scoring) read step-up 
 
 **The mark is the only thing read.** The identity resolver answers `stepUpSatisfied(headers)` from the session the middleware authenticated for that request, true when the mark is less than ten minutes old (`STEP_UP_WINDOW_MS`), and false for no mark, a refusal, a request nothing recorded, or a mark in the future. Every controller that built `stepUpSatisfied` from the header now asks the resolver. The header is read nowhere; a request that sends it is no different from one that does not.
 
-**Ten minutes** is long enough to give two teachers their roles, or approve and publish a question, with one password; short enough that a session left open at a desk is not a standing licence.
+**Ten minutes** is long enough to give two teachers their roles, or publish several questions, with one password; short enough that a session left open at a desk is not a standing licence.
 
 **The route is limited like a sign-in.** It uses the password-change limiter (by source and by signed-in person), because each try costs a derive and is a guess at a password. A wrong password, a missing one and an unknown session are refused alike and change nothing.
 
@@ -23,3 +23,7 @@ Five contexts (content, curriculum, learning, assessment, scoring) read step-up 
 ## Not claimed
 
 This is not a second factor. A person who knows the password can type it. It makes a stolen session insufficient on its own for the acts that matter, not a stolen password. Typing the password is not itself audited (D135); the act it allows is.
+
+## Correction (Track S)
+
+This record, and D101, README.md and the roadmap after it, said that *approving* a question asks for the password. It never did: approving a question changes nothing a student sees, and no approval of a question declared `requiresStepUp`. What asks is **publication** (of a question, a solution, a stimulus, a media asset, a form, a taxonomy, a profile, a rule set), **retiring** a question or stimulus, the rescoring approval and execution, a migration, and a change of someone's roles or subjects. A reviewer approving a question is not asked, and the product does not claim it.

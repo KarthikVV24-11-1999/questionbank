@@ -20,7 +20,10 @@ import {
   importBatchSchema,
   itemIdSchema,
   itemVersionSchema,
+  emptySchema,
   listMediaAssetsSchema,
+  questionDecisionSchema,
+  questionPublicationSchema,
   publishItemVersionSchema,
   publishMediaSchema,
   publishSolutionSchema,
@@ -161,6 +164,42 @@ export class AuthoringController {
     @Res() response: Response,
   ) {
     await runOperation(this.deps, response, headers, 'ListMyDrafts', 200, authorIdSchema, { authorId });
+  }
+
+  /** A question and its solution as one thing (Track S): read back, listed, and moved together. */
+  @Get('/v1/authoring/items/:itemId/versions/:itemVersionId/solution')
+  async getSolutionForQuestion(
+    @Param('itemId') itemId: string,
+    @Param('itemVersionId') itemVersionId: string,
+    @Headers() headers: Record<string, string>,
+    @Res() response: Response,
+  ) {
+    await runOperation(this.deps, response, headers, 'GetSolutionForQuestion', 200, itemVersionSchema, { itemId, itemVersionId });
+  }
+
+  @Get('/v1/authoring/questions')
+  async listMyQuestions(@Query('authorId') authorId: string, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ListMyQuestions', 200, authorIdSchema, { authorId });
+  }
+
+  @Get('/v1/authoring/questions/approved')
+  async listApprovedForPublication(@Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ListApprovedForPublication', 200, emptySchema, {});
+  }
+
+  @Post('/v1/authoring/questions/:itemId/review-submission')
+  async submitQuestionForReview(@Param('itemId') itemId: string, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'SubmitQuestionForReview', 200, itemIdSchema, { itemId });
+  }
+
+  @Post('/v1/authoring/questions/:itemId/review-decisions')
+  async decideOnQuestion(@Param('itemId') itemId: string, @Body() body: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'DecideOnQuestion', 200, questionDecisionSchema, { ...body, itemId });
+  }
+
+  @Post('/v1/authoring/questions/:itemId/publication')
+  async publishQuestion(@Param('itemId') itemId: string, @Body() body: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'PublishQuestion', 200, questionPublicationSchema, { ...body, itemId });
   }
 
   // ── Item lifecycle ───────────────────────────────────────────────────────

@@ -1,5 +1,8 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { alwaysFingerprinted } from '../../../testing/content-fixtures.js';
+import { breaking } from '../../../testing/failing-repository.js';
+import { PostgresFingerprintRepository } from '../infrastructure/review/fingerprint.repository.js';
 import { connectTestDatabase, type TestDatabase } from '../../../testing/database.js';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
 import {
@@ -160,6 +163,7 @@ function lifecycle(renderer: RenderValidator = passingRenderer): LifecycleDepend
     stimuli,
     solutions,
     reviews,
+    fingerprints: alwaysFingerprinted,
     renderer,
     assignments: reviewAssignments,
     transactions: new PostgresTransactionRunner(database.pool),
@@ -685,6 +689,46 @@ describe('RecordItemReviewDecisionHandler — one transaction (M4-28)', () => {
   });
 });
 
+describe('a reviewer\'s edit is fingerprinted with the version it makes, in the same transaction', () => {
+  const store = () => new PostgresFingerprintRepository(database.pool);
+  const down = { kind: 'Conflict', code: 'PERSISTENCE_REJECTED', message: 'the store is down' };
+  const inReviewWithAClaim = async () => {
+    const item = await draftItem();
+    expectValue(await new SubmitItemForReviewHandler(lifecycle()).handle({ itemId: item.itemId }, as(author)));
+    return item;
+  };
+  const edit = (item: Item, deps: LifecycleDependencies) =>
+    new ApproveWithEditsHandler(deps).handle({ itemId: item.itemId, itemVersionId: item.versions[0]!.versionId, edits: { difficultyEstimate: 'challenging' }, candidatesShownIds: [] }, as(reviewer));
+
+  it('writes the fingerprint of the edited version, so the duplicate check and form assembly can see it', async () => {
+    const item = await inReviewWithAClaim();
+    const edited = expectValue(await edit(item, { ...lifecycle(), fingerprints: store() }));
+    const fingerprint = expectValue(await store().findByItemVersionId(edited.versions[1]!.versionId));
+    expect(fingerprint).toMatchObject({ itemId: item.itemId, subject: 'physics' });
+  });
+
+  it('files an item that has no recorded subject under unclassified', async () => {
+    const item = await inReviewWithAClaim();
+    const { authoringSubject: _subject, ...bare } = expectValue(await items.findById(item.itemId));
+    const edited = expectValue(await edit(item, { ...lifecycle(), fingerprints: store(), items: breaking(items, 'findById', async () => ({ ok: true, value: bare }) as never) }));
+    expect(expectValue(await store().findByItemVersionId(edited.versions[1]!.versionId))).toMatchObject({ subject: 'unclassified' });
+  });
+
+  it('leaves nothing behind when the fingerprint cannot be written: no new version, no decision', async () => {
+    const item = await inReviewWithAClaim();
+    const refused = await edit(item, { ...lifecycle(), fingerprints: breaking(store(), 'save', async () => ({ ok: false, error: down }) as never) });
+    expect(expectError(refused).code).toBe('PERSISTENCE_REJECTED');
+    expect(expectValue(await items.findById(item.itemId)).versions).toHaveLength(1);
+  });
+
+  it('leaves nothing behind when the edited version cannot be saved', async () => {
+    const item = await inReviewWithAClaim();
+    const refused = await edit(item, { ...lifecycle(), fingerprints: store(), items: breaking(items, 'save', async () => ({ ok: false, error: down }) as never) });
+    expect(expectError(refused).code).toBe('PERSISTENCE_REJECTED');
+    expect(expectValue(await reviews.findAllFor('item_version', item.versions[0]!.versionId))).toEqual([]);
+  });
+});
+
 describe('ApproveWithEditsHandler (M4-29, DEC-M4-3, ADR-0018)', () => {
   it('attaches the edited version, keeps authoredBy, records editedBy, and releases the claim', async () => {
     const deps = lifecycle();
@@ -1134,6 +1178,20 @@ describe('publication is refused for each unmet precondition', () => {
       asOps(),
     );
     expect(unmetCodes(expectError(refused))).toContain('AI_CONTENT_NOT_HUMAN_REVIEWED');
+  });
+
+  it('refuses a version that was never fingerprinted, and one whose fingerprint cannot be looked up', async () => {
+    const item = await draftItem();
+    const deps = lifecycle();
+    await publishedSolutionFor(item);
+    await approved(item, deps);
+    const never = { ...deps, fingerprints: breaking(new PostgresFingerprintRepository(database.pool), 'findByItemVersionId', async () => ({ ok: true, value: undefined }) as never) };
+    const missing = expectError(await new PublishItemVersionHandler(never).handle({ itemId: item.itemId, itemVersionId: item.versions[0]!.versionId }, asOps()));
+    expect([missing.kind, missing.code]).toEqual(['PreconditionFailed', 'FINGERPRINT_MISSING']);
+
+    const broken = { ...deps, fingerprints: breaking(new PostgresFingerprintRepository(database.pool), 'findByItemVersionId', async () => ({ ok: false, error: { kind: 'Conflict', code: 'PERSISTENCE_REJECTED', message: 'down' } }) as never) };
+    expect(expectError(await new PublishItemVersionHandler(broken).handle({ itemId: item.itemId, itemVersionId: item.versions[0]!.versionId }, asOps())).code).toBe('PERSISTENCE_REJECTED');
+    expect(expectValue(await items.findById(item.itemId)).lifecycleState).toBe('approved');
   });
 
   it('refuses without a published solution (INV-08)', async () => {

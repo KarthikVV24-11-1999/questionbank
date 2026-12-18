@@ -355,6 +355,19 @@ export default defineConfig({
           functions: 100,
           statements: 100,
         },
+        // A question and its solution submitted, decided and published together: a defect here publishes half a question or approves one nobody could open.
+        'src/contexts/content/application/handlers/question-handlers.ts': {
+          branches: 100,
+          lines: 100,
+          functions: 100,
+          statements: 100,
+        },
+        'src/contexts/content/application/queries/question-queries.ts': {
+          branches: 100,
+          lines: 100,
+          functions: 100,
+          statements: 100,
+        },
         'src/contexts/content/infrastructure/outbox-emitter.ts': {
           branches: 100,
           lines: 100,

@@ -7,7 +7,7 @@ const NOW = new Date('2026-11-02T09:00:00.000Z');
 const tokens: TokenFactory = { newToken: () => 'unused', hashToken: (token) => new TextEncoder().encode(token) };
 const USER_ID = '5b0d6a1e-3f4c-4d8b-9a2e-7c1f0e9d8b6a';
 
-function rig(options: { session?: Partial<SessionRecord> | null; roles?: string[]; disabled?: boolean; missingUser?: boolean; now?: Date } = {}) {
+function rig(options: { session?: Partial<SessionRecord> | null; roles?: string[]; subjects?: string[]; disabled?: boolean; missingUser?: boolean; now?: Date } = {}) {
   const touched: Array<[string, Date]> = [];
   const session: SessionRecord | null =
     options.session === null
@@ -16,7 +16,7 @@ function rig(options: { session?: Partial<SessionRecord> | null; roles?: string[
   const sessions = { findByTokenHash: async () => session, touch: async (id: string, at: Date) => void touched.push([id, at]) } as unknown as SessionStore;
   const found: UserWithCredential | null = options.missingUser
     ? null
-    : { user: { userId: USER_ID, email: 'a@b.co', emailNormalized: 'a@b.co', emailVerifiedAt: null, roles: options.roles ?? ['learner'], disabledAt: options.disabled === true ? NOW : null, createdAt: NOW }, credential: null };
+    : { user: { userId: USER_ID, email: 'a@b.co', emailNormalized: 'a@b.co', emailVerifiedAt: null, roles: options.roles ?? ['learner'], subjects: options.subjects ?? [], disabledAt: options.disabled === true ? NOW : null, createdAt: NOW }, credential: null };
   const users = { findById: async () => found } as unknown as UserStore;
   return { touched, authenticator: new SessionAuthenticator({ sessions, users, tokens, clock: { now: () => options.now ?? NOW } }) };
 }
@@ -77,5 +77,21 @@ describe('authenticating a bearer token against the session table', () => {
     const later = rig({ now: new Date(NOW.getTime() + SESSION_TOUCH_EVERY_MS) });
     await later.authenticator.authenticate('Bearer abc');
     expect(later.touched).toEqual([['s1', new Date(NOW.getTime() + SESSION_TOUCH_EVERY_MS)]]);
+  });
+});
+
+describe('subjects on the principal (Track S)', () => {
+  it('reach the policies as `subject:` entries beside the roles, from their own column', async () => {
+    const answer = await rig({ roles: ['learner', 'author'], subjects: ['physics', 'chemistry'] }).authenticator.authenticate('Bearer abc');
+    expect(answer).toMatchObject({ ok: true, principal: { roleContext: ['learner', 'author', 'subject:physics', 'subject:chemistry'] } });
+  });
+
+  it('are never made out of a role: a role that merely looks like one is dropped as any unknown role is', async () => {
+    const answer = await rig({ roles: ['learner', 'subject:physics'] }).authenticator.authenticate('Bearer abc');
+    expect(answer).toMatchObject({ ok: true, principal: { roleContext: ['learner'] } });
+  });
+
+  it('are none for a person who was given none', async () => {
+    expect(await rig({}).authenticator.authenticate('Bearer abc')).toMatchObject({ ok: true, principal: { roleContext: ['learner'] } });
   });
 });

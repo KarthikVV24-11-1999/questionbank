@@ -20,8 +20,10 @@ import {
   applicationError,
   authorize,
   authorizeDraftAccess,
+  authorizeQuestionAccess,
   policy,
   type ApplicationError,
+  type QuestionAccessFacts,
 } from '../authorization.js';
 import type { Handler } from '../handler-registry.js';
 import type { ApplicationContext, Clock, RenderValidator } from '../ports.js';
@@ -162,6 +164,17 @@ function fromContent(error: ContentError): ApplicationError {
   return applicationError(error.kind, error.code, error.message, error.location);
 }
 
+/** What decides who may open a question: its latest version's author and editor, its state and its subject. */
+export function accessFactsOf(item: Item): QuestionAccessFacts {
+  const latest = latestVersionOf(item);
+  return {
+    authorId: latest.authoredBy.id,
+    ...(latest.editedBy === undefined ? {} : { editorId: latest.editedBy.id }),
+    lifecycleState: item.lifecycleState,
+    ...(item.authoringSubject === undefined ? {} : { subject: item.authoringSubject }),
+  };
+}
+
 export interface AuthoringQueryDependencies {
   readonly items: ItemRepository;
   readonly solutions: SolutionRepository;
@@ -186,7 +199,7 @@ export class GetItemDraftHandler implements Handler<GetItemDraft, AuthoringItemV
     const found = await this.deps.items.findById(query.itemId);
     if (!found.ok) return err(fromContent(found.error));
 
-    const owns = authorizeDraftAccess(latestVersionOf(found.value).authoredBy.id, context);
+    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     return ok(toAuthoringItemView(found.value));
@@ -264,7 +277,7 @@ export class GetItemVersionForAuthoringHandler
       );
     }
 
-    const owns = authorizeDraftAccess(version.authoredBy.id, context);
+    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     return ok(toAuthoringVersionView(version));
@@ -288,7 +301,7 @@ export class GetValidationFindingsHandler implements Handler<GetValidationFindin
     if (!found.ok) return err(fromContent(found.error));
 
     const version = latestVersionOf(found.value);
-    const owns = authorizeDraftAccess(version.authoredBy.id, context);
+    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     const solution = await this.deps.solutions.findPublishedForItemVersion(version.versionId);

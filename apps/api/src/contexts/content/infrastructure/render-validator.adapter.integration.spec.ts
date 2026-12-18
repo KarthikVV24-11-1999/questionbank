@@ -1,5 +1,6 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { alwaysFingerprinted } from '../../../testing/content-fixtures.js';
 import { connectTestDatabase, type TestDatabase } from '../../../testing/database.js';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
 import { originalProvenance, singleCorrectSpec, textBody } from '../../../testing/content-fixtures.js';
@@ -95,6 +96,7 @@ function lifecycle(): LifecycleDependencies {
     stimuli: new PostgresStimulusRepository(database.pool),
     solutions,
     reviews: new PostgresReviewDecisionRepository(database.pool),
+    fingerprints: alwaysFingerprinted,
     renderer,
     assignments: reviewAssignments,
     transactions: new PostgresTransactionRunner(database.pool),

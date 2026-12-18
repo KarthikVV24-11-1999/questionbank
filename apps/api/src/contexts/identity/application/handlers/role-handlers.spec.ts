@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROLES, ROLE_VALUES } from '../../../../platform/auth/roles.js';
-import type { ApplicationContext, AuditFor, AuditRecord, RoleChangeOutcome, RoleStore, FirstAdminOutcome } from '../ports.js';
-import { ASSIGNABLE_ROLES, ASSIGN_ROLE_POLICY, AssignRoleHandler, BOOTSTRAP_ADMIN_POLICY, BootstrapFirstAdminHandler, REMOVE_ROLE_POLICY, RemoveRoleHandler } from './role-handlers.js';
+import type { ApplicationContext, AuditFor, AuditRecord, RoleChangeOutcome, RoleStore, FirstAdminOutcome, SubjectChangeOutcome } from '../ports.js';
+import { ASSIGNABLE_ROLES, ASSIGN_ROLE_POLICY, ASSIGN_SUBJECT_POLICY, AssignRoleHandler, AssignSubjectHandler, REMOVE_SUBJECT_POLICY, RemoveSubjectHandler, BOOTSTRAP_ADMIN_POLICY, BootstrapFirstAdminHandler, REMOVE_ROLE_POLICY, RemoveRoleHandler } from './role-handlers.js';
 
 const NOW = new Date('2026-11-03T09:00:00.000Z');
 const principal = (...roles: string[]) => ({ kind: 'human' as const, id: 'caller-1', roleContext: roles });
@@ -11,19 +11,24 @@ const context = (...roles: string[]): ApplicationContext => ({ principal: princi
  * The store is told what to audit, and writes it itself in the transaction of the change (M8-14). The fake does what the real one does on the two outcomes that audit: it calls the
  * function it was given with the person's id and keeps the row, and on every other outcome it writes nothing. The atomicity itself is the store's, and is tested there.
  */
-function rig(outcome: RoleChangeOutcome | FirstAdminOutcome = { status: 'changed', userId: 'user-9', roles: ['learner', 'author'] }) {
+function rig(outcome: RoleChangeOutcome | FirstAdminOutcome = { status: 'changed', userId: 'user-9', roles: ['learner', 'author'] }, subjectResult: SubjectChangeOutcome = { status: 'changed', userId: 'user-9', subjects: ['physics'] }) {
   const calls: unknown[] = [];
   const audits: AuditRecord[] = [];
   const writes = (audit: AuditFor) => {
     if (outcome.status === 'changed' || outcome.status === 'granted') audits.push(audit((outcome as { userId: string }).userId));
   };
+  const subjectOutcome: SubjectChangeOutcome = subjectResult;
+  const subjectWrites = (audit: AuditFor) => {
+    if (subjectOutcome.status === 'changed') audits.push(audit(subjectOutcome.userId));
+  };
   const roles: RoleStore = {
     change: async (change) => (calls.push({ ...change, audit: undefined }), writes(change.audit), outcome as RoleChangeOutcome),
     grantFirstAdmin: async (email, audit) => (calls.push(email), writes(audit), outcome as FirstAdminOutcome),
+    changeSubject: async (change) => (calls.push({ ...change, audit: undefined }), subjectWrites(change.audit), subjectOutcome),
     list: async () => [],
   };
   const deps = { roles, clock: { now: () => NOW } };
-  return { calls, audits, assign: new AssignRoleHandler(deps), remove: new RemoveRoleHandler(deps), bootstrap: new BootstrapFirstAdminHandler(deps) };
+  return { calls, audits, assignSubject: new AssignSubjectHandler(deps), removeSubject: new RemoveSubjectHandler(deps), assign: new AssignRoleHandler(deps), remove: new RemoveRoleHandler(deps), bootstrap: new BootstrapFirstAdminHandler(deps) };
 }
 
 describe('a change of roles asks for the password again (Track R, ADR-0067)', () => {
@@ -166,5 +171,45 @@ describe('the first administrator', () => {
     const { calls, bootstrap } = rig();
     expect(await bootstrap.handle({ email: 7 }, system)).toMatchObject({ ok: false, error: { code: 'EMAIL_INVALID' } });
     expect(calls).toEqual([]);
+  });
+});
+
+describe('a subject is given the way a role is, and is not a role (Track S)', () => {
+  const asAdmin = context(ROLES.admin);
+
+  it('is an administrator\'s alone, and asks for the password typed again, and is refused before the store is asked', async () => {
+    const { assignSubject, removeSubject, calls, audits } = rig();
+    expect([ASSIGN_SUBJECT_POLICY.allowedRoles, REMOVE_SUBJECT_POLICY.allowedRoles]).toEqual([[ROLES.admin], [ROLES.admin]]);
+    expect([ASSIGN_SUBJECT_POLICY.requiresStepUp, REMOVE_SUBJECT_POLICY.requiresStepUp]).toEqual([true, true]);
+    for (const handler of [assignSubject, removeSubject]) {
+      expect(await handler.handle({ email: 'a@example.com', subject: 'physics' }, context(ROLES.author, ROLES.contentOps))).toMatchObject({ ok: false, error: { code: 'NOT_PERMITTED' } });
+      expect(await handler.handle({ email: 'a@example.com', subject: 'physics' }, { principal: principal(ROLES.admin), correlationId: 'c' })).toMatchObject({ ok: false, error: { code: 'STEP_UP_REQUIRED' } });
+    }
+    expect([calls, audits]).toEqual([[], []]);
+  });
+
+  it('takes a subject from the closed list and nothing else, and says so in a sentence', async () => {
+    const { assignSubject, calls } = rig();
+    for (const subject of ['phyisics', 'Physics', '', 'subject:physics', 'author', undefined, 7]) {
+      expect(await assignSubject.handle({ email: 'a@example.com', subject }, asAdmin), String(subject)).toMatchObject({ ok: false, error: { code: 'SUBJECT_NOT_KNOWN', message: 'That is not a subject we have questions in.' } });
+    }
+    expect(await assignSubject.handle({ email: 'not an address', subject: 'physics' }, asAdmin)).toMatchObject({ ok: false, error: { kind: 'Validation' } });
+    expect(calls).toEqual([]);
+  });
+
+  it('audits what changed, naming the person and the subject, in the store\'s transaction; and audits nothing when nothing changed', async () => {
+    const changed = rig();
+    expect(await changed.assignSubject.handle({ email: 'a@example.com', subject: 'physics' }, asAdmin)).toEqual({ ok: true, value: { userId: 'user-9', subjects: ['physics'], changed: true } });
+    expect(changed.audits).toEqual([expect.objectContaining({ action: 'SubjectAssigned', targetType: 'UserSubject', targetId: 'user-9:physics', targetContext: 'identity' })]);
+    expect(await changed.removeSubject.handle({ email: 'a@example.com', subject: 'physics' }, asAdmin)).toMatchObject({ ok: true });
+    expect(changed.audits[1]).toMatchObject({ action: 'SubjectRemoved' });
+    const unchanged = rig(undefined, { status: 'unchanged', userId: 'user-9', subjects: ['physics'] });
+    expect(await unchanged.assignSubject.handle({ email: 'a@example.com', subject: 'physics' }, asAdmin)).toMatchObject({ ok: true, value: { changed: false } });
+    expect(unchanged.audits).toEqual([]);
+  });
+
+  it('tells an unknown address and one\'s own change apart, each in a sentence', async () => {
+    expect(await rig(undefined, { status: 'not_found' }).assignSubject.handle({ email: 'a@example.com', subject: 'physics' }, asAdmin)).toMatchObject({ error: { code: 'USER_NOT_FOUND' } });
+    expect(await rig(undefined, { status: 'self' }).assignSubject.handle({ email: 'a@example.com', subject: 'physics' }, asAdmin)).toMatchObject({ error: { code: 'OWN_ROLES' } });
   });
 });

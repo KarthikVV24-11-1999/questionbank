@@ -1,5 +1,6 @@
 import { ROLES } from '../../../../platform/auth/roles.js';
 import { normalizeEmail } from '../../domain/email.js';
+import { isSubject } from '../../domain/subjects.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
 import type { ApplicationContext, Clock, PersonRow, RoleOperation, RoleStore } from '../ports.js';
@@ -25,6 +26,8 @@ import type { ApplicationContext, Clock, PersonRow, RoleOperation, RoleStore } f
  */
 export const ASSIGN_ROLE_POLICY = policy('AssignRole', [ROLES.admin], true);
 export const REMOVE_ROLE_POLICY = policy('RemoveRole', [ROLES.admin], true);
+export const ASSIGN_SUBJECT_POLICY = policy('AssignSubject', [ROLES.admin], true);
+export const REMOVE_SUBJECT_POLICY = policy('RemoveSubject', [ROLES.admin], true);
 export const LIST_PEOPLE_POLICY = policy('ListPeople', [ROLES.admin]);
 export const BOOTSTRAP_ADMIN_POLICY = policy('BootstrapFirstAdmin', [ROLES.system]);
 
@@ -103,6 +106,75 @@ export class RemoveRoleHandler {
 
   handle(command: { readonly email: unknown; readonly role: unknown }, context: ApplicationContext): Promise<Result<RoleChanged, ApplicationError>> {
     return change(this.deps, 'remove', command, context, this.policy);
+  }
+}
+
+export interface SubjectChanged {
+  readonly userId: string;
+  readonly subjects: readonly string[];
+  readonly changed: boolean;
+}
+
+/**
+ * Giving a person a subject to write or review in, and taking it away (Track S). A subject is not a role: it grants nothing and narrows `author` and `reviewer` to the papers they may
+ * touch, so a person with a subject and no role can do nothing with it. It is chosen from a closed list, needs the password typed again, is audited like a role, and is no more one's
+ * own to change than a role is. It reaches the content policies at the person's next request, as a `subject:` entry beside their roles.
+ */
+async function changeSubject(deps: Deps, operation: RoleOperation, command: { readonly email: unknown; readonly subject: unknown }, context: ApplicationContext, declared: typeof ASSIGN_SUBJECT_POLICY): Promise<Result<SubjectChanged, ApplicationError>> {
+  const permitted = authorize(declared, context);
+  if (!permitted.ok) return err(permitted.error);
+  const email = normalizeEmail(command.email);
+  if (!email.ok) return err(applicationError('Validation', email.error, 'That is not an email address.'));
+  if (!isSubject(command.subject)) return err(applicationError('Validation', 'SUBJECT_NOT_KNOWN', 'That is not a subject we have questions in.'));
+  const subject = command.subject;
+
+  const now = deps.clock.now();
+  const outcome = await deps.roles.changeSubject({
+    actorId: context.principal.id,
+    email: email.value,
+    subject,
+    operation,
+    audit: (userId) => ({
+      principal: context.principal,
+      action: operation === 'assign' ? 'SubjectAssigned' : 'SubjectRemoved',
+      targetContext: 'identity',
+      targetType: 'UserSubject',
+      targetId: `${userId}:${subject}`,
+      correlationId: context.correlationId,
+      occurredAt: now,
+    }),
+  });
+  switch (outcome.status) {
+    case 'not_found':
+      return err(applicationError('NotFound', 'USER_NOT_FOUND', 'There is no one with that address.'));
+    case 'self':
+      return err(applicationError('RuleViolation', 'OWN_ROLES', 'Your own roles are changed by another administrator.'));
+    case 'unchanged':
+      return ok({ userId: outcome.userId, subjects: outcome.subjects, changed: false });
+    case 'changed':
+      return ok({ userId: outcome.userId, subjects: outcome.subjects, changed: true });
+  }
+}
+
+export class AssignSubjectHandler {
+  readonly name = 'AssignSubject';
+  readonly policy = ASSIGN_SUBJECT_POLICY;
+
+  constructor(private readonly deps: Deps) {}
+
+  handle(command: { readonly email: unknown; readonly subject: unknown }, context: ApplicationContext): Promise<Result<SubjectChanged, ApplicationError>> {
+    return changeSubject(this.deps, 'assign', command, context, this.policy);
+  }
+}
+
+export class RemoveSubjectHandler {
+  readonly name = 'RemoveSubject';
+  readonly policy = REMOVE_SUBJECT_POLICY;
+
+  constructor(private readonly deps: Deps) {}
+
+  handle(command: { readonly email: unknown; readonly subject: unknown }, context: ApplicationContext): Promise<Result<SubjectChanged, ApplicationError>> {
+    return changeSubject(this.deps, 'remove', command, context, this.policy);
   }
 }
 

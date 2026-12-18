@@ -126,6 +126,12 @@ class StubItems implements ItemRepository {
   async deleteDraft() {
     return this.onDelete();
   }
+  async findByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
+  async findByState(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
   async findDraftsByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
     return ok([]);
   }

@@ -62,6 +62,9 @@ export const itemVersionSchema = z.object({ itemId: uuid, itemVersionId: uuid })
 export const authorIdSchema = z.object({ authorId: uuid }).strict();
 export const listMediaAssetsSchema = z.object({}).strict();
 
+export const questionDecisionSchema = withParam('itemId', AuthoringReviewDecisionRequestSchema);
+export const questionPublicationSchema = withParam('itemId', AuthoringPublishVersionRequestSchema);
+export const emptySchema = z.object({}).strict();
 export const recordItemDecisionSchema = withParam('itemId', AuthoringReviewDecisionRequestSchema);
 export const publishItemVersionSchema = withParam('itemId', AuthoringPublishVersionRequestSchema);
 export const suspendItemSchema = withParam('itemId', AuthoringJustificationRequestSchema);

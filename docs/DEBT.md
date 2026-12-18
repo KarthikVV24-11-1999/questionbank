@@ -154,16 +154,6 @@ withdrawn for the trigger: it needs no scheduler product.
 `contexts/content/domain/repository-ports.ts`, `fitness/platform-rules.ts`,
 `contexts/assessment/domain/repository-ports.ts`, `platform/scheduling/scheduler.ts`
 
-### D37 — The review workspace cannot show a solution
-
-The solution region reports `not_available` on every claim. No authoring-side query returns a
-draft or in-review solution's content by item version id — only by a `solutionId` the workspace does
-not hold. Named in the model rather than faked with an empty body.
-
-**Trigger** An authoring query returning solution content by item version id.
-**Cited** `apps/studio/src/features/review-workspace/review-workspace-model.ts`,
-`review-workspace-api.ts`
-
 ### D39 — No symbolic verification runtime
 
 [AI-ARCHITECTURE](AI-ARCHITECTURE.md) §11 check 3 reads "CAS where symbolic; otherwise 2 independent
@@ -346,19 +336,6 @@ and the catch rate (95 of 100, exactly at F34's floor) is reported with them cou
 carrying one of these through to a reviewer. The work is a bracket-balance rule in the renderer's validation
 for optional arguments, or a ruling that the item is valid.
 **Cited** `apps/api/src/testing/eval/eval-corpus.ts`
-
-### D55 — A published item may have no fingerprint, so assembly cannot certify it duplicate-free
-
-Content's duplicate detection compares fingerprints, and fingerprints are written for items **in review**: when a
-reviewer claims one, and by the refresh over the review queue. An item that reached `published` without passing
-through that — or whose fingerprint was never written — is reported `not_evaluated` by `GetDuplicateCandidates`.
-Form assembly must not treat "unknown" as "no duplicates", so the corpus adapter leaves such a version out of the
-candidates and names it in `unevaluated`; the pool the assembler sees is smaller than the published catalogue by
-exactly those.
-
-**Trigger** The first published item reported in `unevaluated` on a real catalogue, or content widening its
-fingerprint refresh to published versions — which would make this entry go away.
-**Cited** `apps/api/src/contexts/assessment/infrastructure/content-corpus.ts`
 
 ### D56 — The sessions of a form share its schedule window
 
@@ -676,7 +653,7 @@ answer is decided (accept, and leave one record), but no adapter makes the call.
 
 ### D101 — Nothing asks for a second factor from the people who can be made administrators
 
-NFR SEC-05 says multi-factor is mandatory for Content Ops, Support and Platform Admin. There is no second factor: a login is a password and a session, and that is true of every role. What was true of step-up, and is not now (Track R, [ADR-0067](adr/ADR-0067-step-up-is-the-password-typed-again-and-it-is-recorded-on-the-session.md)): a publication, an approval, a rescoring approval, a rule-set change and a change of roles each need the person to have typed their password again within the last ten minutes, which the server records on that session and reads from nothing a caller sends. The header that used to stand for it (`x-step-up`) is gone from every controller. What stands in the meantime for the missing factor is that a stolen session cannot act on those without the password, only an administrator can assign a role, nobody changes their own, every change is audited, and the first administrator is made by a command that needs the database. The same applies to the alert the document asks for on a new-device login to a privileged account (no device is recorded). Typing the password again is not itself audited (D135).
+NFR SEC-05 says multi-factor is mandatory for Content Ops, Support and Platform Admin. There is no second factor: a login is a password and a session, and that is true of every role. What was true of step-up, and is not now (Track R, [ADR-0067](adr/ADR-0067-step-up-is-the-password-typed-again-and-it-is-recorded-on-the-session.md)): a publication, a retirement, a rescoring approval, a rule-set change and a change of roles or subjects each need the person to have typed their password again (a reviewer approving a question does not: approval changes nothing a student sees, and the publication that does asks; an earlier version of this entry said otherwise) within the last ten minutes, which the server records on that session and reads from nothing a caller sends. The header that used to stand for it (`x-step-up`) is gone from every controller. What stands in the meantime for the missing factor is that a stolen session cannot act on those without the password, only an administrator can assign a role, nobody changes their own, every change is audited, and the first administrator is made by a command that needs the database. The same applies to the alert the document asks for on a new-device login to a privileged account (no device is recorded). Typing the password again is not itself audited (D135).
 
 **Trigger** The first person who is not a developer and holds a role other than `learner`: a second factor at login for those roles.
 **Cited** `apps/api/src/contexts/identity/application/handlers/role-handlers.ts`
@@ -887,7 +864,37 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Trigger** A learner or a reviewer who says the chapters are in the wrong order, or the first change to the taxonomy's model: a position among siblings, written by the loader from the dataset's order and read back in it.
 **Cited** `apps/api/src/contexts/curriculum/application/queries/learner-queries.ts`
 
+### D136 — A question a reviewer edited has a new version with no solution aimed at it, so the combined publish cannot publish it
+
+`approve_with_edits` attaches a new version of the question; the solution is written for the version before. `PublishQuestion` looks for a solution by the version it publishes and finds none, and says so. Such a question is published by the separate routes, after a solution is written for the new version.
+
+**Trigger** The first question a reviewer edits in a real review: carry the solution to the new version when the edit is made.
+**Cited** `apps/api/src/contexts/content/application/handlers/question-handlers.ts`
+
+### D137 — The older route for a review decision does not apply a reviewer's subject
+
+`RecordItemReviewDecision` takes a decision from any reviewer for any question in review; only `DecideOnQuestion`, which the Studio is to use, holds a reviewer to their subject. A reviewer who calls the older route directly can approve a question outside their subject, though the combined publish still needs the solution approved by someone who is not its author.
+
+**Trigger** The Studio's review screen using the combined route, after which the older route can ask the same of the reviewer.
+**Cited** `apps/api/src/contexts/content/application/handlers/lifecycle-handlers.ts`
+
 ## Closed
+
+### D37 — The review workspace cannot show a solution *(closed by M8 Track S, in the server; the Studio's workspace is not yet connected to it)*
+
+The solution region reported `not_available` on every claim because no authoring-side query returned a draft or in-review solution's content by item version id — only by a `solutionId` the workspace does not hold.
+
+**What closed it.** `GET /v1/authoring/items/{itemId}/versions/{itemVersionId}/solution` (`GetSolutionForQuestion`) reads a solution by the question version it was written for, in whatever state it is in, for its author, for a reviewer in the question's subject when the question is in review and not theirs, and for Content Operations; never for anyone on a draft that is not theirs. The Studio's review workspace still shows the region as not available until it is connected to that route.
+
+**Cited** `apps/studio/src/features/review-workspace/review-workspace-model.ts`, `review-workspace-api.ts`
+
+### D55 — A published item may have no fingerprint, so assembly cannot certify it duplicate-free *(closed by M8 Track S)*
+
+Content's duplicate detection compares fingerprints, and they were written only for items in review, by a claim or a refresh nothing ran. An item that reached `published` without one was reported `not_evaluated`, and form assembly left it out of every form.
+
+**What closed it.** A fingerprint is written in the same transaction as the submission (`SubmitQuestionForReview`) and again, for the version a reviewer's edit makes, in the transaction of that edit; and `PublishItemVersion` and `PublishQuestion` refuse a version that has none (`FINGERPRINT_MISSING`). So a version published from here on has one. Assembly still leaves out a published version that has none, which can only be one published before this change.
+
+**Cited** `apps/api/src/contexts/assessment/infrastructure/content-corpus.ts`
 
 ### D88 — The learner screens were told their exam profile and taxonomy by the address, and named a concept by its identifier *(closed by M8 Track G, [ADR-0062](adr/ADR-0062-the-concept-map-is-the-learners-whole-history-and-topics-are-named-by-curriculum.md))*
 

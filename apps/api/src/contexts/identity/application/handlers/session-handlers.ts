@@ -3,6 +3,7 @@ import { err, ok, type Result } from '../../domain/result.js';
 import { SESSION_LIFETIME_MS, sessionState } from '../../domain/session-policy.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
 import type { ApplicationContext, Clock, CredentialStore, IdentifierFactory, PasswordHasher, SessionStore, TokenFactory, UserStore } from '../ports.js';
+import { SUBJECT_ENTRY_PREFIX } from '../../domain/subjects.js';
 import { STEP_UP_WINDOW_MS } from '../../domain/session-policy.js';
 
 /**
@@ -153,9 +154,15 @@ export class WhoAmIHandler {
   readonly name = 'WhoAmI';
   readonly policy = WHO_AM_I_POLICY;
 
-  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly userId: string; readonly roles: readonly string[] }, ApplicationError>> {
+  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly userId: string; readonly roles: readonly string[]; readonly subjects: readonly string[] }, ApplicationError>> {
     const permitted = authorize(this.policy, context);
     if (!permitted.ok) return err(permitted.error);
-    return ok({ userId: context.principal.id, roles: [...context.principal.roleContext] });
+    // the subjects travel beside the roles on a principal; the person is told them apart
+    const entries = context.principal.roleContext;
+    return ok({
+      userId: context.principal.id,
+      roles: entries.filter((entry) => !entry.startsWith(SUBJECT_ENTRY_PREFIX)),
+      subjects: entries.filter((entry) => entry.startsWith(SUBJECT_ENTRY_PREFIX)).map((entry) => entry.slice(SUBJECT_ENTRY_PREFIX.length)),
+    });
   }
 }

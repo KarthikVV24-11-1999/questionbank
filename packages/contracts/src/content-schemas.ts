@@ -190,6 +190,82 @@ export const AuthoringItemSchema = z.object({
 
 export type AuthoringItem = z.infer<typeof AuthoringItemSchema>;
 
+export const AuthoringFinalAnswerSchema = z.object({
+  "kind": z.enum(["OPTION", "OPTION_SET", "PAIRS", "NUMERIC"]),
+  "optionId": z.string().optional(),
+  "optionIds": z.array(z.string()).optional(),
+  "pairs": z.array(z.object({
+    "left": z.string(),
+    "right": z.string(),
+  }).strict()).optional(),
+  "value": z.string().optional(),
+  "unit": z.string().optional(),
+}).strict();
+
+export type AuthoringFinalAnswer = z.infer<typeof AuthoringFinalAnswerSchema>;
+
+export const AuthoringSolutionStepSchema = z.object({
+  "ordinal": z.number().int(),
+  "body": ContentBodySchema,
+  "conceptRefs": z.array(z.string()),
+}).strict();
+
+export type AuthoringSolutionStep = z.infer<typeof AuthoringSolutionStepSchema>;
+
+export const AuthoringSolutionContentSchema = z.object({
+  "finalAnswerAssertion": AuthoringFinalAnswerSchema,
+  "steps": z.array(AuthoringSolutionStepSchema),
+  "distractorAnalyses": z.array(z.object({
+    "optionId": z.string(),
+    "misconception": ContentBodySchema,
+  }).strict()).optional(),
+  "alternateApproaches": z.array(z.object({
+    "label": z.string(),
+    "steps": z.array(AuthoringSolutionStepSchema),
+    "applicabilityNote": z.string().optional(),
+  }).strict()).optional(),
+}).strict();
+
+export type AuthoringSolutionContent = z.infer<typeof AuthoringSolutionContentSchema>;
+
+export const AuthoringSolutionForQuestionSchema = z.object({
+  "solutionId": z.string(),
+  "itemVersionId": z.string(),
+  "lifecycleState": LifecycleStateSchema,
+  "versionId": z.string(),
+  "content": AuthoringSolutionContentSchema,
+}).strict();
+
+export type AuthoringSolutionForQuestion = z.infer<typeof AuthoringSolutionForQuestionSchema>;
+
+export const AuthoringReviewerCommentSchema = z.object({
+  "outcome": ReviewOutcomeSchema,
+  "justification": z.string().optional(),
+  "reasonCode": z.string().optional(),
+  "decidedAt": z.string(),
+}).strict();
+
+export type AuthoringReviewerComment = z.infer<typeof AuthoringReviewerCommentSchema>;
+
+export const AuthoringMyQuestionSchema = z.object({
+  "question": AuthoringItemSchema,
+  "latestComment": AuthoringReviewerCommentSchema.optional(),
+}).strict();
+
+export type AuthoringMyQuestion = z.infer<typeof AuthoringMyQuestionSchema>;
+
+export const AuthoringMyQuestionsPageSchema = z.object({
+  "questions": z.array(AuthoringMyQuestionSchema),
+}).strict();
+
+export type AuthoringMyQuestionsPage = z.infer<typeof AuthoringMyQuestionsPageSchema>;
+
+export const AuthoringApprovedQuestionsPageSchema = z.object({
+  "questions": z.array(AuthoringItemSchema),
+}).strict();
+
+export type AuthoringApprovedQuestionsPage = z.infer<typeof AuthoringApprovedQuestionsPageSchema>;
+
 export const AuthoringItemPageSchema = z.object({
   "items": z.array(AuthoringItemSchema),
 }).strict();
@@ -346,44 +422,6 @@ export const AuthoringUpdateStimulusRequestSchema = z.object({
 }).strict();
 
 export type AuthoringUpdateStimulusRequest = z.infer<typeof AuthoringUpdateStimulusRequestSchema>;
-
-export const AuthoringSolutionStepSchema = z.object({
-  "ordinal": z.number().int(),
-  "body": ContentBodySchema,
-  "conceptRefs": z.array(z.string()),
-}).strict();
-
-export type AuthoringSolutionStep = z.infer<typeof AuthoringSolutionStepSchema>;
-
-export const AuthoringFinalAnswerSchema = z.object({
-  "kind": z.enum(["OPTION", "OPTION_SET", "PAIRS", "NUMERIC"]),
-  "optionId": z.string().optional(),
-  "optionIds": z.array(z.string()).optional(),
-  "pairs": z.array(z.object({
-    "left": z.string(),
-    "right": z.string(),
-  }).strict()).optional(),
-  "value": z.string().optional(),
-  "unit": z.string().optional(),
-}).strict();
-
-export type AuthoringFinalAnswer = z.infer<typeof AuthoringFinalAnswerSchema>;
-
-export const AuthoringSolutionContentSchema = z.object({
-  "finalAnswerAssertion": AuthoringFinalAnswerSchema,
-  "steps": z.array(AuthoringSolutionStepSchema),
-  "distractorAnalyses": z.array(z.object({
-    "optionId": z.string(),
-    "misconception": ContentBodySchema,
-  }).strict()).optional(),
-  "alternateApproaches": z.array(z.object({
-    "label": z.string(),
-    "steps": z.array(AuthoringSolutionStepSchema),
-    "applicabilityNote": z.string().optional(),
-  }).strict()).optional(),
-}).strict();
-
-export type AuthoringSolutionContent = z.infer<typeof AuthoringSolutionContentSchema>;
 
 export const AuthoringSolutionVersionSchema = z.object({
   "versionId": z.string(),

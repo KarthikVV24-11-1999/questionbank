@@ -3,7 +3,7 @@ import type { StoredCredential } from '../domain/password-hash.js';
 import type { OneTimeTokenPurpose } from '../domain/session-policy.js';
 import type { User } from '../domain/user.js';
 import { ROLES } from '../../../platform/auth/roles.js';
-import type { AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
+import type { AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
 
 /**
  * Identity's tables (M8-01). Every write that has to move together does so in one transaction: a credential that changes takes the user's sessions with it, a rotated
@@ -34,6 +34,7 @@ interface UserRow {
   email_normalized: string;
   email_verified_at: Date | null;
   roles: string[];
+  subjects: string[];
   disabled_at: Date | null;
   created_at: Date;
   algorithm: 'scrypt' | null;
@@ -45,12 +46,12 @@ interface UserRow {
   hash: Buffer | null;
 }
 
-const USER_SELECT = `SELECT u.user_id, u.email, u.email_normalized, u.email_verified_at, u.roles, u.disabled_at, u.created_at,
+const USER_SELECT = `SELECT u.user_id, u.email, u.email_normalized, u.email_verified_at, u.roles, u.subjects, u.disabled_at, u.created_at,
                             c.algorithm, c.n, c.r, c.p, c.key_length, c.salt, c.hash
                        FROM identity.app_user u LEFT JOIN identity.credential c USING (user_id)`;
 
 function toUser(row: UserRow): UserWithCredential {
-  const user: User = Object.freeze({ userId: row.user_id, email: row.email, emailNormalized: row.email_normalized, emailVerifiedAt: row.email_verified_at, roles: Object.freeze([...row.roles]), disabledAt: row.disabled_at, createdAt: row.created_at });
+  const user: User = Object.freeze({ userId: row.user_id, email: row.email, emailNormalized: row.email_normalized, emailVerifiedAt: row.email_verified_at, roles: Object.freeze([...row.roles]), subjects: Object.freeze([...row.subjects]), disabledAt: row.disabled_at, createdAt: row.created_at });
   const credential: StoredCredential | null =
     row.algorithm === null || row.n === null || row.r === null || row.p === null || row.key_length === null || row.salt === null || row.hash === null
       ? null
@@ -259,8 +260,8 @@ const FIRST_ADMIN_LOCK = 8_100_001;
 
 export class PostgresRoleStore implements RoleStore {
   async list(): Promise<readonly PersonRow[]> {
-    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; disabled_at: Date | null }>('SELECT user_id, email, roles, disabled_at FROM identity.app_user ORDER BY email_normalized');
-    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, disabled: row.disabled_at !== null }));
+    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null }>('SELECT user_id, email, roles, subjects, disabled_at FROM identity.app_user ORDER BY email_normalized');
+    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null }));
   }
 
   constructor(
@@ -292,6 +293,23 @@ export class PostgresRoleStore implements RoleStore {
       const updated = await client.query<{ roles: string[] }>('UPDATE identity.app_user SET roles = array_remove(roles, $2) WHERE user_id = $1 RETURNING roles', [target.user_id, change.role]);
       await this.audit.recordWithin(client, change.audit(target.user_id));
       return { status: 'changed', userId: target.user_id, roles: updated.rows[0]!.roles };
+    });
+  }
+
+  async changeSubject(change: { readonly actorId: string; readonly email: string; readonly subject: string; readonly operation: RoleOperation; readonly audit: AuditFor }): Promise<SubjectChangeOutcome> {
+    return inTransaction(this.pool, async (client) => {
+      const { rows } = await client.query<{ user_id: string; subjects: string[] }>('SELECT user_id, subjects FROM identity.app_user WHERE email_normalized = $1 FOR UPDATE', [change.email]);
+      const target = rows[0];
+      if (target === undefined) return { status: 'not_found' };
+      if (target.user_id === change.actorId) return { status: 'self' };
+      const held = target.subjects.includes(change.subject);
+      if (held === (change.operation === 'assign')) return { status: 'unchanged', userId: target.user_id, subjects: target.subjects };
+      const updated = await client.query<{ subjects: string[] }>(
+        change.operation === 'assign' ? 'UPDATE identity.app_user SET subjects = array_append(subjects, $2) WHERE user_id = $1 RETURNING subjects' : 'UPDATE identity.app_user SET subjects = array_remove(subjects, $2) WHERE user_id = $1 RETURNING subjects',
+        [target.user_id, change.subject],
+      );
+      await this.audit.recordWithin(client, change.audit(target.user_id));
+      return { status: 'changed', userId: target.user_id, subjects: updated.rows[0]!.subjects };
     });
   }
 

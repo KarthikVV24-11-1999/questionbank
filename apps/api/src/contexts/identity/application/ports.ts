@@ -156,18 +156,25 @@ export type RoleChangeOutcome =
   | { readonly status: 'changed' | 'unchanged'; readonly userId: string; readonly roles: readonly string[] }
   | { readonly status: 'not_found' | 'last_role' | 'last_admin' | 'self' };
 
+export type SubjectChangeOutcome =
+  | { readonly status: 'changed' | 'unchanged'; readonly userId: string; readonly subjects: readonly string[] }
+  | { readonly status: 'not_found' | 'self' };
+
 export type FirstAdminOutcome = { readonly status: 'granted'; readonly userId: string } | { readonly status: 'not_found' | 'not_verified' | 'admin_exists' };
 
 export interface PersonRow {
   readonly userId: string;
   readonly email: string;
   readonly roles: readonly string[];
+  readonly subjects: readonly string[];
   readonly disabled: boolean;
 }
 
 export interface RoleStore {
   /** `actorId` is who is asking: a person's own roles are not theirs to change, so a change aimed at the asker is `self`. A change that changes something writes its audit row in the same transaction; one that changes nothing writes none. */
   change(change: { readonly actorId: string; readonly email: string; readonly role: string; readonly operation: RoleOperation; readonly audit: AuditFor }): Promise<RoleChangeOutcome>;
+  /** Gives a person a subject, or takes it away. Like a role: nobody changes their own, a change that changes something is audited in the same transaction, and one that changes nothing is not. */
+  changeSubject(change: { readonly actorId: string; readonly email: string; readonly subject: string; readonly operation: RoleOperation; readonly audit: AuditFor }): Promise<SubjectChangeOutcome>;
   /** Makes the user with this verified address an `admin` if, and only if, no enabled admin exists; the check and the grant are one transaction, serialised against a second caller. */
   grantFirstAdmin(email: string, audit: AuditFor): Promise<FirstAdminOutcome>;
   /** Everyone who has an account, with the roles they hold, by address. For the administrator's page of people. */

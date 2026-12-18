@@ -143,6 +143,17 @@ export class IdentityController {
     await this.run(response, headers, this.handlers.removeRole, { email: field(body, 'email'), role: field(body, 'role') }, 200, 'session', null, ip);
   }
 
+  /** Admin only, with the password typed again: the subject a person writes or reviews in. */
+  @Post('/v1/identity/subjects/assign')
+  async assignSubject(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.assignSubject, { email: field(body, 'email'), subject: field(body, 'subject') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/subjects/remove')
+  async removeSubject(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.removeSubject, { email: field(body, 'email'), subject: field(body, 'subject') }, 200, 'session', null, ip);
+  }
+
   private async run<I>(response: Response, headers: Record<string, string>, handler: Routed, input: I, success: number, as: 'anonymous' | 'session', limit: Limit | null, ip: string): Promise<void> {
     const correlationId = headers['x-correlation-id'] ?? randomUUID();
     response.setHeader('X-Correlation-Id', correlationId);

@@ -1,6 +1,7 @@
 import { err, ok, type Result } from '../../domain/result.js';
 import type { ContentError } from '../../domain/content-error.js';
 import type {
+  FingerprintRepository,
   ItemRepository,
   ReviewAssignmentRepository,
   ReviewDecisionRepository,
@@ -120,6 +121,8 @@ export interface LifecycleDependencies {
   readonly stimuli: StimulusRepository;
   readonly solutions: SolutionRepository;
   readonly reviews: ReviewDecisionRepository;
+  /** Whether a version has been fingerprinted: a question that has not cannot be published, because the duplicate check cannot vouch for it. */
+  readonly fingerprints: FingerprintRepository;
   readonly renderer: RenderValidator;
   /** M4-30: `WithdrawItemFromReviewHandler`'s `hasLiveClaim` read, inside its own transaction. */
   readonly assignments: ReviewAssignmentRepository;
@@ -130,12 +133,12 @@ export interface LifecycleDependencies {
   readonly audit: AuditRecorder;
 }
 
-function fromContent(error: ContentError): ApplicationError {
+export function fromContent(error: ContentError): ApplicationError {
   return applicationError(error.kind, error.code, error.message, error.location);
 }
 
 /** The lifecycle transition an outcome drives. `approve_with_edits` approves. */
-function transitionFor(outcome: ReviewOutcome): LifecycleTransition {
+export function transitionFor(outcome: ReviewOutcome): LifecycleTransition {
   switch (outcome) {
     case 'approve':
     case 'approve_with_edits':
@@ -147,7 +150,7 @@ function transitionFor(outcome: ReviewOutcome): LifecycleTransition {
   }
 }
 
-abstract class AuditedHandler {
+export abstract class AuditedHandler {
   constructor(protected readonly deps: LifecycleDependencies) {}
 
   /**
@@ -331,6 +334,7 @@ export class WithdrawItemFromReviewHandler
  * ever matters, the successor is pinning the rate actually in force onto the
  * decision row at write time.
  */
+// D137: this route does not hold a reviewer to their subject; `DecideOnQuestion` does.
 export class RecordItemReviewDecisionHandler
   extends AuditedHandler
   implements Handler<RecordItemReviewDecision, Item>
@@ -442,6 +446,14 @@ export class PublishItemVersionHandler extends AuditedHandler implements Handler
           'itemVersionId',
         ),
       );
+    }
+
+    // The duplicate check compares fingerprints, and a version with none is one it cannot speak for: assembly would leave it out of every form, and nobody would be told why. It is
+    // written when a question is submitted; one that reaches here without it was never through that.
+    const fingerprint = await this.deps.fingerprints.findByItemVersionId(command.itemVersionId);
+    if (!fingerprint.ok) return err(fromContent(fingerprint.error));
+    if (fingerprint.value === undefined) {
+      return err(applicationError('PreconditionFailed', 'FINGERPRINT_MISSING', 'This question has not been checked for duplicates, so it cannot be published.', 'fingerprint'));
     }
 
     const facts = await this.resolveFacts(version);

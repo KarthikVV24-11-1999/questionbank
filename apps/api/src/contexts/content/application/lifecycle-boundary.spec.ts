@@ -1,7 +1,7 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { describe, expect, it } from 'vitest';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
-import { originalProvenance, singleCorrectSpec, textBody } from '../../../testing/content-fixtures.js';
+import { alwaysFingerprinted, originalProvenance, singleCorrectSpec, textBody } from '../../../testing/content-fixtures.js';
 import { err, ok, type Result } from '../domain/result.js';
 import type {
   ItemRepository,
@@ -242,6 +242,12 @@ class StubItems implements ItemRepository {
   async deleteDraft(): Promise<Result<true, RepositoryError>> {
     return ok(true);
   }
+  async findByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
+  async findByState(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
   async findDraftsByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
     return ok([]);
   }
@@ -283,6 +289,9 @@ class StubSolutions implements SolutionRepository {
   }
   async findById() {
     return this.onFind();
+  }
+  async findForItemVersion(): Promise<Result<Solution, RepositoryError>> {
+    return err(missing);
   }
   async findPublishedForItemVersion() {
     return this.onFindPublished();
@@ -396,6 +405,7 @@ function deps(over: Partial<LifecycleDependencies> = {}): LifecycleDependencies 
     stimuli: new StubStimuli(() => err(missing)),
     solutions: new StubSolutions(() => err(missing)),
     reviews: new StubReviews(),
+    fingerprints: alwaysFingerprinted,
     renderer: passingRenderer,
     assignments: new StubAssignments(),
     transactions: stubTransactions,

@@ -622,6 +622,45 @@ export class PostgresItemRepository implements ItemRepository {
     return ok(hydrated);
   }
 
+  async findByAuthor(authorId: string): Promise<Result<readonly Item[], RepositoryError>> {
+    const items = await this.#pool.query<ItemRow>(
+      `SELECT i.item_id, i.item_type, i.lifecycle_state, i.current_published_version_id,
+              i.retirement_reason, i.replaced_by_item_id, i.aggregate_version, i.state_entered_at, i.authoring_subject
+         FROM content.item i
+         JOIN content.item_version v
+           ON v.item_id = i.item_id
+          AND v.version_no = (SELECT max(v2.version_no) FROM content.item_version v2 WHERE v2.item_id = i.item_id)
+        WHERE i.deleted_at IS NULL
+          AND v.authored_by_id = $1
+        ORDER BY i.state_entered_at DESC, i.item_id`,
+      [authorId],
+    );
+    return this.#hydrateAll(items.rows);
+  }
+
+  async findByState(state: LifecycleState, limit: number): Promise<Result<readonly Item[], RepositoryError>> {
+    const items = await this.#pool.query<ItemRow>(
+      `SELECT i.item_id, i.item_type, i.lifecycle_state, i.current_published_version_id,
+              i.retirement_reason, i.replaced_by_item_id, i.aggregate_version, i.state_entered_at, i.authoring_subject
+         FROM content.item i
+        WHERE i.deleted_at IS NULL AND i.lifecycle_state = $1
+        ORDER BY i.state_entered_at, i.item_id
+        LIMIT $2`,
+      [state, limit],
+    );
+    return this.#hydrateAll(items.rows);
+  }
+
+  async #hydrateAll(rows: readonly ItemRow[]): Promise<Result<readonly Item[], RepositoryError>> {
+    const hydrated: Item[] = [];
+    for (const row of rows) {
+      const item = await this.#hydrate(row);
+      if (!item.ok) return err(item.error);
+      hydrated.push(item.value);
+    }
+    return ok(hydrated);
+  }
+
   async findPublishedVersion(itemId: string): Promise<Result<ItemVersion, RepositoryError>> {
     const item = await this.findById(itemId);
     if (!item.ok) return err(item.error);

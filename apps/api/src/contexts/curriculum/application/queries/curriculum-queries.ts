@@ -177,8 +177,11 @@ const READER = [ROLES.learner, ROLES.curriculumCurator, ROLES.contentOps, ROLES.
  * the one query that gains the role, and it gains it for reading only: no
  * command, and no other query, admits the pipeline. The role is a string, not
  * an import, so curriculum still knows nothing of generation's code.
+ *
+ * Authors and reviewers read it in their own right (Track S): a teacher choosing the topic of a question searches this very list. They could only because everybody who signs in is
+ * also a learner, and a role that works by accident stops working the day somebody is given only the one they need.
  */
-const TAXONOMY_READER = [...READER, ROLES.generationPipeline] as const;
+const TAXONOMY_READER = [...READER, ROLES.generationPipeline, ROLES.author, ROLES.reviewer] as const;
 
 const CURRICULUM_STAFF = [ROLES.curriculumCurator, ROLES.contentOps, ROLES.examOwner] as const;
 

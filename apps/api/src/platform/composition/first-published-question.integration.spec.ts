@@ -1,0 +1,276 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { run as bootstrapAdmin } from '../../bootstrap-admin.js';
+import { MemoryMail } from '../../contexts/identity/infrastructure/mail-adapters.js';
+import { TEST_SIGNING_SEED } from '../../testing/assessment-fakes.js';
+import { COMPOSED_CONFIG } from '../../testing/composed-generation.js';
+import { DATABASE_URL, connectTestDatabase, type TestDatabase } from '../../testing/database.js';
+import { uuidFactory } from '../../testing/generation-context.js';
+import { serveOnLoopback } from '../../testing/loopback.js';
+import { seedPublishedProfile, type PublishedProfile } from '../../testing/published-profile.js';
+import { seedPublishedSyllabus, type PublishedSyllabus } from '../../testing/published-syllabus.js';
+import { unlimited } from '../../testing/rate-limits.js';
+import { createRecordingTelemetry } from '../observability/recording-telemetry.js';
+import { createApplication } from './app-factory.js';
+
+/**
+ * One question, from a teacher to a student, through the product's own front door and nothing else: people register and sign in, an administrator gives them roles and subjects through the
+ * administrator's routes, an author writes a question and its solution and sends it, a reviewer opens and approves it, a person with Content Operations publishes it with the password typed
+ * again, and a student is given it, checks their answer and reads the explanation.
+ *
+ * Nothing is built by hand: no principal, no helper that publishes, and no SQL once the first administrator exists. The syllabus the question is tagged to is seeded first, because a
+ * syllabus is what a deployment starts with, not what a teacher writes.
+ */
+const PASSWORD = 'correct horse battery staple';
+const CONFIG = { ...COMPOSED_CONFIG, formPackageSigningKey: TEST_SIGNING_SEED };
+
+let database: TestDatabase;
+let app: INestApplication;
+let syllabus: PublishedSyllabus;
+let profile: PublishedProfile;
+const mail = new MemoryMail();
+
+beforeAll(async () => {
+  database = await connectTestDatabase();
+  await database.revertMigrations().catch(() => undefined);
+  await database.applyMigrations();
+  profile = await seedPublishedProfile(database);
+  syllabus = await seedPublishedSyllabus(database, { examCode: `FIRST_${randomUUID().slice(0, 8).toUpperCase().replaceAll('-', '')}`, academicYear: '2026' });
+  app = await createApplication(CONFIG, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => new Date() }, identifiers: uuidFactory, mail, limiter: unlimited });
+  await serveOnLoopback(app);
+});
+afterAll(async () => {
+  await app.close();
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
+  await database.revertMigrations();
+  await database.close();
+});
+
+const http = () => request(app.getHttpServer());
+const codeIn = (to: string): string => /code is (\S+)\./u.exec(mail.sent.filter((message) => message.purpose === 'email_verification' && message.to === to).at(-1)!.body)![1]!;
+
+interface Person {
+  readonly email: string;
+  readonly userId: string;
+  readonly auth: string;
+}
+const authOf = (who: Person) => ({ Authorization: who.auth });
+
+/** Registers, verifies the address from the mail that was sent, and signs in: what any person does. */
+async function signUp(name: string): Promise<Person> {
+  const email = `${name}-${randomUUID().slice(0, 8)}@example.com`;
+  expect((await http().post('/v1/identity/register').send({ email, password: PASSWORD })).status).toBe(202);
+  expect((await http().post('/v1/identity/email/verify').send({ token: codeIn(email) })).status).toBe(200);
+  const login = await http().post('/v1/identity/login').send({ email, password: PASSWORD });
+  expect(login.status, JSON.stringify(login.body)).toBe(200);
+  return { email, userId: login.body.userId as string, auth: `Bearer ${login.body.sessionToken as string}` };
+}
+
+const typeThePasswordAgain = async (who: Person) => expect((await http().post('/v1/identity/step-up').set(authOf(who)).send({ password: PASSWORD })).status).toBe(200);
+const give = (admin: Person, to: Person, role: string) => http().post('/v1/identity/roles/assign').set(authOf(admin)).send({ email: to.email, role });
+const giveSubject = (admin: Person, to: Person, subject: string) => http().post('/v1/identity/subjects/assign').set(authOf(admin)).send({ email: to.email, subject });
+
+const paragraph = (value: string) => ({ schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value, marks: [] }] }] });
+const QUESTION = {
+  itemType: 'SINGLE_CORRECT_MCQ',
+  content: {
+    stem: paragraph('A block slides down a frictionless ramp. What is its acceleration?'),
+    responseSpec: {
+      itemType: 'SINGLE_CORRECT_MCQ',
+      options: ['g', 'g sin θ', 'g cos θ', 'zero'].map((text, index) => ({ optionId: 'abcd'[index]!, ordinal: index + 1, body: paragraph(text) })),
+      correctOptionId: 'b',
+    },
+    taxonomyTags: [{ conceptIdentityId: '', taxonomyVersionId: '', weight: 1, isPrimary: true }],
+    difficultyEstimate: 'moderate',
+    provenance: { sourceType: 'original' },
+    licensing: { status: 'owned' },
+  },
+};
+const SOLUTION_TEXT = 'Resolve the weight along the ramp: only the component g sin θ accelerates the block.';
+
+interface Staff {
+  readonly admin: Person;
+  readonly author: Person;
+  readonly reviewer: Person;
+  readonly chemist: Person;
+  readonly operator: Person;
+  readonly student: Person;
+}
+
+/** The first administrator is made by the command a deployer runs; everyone after that is given what they have through the administrator's routes. */
+let everyone: Promise<Staff> | undefined;
+const staffed = (): Promise<Staff> => (everyone ??= bringTogether());
+async function bringTogether(): Promise<Staff> {
+  const [admin, author, reviewer, chemist, operator, student] = await Promise.all(['admin', 'author', 'reviewer', 'chemist', 'operator', 'student'].map(signUp)) as [Person, Person, Person, Person, Person, Person];
+  const lines: string[] = [];
+  const code = await bootstrapAdmin([admin.email], () => ({ ok: true as const, value: { databaseUrl: DATABASE_URL } }), (line) => void lines.push(line));
+  expect([code, lines.join('')]).toEqual([0, `${admin.email} is now an administrator`]);
+
+  await typeThePasswordAgain(admin);
+  for (const [who, role] of [[author, 'author'], [reviewer, 'reviewer'], [chemist, 'reviewer'], [operator, 'content_ops']] as const) {
+    const given = await give(admin, who, role);
+    expect(given.status, JSON.stringify(given.body)).toBe(200);
+  }
+  expect((await giveSubject(admin, author, 'physics')).status).toBe(200);
+  expect((await giveSubject(admin, reviewer, 'physics')).status).toBe(200);
+  expect((await giveSubject(admin, chemist, 'chemistry')).status).toBe(200);
+  return { admin, author, reviewer, chemist, operator, student };
+}
+
+async function writeAndSend(staff: Staff): Promise<{ itemId: string; itemVersionId: string }> {
+  const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
+  const created = await http().post('/v1/authoring/items').set(authOf(staff.author)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: tags } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const itemId = created.body.itemId as string;
+  const itemVersionId = created.body.versions[0].versionId as string;
+  const solution = await http()
+    .post('/v1/authoring/solutions')
+    .set(authOf(staff.author))
+    .send({
+      itemId,
+      targetItemVersionId: itemVersionId,
+      subject: 'physics',
+      content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph(SOLUTION_TEXT), conceptRefs: [] }] },
+    });
+  expect(solution.status, JSON.stringify(solution.body)).toBe(201);
+  const sent = await http().post(`/v1/authoring/questions/${itemId}/review-submission`).set(authOf(staff.author)).send();
+  expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+  return { itemId, itemVersionId };
+}
+
+describe('one question, from a teacher to a student', () => {
+  it('is written, reviewed, published and answered through the product\'s own routes, by people who were given only what an administrator gave them', async () => {
+    const staff = await staffed();
+
+    // each person is told what they are: roles by themselves, subjects by themselves
+    const me = await http().get('/v1/identity/me').set(authOf(staff.author));
+    expect(me.body).toMatchObject({ userId: staff.author.userId, roles: expect.arrayContaining(['author']), subjects: ['physics'] });
+
+    // the author may read the taxonomy to tag the question with, in their own right
+    expect((await http().get(`/v1/taxonomy-versions/${syllabus.taxonomyVersionId}`).set(authOf(staff.author))).status).toBe(200);
+
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+
+    // the author finds it again in every state, with no comment yet
+    const mine = await http().get(`/v1/authoring/questions?authorId=${staff.author.userId}`).set(authOf(staff.author));
+    expect(mine.status).toBe(200);
+    expect(mine.body.questions.map((entry: { question: { itemId: string; lifecycleState: string } }) => [entry.question.itemId, entry.question.lifecycleState])).toEqual([[itemId, 'in_review']]);
+
+    // a reviewer in the subject opens the question, its findings and its solution
+    expect((await http().get(`/v1/authoring/items/${itemId}/versions/${itemVersionId}`).set(authOf(staff.reviewer))).status).toBe(200);
+    expect((await http().get(`/v1/authoring/items/${itemId}/validation-findings`).set(authOf(staff.reviewer))).status).toBe(200);
+    const solution = await http().get(`/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`).set(authOf(staff.reviewer));
+    expect(solution.status).toBe(200);
+    expect(JSON.stringify(solution.body)).toContain(SOLUTION_TEXT);
+
+    // a reviewer in another subject does not, and the author can approve nothing of their own by either route
+    expect((await http().get(`/v1/authoring/items/${itemId}/versions/${itemVersionId}`).set(authOf(staff.chemist))).status).toBe(403);
+    expect((await http().get(`/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`).set(authOf(staff.chemist))).status).toBe(403);
+
+    const approved = await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(staff.reviewer)).send({ itemVersionId, outcome: 'approve', candidatesShownIds: [] });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.lifecycleState).toBe('approved');
+
+    // Content Operations sees it waiting, and publishes it only after typing the password again
+    const waiting = await http().get('/v1/authoring/questions/approved').set(authOf(staff.operator));
+    expect(waiting.body.questions.map((question: { itemId: string }) => question.itemId)).toContain(itemId);
+    const publication = () => http().post(`/v1/authoring/questions/${itemId}/publication`).set(authOf(staff.operator)).send({ itemVersionId });
+    const unconfirmed = await publication();
+    expect(unconfirmed.status).toBe(403);
+    expect(unconfirmed.body.detail).toContain('requires step-up authorization');
+    await typeThePasswordAgain(staff.operator);
+    const published = await publication();
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    expect(published.body.lifecycleState).toBe('published');
+
+    // a student is given the question, checks their answer, and reads the explanation
+    const exam = await http().patch('/v1/learning/profile').set(authOf(staff.student)).send({ examCode: syllabus.examCode, targetYear: syllabus.academicYear, currentClass: 'class_12' });
+    expect(exam.status, JSON.stringify(exam.body)).toBe(200);
+    const attempt = await http()
+      .post('/v1/assessment/practice-attempts')
+      .set(authOf(staff.student))
+      .set('Idempotency-Key', randomUUID())
+      .send({ examProfileVersionId: profile.profileVersionId, selectionStrategy: 'filtered', scopeFilter: {}, difficultyBand: 'moderate', count: 1 });
+    expect(attempt.status, JSON.stringify(attempt.body)).toBe(201);
+    const attemptId = attempt.body.attempt.attemptId as string;
+    const served = await http().get(`/v1/assessment/practice-attempts/${attemptId}/package`).set(authOf(staff.student)).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+    expect(served.status).toBe(200);
+    const text = (served.body as Buffer).toString('utf8');
+    const slots = (JSON.parse(text) as { slots: Array<{ slotId: string; itemVersionId: string }> }).slots;
+    expect(slots).toHaveLength(1);
+    expect(slots[0]!.itemVersionId).toBe(itemVersionId);
+    expect(text).not.toContain(SOLUTION_TEXT);
+    expect(text).not.toContain('correctOptionId');
+
+    expect((await http().post(`/v1/assessment/attempts/${attemptId}/start`).set(authOf(staff.student))).status).toBe(200);
+    const slotId = slots[0]!.slotId;
+    const events = [['visit', undefined], ['select', 'b'], ['leave', undefined]].map(([kind, answer], index) => ({
+      eventId: randomUUID(), attemptId, slot: slotId, sequence: index + 1, monotonicMs: (index + 1) * 3_000, kind, ...(answer === undefined ? {} : { answer }),
+    }));
+    expect((await http().post(`/v1/assessment/attempts/${attemptId}/events`).set(authOf(staff.student)).send({ deviceRef: 'phone', events })).status).toBe(200);
+    const checked = await http().post(`/v1/assessment/attempts/${attemptId}/slots/${slotId}/check`).set(authOf(staff.student));
+    expect([checked.status, checked.body.outcome]).toEqual([200, 'correct']);
+
+    const explanation = await http().get(`/v1/solutions/${itemVersionId}?depth=full`).set(authOf(staff.student));
+    expect(explanation.status, JSON.stringify(explanation.body)).toBe(200);
+    expect(JSON.stringify(explanation.body)).toContain(SOLUTION_TEXT);
+  });
+
+  it('refuses the author every way of approving their own question, and shows the reviewer no question of another subject', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+    await typeThePasswordAgain(staff.admin);
+    // the author is also made a reviewer in their subject, so only the rule against self-review stands between them and the approval
+    expect((await give(staff.admin, staff.author, 'reviewer')).status).toBe(200);
+    const body = { itemVersionId, outcome: 'approve', candidatesShownIds: [] };
+    const together = await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(staff.author)).send(body);
+    const separately = await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(staff.author)).send(body);
+    expect(together.status).toBe(422);
+    expect(together.body.detail).toMatch(/self-review/u);
+    expect(separately.status).toBeGreaterThanOrEqual(400);
+    expect(separately.status).toBeLessThan(500);
+
+    const stillInReview = await http().get(`/v1/authoring/items/${itemId}`).set(authOf(staff.author));
+    expect(stillInReview.body.lifecycleState).toBe('in_review');
+    expect((await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(staff.chemist)).send(body)).status).toBe(403);
+    expect((await http().get('/v1/authoring/questions/approved').set(authOf(staff.operator))).body.questions.map((question: { itemId: string }) => question.itemId)).not.toContain(itemId);
+  });
+
+  it('refuses a student every route of authoring, and publication to anyone but a person who typed the password again', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+    const routes: Array<[string, string, object?]> = [
+      ['post', '/v1/authoring/items', QUESTION],
+      ['get', `/v1/authoring/items/${itemId}`],
+      ['get', `/v1/authoring/items/${itemId}/versions/${itemVersionId}`],
+      ['get', `/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`],
+      ['get', `/v1/authoring/items/${itemId}/validation-findings`],
+      ['get', `/v1/authoring/drafts?authorId=${staff.student.userId}`],
+      ['get', `/v1/authoring/questions?authorId=${staff.student.userId}`],
+      ['get', '/v1/authoring/questions/approved'],
+      ['post', '/v1/authoring/solutions', { itemId, targetItemVersionId: itemVersionId, subject: 'physics', content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph('x'), conceptRefs: [] }] } }],
+      ['post', `/v1/authoring/questions/${itemId}/review-submission`],
+      ['post', `/v1/authoring/questions/${itemId}/review-decisions`, { itemVersionId, outcome: 'approve', candidatesShownIds: [] }],
+      ['post', `/v1/authoring/questions/${itemId}/publication`, { itemVersionId }],
+      ['post', `/v1/authoring/items/${itemId}/publication`, { itemVersionId }],
+    ];
+    for (const [method, path, body] of routes) {
+      const call = method === 'get' ? http().get(path) : http().post(path).send(body ?? {});
+      const refused = await call.set(authOf(staff.student));
+      expect(refused.status, `${method} ${path}`).toBe(403);
+    }
+    // an author, even with the password typed again, does not publish; and Content Operations in a session that has not typed it does not either
+    await typeThePasswordAgain(staff.author);
+    expect((await http().post(`/v1/authoring/questions/${itemId}/publication`).set(authOf(staff.author)).send({ itemVersionId })).status).toBe(403);
+    const fresh = await http().post('/v1/identity/login').send({ email: staff.operator.email, password: PASSWORD });
+    const unconfirmed = await http().post(`/v1/authoring/questions/${itemId}/publication`).set({ Authorization: `Bearer ${fresh.body.sessionToken as string}` }).send({ itemVersionId });
+    expect(unconfirmed.status).toBe(403);
+    expect(unconfirmed.body.detail).toContain('requires step-up authorization');
+  });
+});

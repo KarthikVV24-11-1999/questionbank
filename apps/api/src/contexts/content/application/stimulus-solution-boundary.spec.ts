@@ -168,6 +168,12 @@ class StubItems implements ItemRepository {
   async deleteDraft(): Promise<Result<true, RepositoryError>> {
     return ok(true);
   }
+  async findByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
+  async findByState(): Promise<Result<readonly Item[], RepositoryError>> {
+    return ok([]);
+  }
   async findDraftsByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
     return ok([]);
   }
@@ -208,6 +214,9 @@ class StubSolutions implements SolutionRepository {
   }
   async findById() {
     return this.onFind();
+  }
+  async findForItemVersion(): Promise<Result<Solution, RepositoryError>> {
+    return err(missing);
   }
   async findPublishedForItemVersion(): Promise<Result<SolutionVersion, RepositoryError>> {
     return err(missing);

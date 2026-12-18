@@ -96,9 +96,9 @@ describe('who the generation pipeline may reach in curriculum (M5-35, D43)', () 
     expect(admitting).toEqual(['GetTaxonomyVersion']);
   });
 
-  it('gives it the taxonomy read on top of the roles that could already read it, and removes none', async () => {
+  it('gives it the taxonomy read on top of the roles that could already read it, and removes none; and the two that write and review questions read it in their own right', async () => {
     const roles = (await composed()).get('GetTaxonomyVersion')?.policy.allowedRoles;
-    expect(roles).toEqual(['learner', 'curriculum_curator', 'content_ops', 'exam_owner', 'generation_pipeline']);
+    expect(roles).toEqual(['learner', 'curriculum_curator', 'content_ops', 'exam_owner', 'generation_pipeline', 'author', 'reviewer']);
   });
 
   it('and nothing that writes: no command, in the whole composed set, admits it', async () => {

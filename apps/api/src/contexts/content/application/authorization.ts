@@ -248,3 +248,30 @@ export function authorizeDraftAccess(
     ),
   );
 }
+
+/** What a question says about itself that decides who may open it. */
+export interface QuestionAccessFacts {
+  readonly authorId: string;
+  /** The reviewer who edited it and approved their own edit, if one did: they are as much its author as the one who wrote it (INV-12). */
+  readonly editorId?: string;
+  readonly lifecycleState: string;
+  readonly subject?: string;
+}
+
+/**
+ * Who may open a question, which is the draft rule widened by exactly one case.
+ *
+ * The author and Content Ops open it, as before (FR-TCH-06 rule 1). A reviewer opens it when it is **in review**, in a subject they are scoped to, and not theirs: the question as
+ * a student would see it, its findings and its solution are what they are there to judge, and a reviewer who cannot read what they are asked to approve approves it blind. They
+ * never open anybody's unfinished draft, and never one of their own to review. Everybody else is refused as before, `Authorization`, never an empty result.
+ */
+export function authorizeQuestionAccess(facts: QuestionAccessFacts, context: AuthorizationContext): Result<true, ApplicationError> {
+  const owner = authorizeDraftAccess(facts.authorId, context);
+  if (owner.ok) return owner;
+  const id = context.principal.id;
+  const isReviewer = context.principal.roleContext.includes(ROLES.reviewer);
+  const theirs = id === facts.authorId || id === facts.editorId;
+  const inTheirSubject = facts.subject !== undefined && subjectScopesOf(context).includes(facts.subject);
+  if (isReviewer && facts.lifecycleState === 'in_review' && inTheirSubject && !theirs) return ok(true);
+  return owner;
+}

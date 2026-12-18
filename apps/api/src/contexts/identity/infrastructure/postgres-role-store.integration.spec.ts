@@ -182,3 +182,47 @@ describe('making the first administrator', () => {
     }
   });
 });
+
+describe('subjects (Track S)', () => {
+  const subjectsOf = async (userId: string): Promise<string[]> => (await database.pool.query('SELECT subjects FROM identity.app_user WHERE user_id = $1', [userId])).rows[0].subjects;
+  const SUBJECT_AUDIT = (action: string) => (userId: string) => ({ ...auditFor(action)(userId), targetType: 'UserSubject' });
+  const change = (email: string, subject: string, operation: 'assign' | 'remove', actorId = ASKER) => store().changeSubject({ actorId, email, subject, operation, audit: SUBJECT_AUDIT(operation === 'assign' ? 'SubjectAssigned' : 'SubjectRemoved') });
+
+  it('are added, kept beside the ones held, and taken away, each change writing one audit row in its own transaction', async () => {
+    const who = await person();
+    expect(await change(who.email, 'physics', 'assign')).toEqual({ status: 'changed', userId: who.userId, subjects: ['physics'] });
+    expect(await change(who.email, 'chemistry', 'assign')).toEqual({ status: 'changed', userId: who.userId, subjects: ['physics', 'chemistry'] });
+    expect(await change(who.email, 'physics', 'remove')).toEqual({ status: 'changed', userId: who.userId, subjects: ['chemistry'] });
+    expect(await subjectsOf(who.userId)).toEqual(['chemistry']);
+    const audit = await database.pool.query("SELECT action FROM platform.audit_record WHERE target_type = 'UserSubject' ORDER BY audit_record_id");
+    expect(audit.rows.map((row) => row.action)).toEqual(['SubjectAssigned', 'SubjectAssigned', 'SubjectRemoved']);
+  });
+
+  it('change nothing, and audit nothing, for one already held or one not held', async () => {
+    const who = await person();
+    await change(who.email, 'physics', 'assign');
+    const before = (await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject'")).rows[0].n;
+    expect(await change(who.email, 'physics', 'assign')).toEqual({ status: 'unchanged', userId: who.userId, subjects: ['physics'] });
+    expect(await change(who.email, 'biology', 'remove')).toEqual({ status: 'unchanged', userId: who.userId, subjects: ['physics'] });
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject'")).rows[0].n).toBe(before);
+  });
+
+  it('are not the asker\'s own to change, and an unknown address touches nobody', async () => {
+    const who = await person();
+    expect(await change(who.email, 'physics', 'assign', who.userId)).toEqual({ status: 'self' });
+    expect(await change('nobody@example.com', 'physics', 'assign')).toEqual({ status: 'not_found' });
+    expect(await subjectsOf(who.userId)).toEqual([]);
+  });
+
+  it('are a closed list the database holds too: a word nobody meant is refused where it is written', async () => {
+    const who = await person();
+    await expect(database.pool.query("UPDATE identity.app_user SET subjects = ARRAY['phyisics'] WHERE user_id = $1", [who.userId])).rejects.toThrow(/app_user_subjects_are_known/);
+  });
+
+  it('are read with the person, and listed with the others', async () => {
+    const who = await person();
+    await change(who.email, 'biology', 'assign');
+    expect((await store().list()).find((row) => row.userId === who.userId)).toMatchObject({ subjects: ['biology'] });
+    expect((await new PostgresUserStore(database.pool, new PostgresAuditRecorder(database.pool)).findById(who.userId))?.user.subjects).toEqual(['biology']);
+  });
+});

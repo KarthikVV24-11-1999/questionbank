@@ -83,6 +83,7 @@ export async function publishItem(pool: Pool, content: AuthoredItemContent): Pro
     stimuli: new PostgresStimulusRepository(pool),
     solutions,
     reviews: new PostgresReviewDecisionRepository(pool),
+    fingerprints: new PostgresFingerprintRepository(pool),
     renderer: passing,
     assignments: new PostgresReviewAssignmentRepository(pool),
     transactions: new PostgresTransactionRunner(pool),

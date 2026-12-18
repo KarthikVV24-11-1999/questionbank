@@ -801,7 +801,7 @@ describe('typing the password again (Track R, ADR-0067)', () => {
     const boss = await staffer();
     const me = await http().get('/v1/identity/me').set('Authorization', `Bearer ${boss.token}`);
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ userId: boss.userId, roles: ['learner', 'admin'] });
+    expect(me.body).toEqual({ userId: boss.userId, roles: ['learner', 'admin'], subjects: [] });
     expect((await http().get('/v1/identity/me')).status).toBe(401);
   });
 
@@ -810,7 +810,7 @@ describe('typing the password again (Track R, ADR-0067)', () => {
     const listed = await http().get('/v1/identity/people').set('Authorization', `Bearer ${boss.token}`);
     expect(listed.status).toBe(200);
     expect(listed.body.people.map((person: { email: string }) => person.email)).toContain(boss.other.email);
-    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['disabled', 'email', 'roles', 'userId']);
+    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['disabled', 'email', 'roles', 'subjects', 'userId']);
     const learner = await loggedIn(boss.other.email);
     expect((await http().get('/v1/identity/people').set('Authorization', `Bearer ${learner.token}`)).status).toBe(403);
   });

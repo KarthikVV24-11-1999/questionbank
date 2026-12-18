@@ -38,6 +38,12 @@ x-authoring-routes:
   - /v1/authoring/items/{itemId}/suspension
   - /v1/authoring/items/{itemId}/retirement
   - /v1/authoring/drafts
+  - /v1/authoring/items/{itemId}/versions/{itemVersionId}/solution
+  - /v1/authoring/questions
+  - /v1/authoring/questions/approved
+  - /v1/authoring/questions/{itemId}/review-submission
+  - /v1/authoring/questions/{itemId}/review-decisions
+  - /v1/authoring/questions/{itemId}/publication
   - /v1/authoring/stimuli
   - /v1/authoring/stimuli/{stimulusId}
   - /v1/authoring/stimuli/{stimulusId}/review-submission
@@ -368,6 +374,123 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuthoringItemPage' }
         '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/items/{itemId}/versions/{itemVersionId}/solution:
+    get:
+      operationId: getSolutionForQuestion
+      x-handler: GetSolutionForQuestion
+      summary: The solution written for an item version, in whatever state it is in
+      description: Read by the question's author, by a reviewer when the question is in review in their subject and not theirs, and by Content Ops.
+      tags: [authoring]
+      parameters:
+        - { $ref: '#/components/parameters/ItemId' }
+        - { $ref: '#/components/parameters/ItemVersionId' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '200':
+          description: The solution.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringSolutionForQuestion' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions:
+    get:
+      operationId: listMyQuestions
+      x-handler: ListMyQuestions
+      summary: Everything the author wrote, in every state, each with the reviewer's latest word
+      tags: [authoring]
+      parameters:
+        - { $ref: '#/components/parameters/AuthorId' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '200':
+          description: The questions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringMyQuestionsPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/approved:
+    get:
+      operationId: listApprovedForPublication
+      x-handler: ListApprovedForPublication
+      summary: What is approved and waiting to be published
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/CorrelationId' }]
+      responses:
+        '200':
+          description: The approved questions, oldest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringApprovedQuestionsPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/{itemId}/review-submission:
+    post:
+      operationId: submitQuestionForReview
+      x-handler: SubmitQuestionForReview
+      summary: Send a question and its solution for review together
+      description: One transaction. Refused with a reason when the question has no solution. Fingerprints the question in the same transaction.
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/ItemId' }, { $ref: '#/components/parameters/CorrelationId' }]
+      responses:
+        '200':
+          description: The question is in review, with its solution.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringItem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/{itemId}/review-decisions:
+    post:
+      operationId: decideOnQuestion
+      x-handler: DecideOnQuestion
+      summary: Decide on a question and its solution together
+      description: One transaction. The decision is recorded against both versions and both lifecycles move, or neither does.
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/ItemId' }, { $ref: '#/components/parameters/CorrelationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthoringReviewDecisionRequest' }
+      responses:
+        '200':
+          description: The decision was recorded and the question moved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringItem' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/{itemId}/publication:
+    post:
+      operationId: publishQuestion
+      x-handler: PublishQuestion
+      summary: Publish a question and its solution together
+      description: Requires the password typed again (ADR-0067). One transaction; refused with every unmet precondition at once.
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/ItemId' }, { $ref: '#/components/parameters/CorrelationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthoringPublishVersionRequest' }
+      responses:
+        '200':
+          description: The question and its solution are published.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringItem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
 
   /v1/authoring/stimuli:
     post:
@@ -1327,6 +1450,49 @@ components:
         versions: { type: array, items: { $ref: '#/components/schemas/AuthoringItemVersion' } }
         stateEnteredAt: { type: string }
         authoringSubject: { type: string }
+
+    AuthoringSolutionForQuestion:
+      type: object
+      additionalProperties: false
+      required: [solutionId, itemVersionId, lifecycleState, versionId, content]
+      properties:
+        solutionId: { type: string, format: uuid }
+        itemVersionId: { type: string, format: uuid }
+        lifecycleState: { $ref: '#/components/schemas/LifecycleState' }
+        versionId: { type: string, format: uuid }
+        content: { $ref: '#/components/schemas/AuthoringSolutionContent' }
+
+    AuthoringReviewerComment:
+      type: object
+      additionalProperties: false
+      required: [outcome, decidedAt]
+      properties:
+        outcome: { $ref: '#/components/schemas/ReviewOutcome' }
+        justification: { type: string }
+        reasonCode: { type: string }
+        decidedAt: { type: string }
+
+    AuthoringMyQuestion:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question: { $ref: '#/components/schemas/AuthoringItem' }
+        latestComment: { $ref: '#/components/schemas/AuthoringReviewerComment' }
+
+    AuthoringMyQuestionsPage:
+      type: object
+      additionalProperties: false
+      required: [questions]
+      properties:
+        questions: { type: array, items: { $ref: '#/components/schemas/AuthoringMyQuestion' } }
+
+    AuthoringApprovedQuestionsPage:
+      type: object
+      additionalProperties: false
+      required: [questions]
+      properties:
+        questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
 
     AuthoringItemPage:
       type: object

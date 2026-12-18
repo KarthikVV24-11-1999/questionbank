@@ -2,6 +2,8 @@ import type { Pool } from 'pg';
 import { ROLES } from '../../../platform/auth/roles.js';
 import type { DynamicModule } from '@nestjs/common';
 import type { Handler } from '../application/handler-registry.js';
+import { DecideOnQuestionHandler, PublishQuestionHandler, SubmitQuestionForReviewHandler } from '../application/handlers/question-handlers.js';
+import { GetSolutionForQuestionHandler, ListApprovedForPublicationHandler, ListMyQuestionsHandler } from '../application/queries/question-queries.js';
 import {
   InMemoryEntitlements,
   type AuditRecorder,
@@ -319,6 +321,13 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new GetValidationFindingsHandler(bag),
     new ListMediaAssetsHandler(bag),
     new ListSubmittedForReviewHandler(bag),
+    // A question and its solution as one thing (Track S)
+    new SubmitQuestionForReviewHandler(bag),
+    new DecideOnQuestionHandler(bag),
+    new PublishQuestionHandler(bag),
+    new GetSolutionForQuestionHandler(bag),
+    new ListMyQuestionsHandler(bag),
+    new ListApprovedForPublicationHandler(bag),
     // Delivery queries
     new GetPublishedItemHandler(bag),
     new GetPublishedStimulusHandler(bag),

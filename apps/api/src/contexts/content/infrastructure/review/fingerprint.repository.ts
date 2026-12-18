@@ -1,10 +1,12 @@
 import type { Pool } from 'pg';
+import { clientOf } from '../transaction-runner.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { validationError } from '../../domain/content-error.js';
 import type {
   FingerprintRepository,
   ItemFingerprintRecord,
   RepositoryError,
+  TransactionContext,
 } from '../../domain/repository-ports.js';
 import { trigramSimilarity, rankCandidates } from '../../domain/review/trigram.js';
 
@@ -51,9 +53,9 @@ export class PostgresFingerprintRepository implements FingerprintRepository {
     this.#pool = pool;
   }
 
-  async save(fingerprint: ItemFingerprintRecord): Promise<Result<true, RepositoryError>> {
+  async save(fingerprint: ItemFingerprintRecord, tx?: TransactionContext): Promise<Result<true, RepositoryError>> {
     try {
-      await this.#pool.query(
+      await (tx === undefined ? this.#pool : clientOf(tx)).query(
         `INSERT INTO content.item_fingerprint
            (item_version_id, item_id, subject, exact_hash, skeleton_hash, normalized_text, computed_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)

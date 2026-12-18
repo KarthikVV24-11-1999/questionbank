@@ -1,5 +1,6 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { alwaysFingerprinted } from '../../../testing/content-fixtures.js';
 import { connectTestDatabase, type TestDatabase } from '../../../testing/database.js';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
 import {
@@ -187,6 +188,7 @@ const lifecycle = (): LifecycleDependencies => ({
   stimuli,
   solutions,
   reviews,
+  fingerprints: alwaysFingerprinted,
   renderer: passingRenderer,
   assignments: reviewAssignments,
   transactions: new PostgresTransactionRunner(database.pool),

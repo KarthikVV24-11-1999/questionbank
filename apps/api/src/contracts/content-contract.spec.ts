@@ -158,10 +158,19 @@ const HANDLER_POLICIES = {
   ReassignReview: REASSIGN_REVIEW_POLICY,
   ExtendLease: EXTEND_LEASE_POLICY,
   ApproveWithEdits: APPROVE_WITH_EDITS_POLICY,
+  SubmitQuestionForReview: SUBMIT_QUESTION_FOR_REVIEW_POLICY,
+  DecideOnQuestion: DECIDE_ON_QUESTION_POLICY,
+  PublishQuestion: PUBLISH_QUESTION_POLICY,
+  GetSolutionForQuestion: GET_SOLUTION_FOR_QUESTION_POLICY,
+  ListMyQuestions: LIST_MY_QUESTIONS_POLICY,
+  ListApprovedForPublication: LIST_APPROVED_FOR_PUBLICATION_POLICY,
   GetDuplicateCandidates: GET_DUPLICATE_CANDIDATES_POLICY,
   GetQueueHealth: GET_QUEUE_HEALTH_POLICY,
   GetReviewerThroughput: GET_REVIEWER_THROUGHPUT_POLICY,
 } as const;
+
+import { DECIDE_ON_QUESTION_POLICY, PUBLISH_QUESTION_POLICY, SUBMIT_QUESTION_FOR_REVIEW_POLICY } from '../contexts/content/application/handlers/question-handlers.js';
+import { GET_SOLUTION_FOR_QUESTION_POLICY, LIST_APPROVED_FOR_PUBLICATION_POLICY, LIST_MY_QUESTIONS_POLICY } from '../contexts/content/application/queries/question-queries.js';
 
 describe('F15 — every endpoint reconciles with a real handler', () => {
   it('names a handler and an operationId on every operation', () => {

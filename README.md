@@ -16,16 +16,16 @@ A question bank and practice app for JEE and NEET students, with the tools staff
 In the Studio (`apps/studio`), staff sign in with the same email and password as a student, and the session is the same one: signed in on one, they are signed in on the other. What they are shown depends on their roles, and a person with no role in the Studio sees one sentence saying so. Today that is two screens:
 
 - **Authoring** lists the signed-in person's own draft questions.
-- **People**, for an administrator, lists everyone with an account and gives or takes away a role. A change of roles asks for the administrator's password again, and the answer holds for ten minutes.
+- **People**, for an administrator, lists everyone with an account and gives or takes away a role. A change of roles asks for the administrator's password again, and the answer holds for ten minutes. (Giving a person a subject has a route but not yet a control on this page; see the setup.)
 
-The screens for writing a question with equations and a worked solution, for the review queues and for publishing exist in the Studio's code and are tested, but are not yet connected to what a person can open, so a question cannot yet be written, reviewed and published from the browser. The API serves the signed papers and keeps the audit record.
+A question can be written, sent for review, approved and published through the API by people an administrator has given roles and subjects, and a student is given it and reads its solution (one test does that end to end). The screens for doing it from the browser exist in the Studio's code and are tested, but are not yet connected to what a person can open. The API serves the signed papers and keeps the audit record.
 
 ## What is not there yet
 
 - No licensed questions. The only questions are 18 written for demonstration, on six topics.
 - No live question-generation provider. The generation code runs against a stand-in, and nothing can be accepted without one.
 - No way to write, review and publish a question from the browser. The Studio signs staff in and shows the screens above; the rest is code that is not yet reachable (see `docs/ROADMAP.md`).
-- No second factor at sign-in. A password is the one thing asked for, and again before a publication, an approval or a change of roles.
+- No second factor at sign-in. A password is the one thing asked for, and again before a publication or a change of roles or subjects.
 - Not hosted. Nothing is deployed; the staging Terraform has not been applied, and the Compose stack has not been booted.
 
 ---
@@ -145,7 +145,19 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
 
    It refuses unless the address is verified and no administrator exists yet, and it is audited.
 
-   Then give the first two teachers their roles from the browser. Open the Studio, sign in as the administrator, open **People**, type each teacher's email (they must have registered and confirmed their address in the learner app first), choose **Author** or **Reviewer**, and press **Give the role**. The Studio asks for your password once; a second change within ten minutes does not ask again. A role is theirs at their next request, with no sign-out.
+   Then give people what they need, as the administrator. In the Studio, open **People**, type each person's email (they must have registered and confirmed their address in the learner app first), choose a role and press **Give the role**. The Studio asks for your password once; a second change within ten minutes does not ask again. A role is theirs at their next request, with no sign-out. A question needs three kinds of people, so give at least these:
+
+   - **Author**, to write a question and its worked solution and send it for review;
+   - **Reviewer**, to open it, read the solution and approve it or send it back;
+   - **Content operations**, to publish what was approved. Nobody else can: publishing asks that person for their password again, and it is the step that puts a question in front of students.
+
+   An author and a reviewer also need a **subject** (physics, chemistry, mathematics or biology): an author writes in theirs, and a reviewer sees only the questions of theirs. The People page does not yet have a control for it; give one by the route, signed in as the administrator with the password typed again (`POST /v1/identity/step-up` with `{ "password": "…" }` first):
+
+   ```bash
+   curl -s -X POST "$API/v1/identity/subjects/assign" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"email":"teacher@example.org","subject":"physics"}'
+   ```
+
+   (`$TOKEN` is the `sessionToken` that `POST /v1/identity/login` answers with.) After this, a published question needs no one else: the author writes and sends it, a reviewer in the same subject approves it, and a person with Content operations publishes it. Writing, reviewing and publishing are routes today and not yet screens (`POST /v1/authoring/items`, `/v1/authoring/solutions`, then `/v1/authoring/questions/{id}/review-submission`, `/review-decisions` and `/publication`); `apps/api/src/platform/composition/first-published-question.integration.spec.ts` does every step.
 
 If step 6 does not answer `200`, that is the first bug; the migration and the configuration are what to check. [`docs/ENGINEERING-HANDBOOK.md`](docs/ENGINEERING-HANDBOOK.md) §11 has the longer version.
 

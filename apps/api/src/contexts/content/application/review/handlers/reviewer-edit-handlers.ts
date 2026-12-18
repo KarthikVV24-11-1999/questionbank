@@ -1,10 +1,11 @@
 import { err, ok, type Result } from '../../../domain/result.js';
 import type { ContentError } from '../../../domain/content-error.js';
-import type { ItemRepository, ReviewDecisionRepository } from '../../../domain/repository-ports.js';
+import type { FingerprintRepository, ItemRepository, ReviewDecisionRepository } from '../../../domain/repository-ports.js';
 import { addReviewerEditedVersion, type Item } from '../../../domain/item.js';
 import { deriveReviewerEditedVersion } from '../../../domain/item-version.js';
 import { createReviewDecision } from '../../../domain/review-decision.js';
 import { assertDecisionEvidenceComplete } from '../../../domain/review/decision-evidence.js';
+import { exactHash, fingerprintFactsOf, normalizedText, skeletonHash } from '../../../domain/review/fingerprint.js';
 import { applicationError, authorize, type ApplicationError } from '../../authorization.js';
 import type { ApplicationContext, AuditRecorder, Clock, IdentifierFactory, TransactionRunner } from '../../ports.js';
 import { APPROVE_WITH_EDITS_POLICY } from '../policies.js';
@@ -35,6 +36,8 @@ import type { ApproveWithEdits } from '../commands/reviewer-edit-commands.js';
 export interface ReviewerEditDependencies {
   readonly items: ItemRepository;
   readonly reviews: ReviewDecisionRepository;
+  /** The edited version is a new version, and a version that is not fingerprinted cannot be published: it is written in the transaction that creates it. */
+  readonly fingerprints: FingerprintRepository;
   readonly transactions: TransactionRunner;
   readonly clock: Clock;
   readonly identifiers: IdentifierFactory;
@@ -128,7 +131,22 @@ export class ApproveWithEditsHandler {
     const written = await this.deps.transactions.run(async (tx) => {
       const recorded = await this.deps.reviews.record(decision.value, command.assignmentId, tx);
       if (!recorded.ok) return recorded;
-      return this.deps.items.save(attached.value, [], tx);
+      const saved = await this.deps.items.save(attached.value, [], tx);
+      if (!saved.ok) return saved;
+      const facts = fingerprintFactsOf(edited.value.stem, edited.value.responseSpec);
+      const fingerprinted = await this.deps.fingerprints.save(
+        {
+          itemId: item.itemId,
+          itemVersionId: edited.value.versionId,
+          subject: item.authoringSubject ?? 'unclassified',
+          exactHash: exactHash(facts),
+          skeletonHash: skeletonHash(facts),
+          normalizedText: normalizedText(facts),
+          computedAt: this.deps.clock.now().toISOString(),
+        },
+        tx,
+      );
+      return fingerprinted.ok ? saved : fingerprinted;
     });
     if (!written.ok) return err(fromContent(written.error));
 

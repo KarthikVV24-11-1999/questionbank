@@ -96,7 +96,7 @@ describe('check 5 against curriculum’s real taxonomy', () => {
   });
 
   it('and curriculum still decides: a principal with neither a reading role nor the pipeline’s is refused, by curriculum’s own policy', async () => {
-    const failure = expectError(await check().run(candidate(), contextFor(principalWith(['author']))));
+    const failure = expectError(await check().run(candidate(), contextFor(principalWith(['learner_support']))));
     expect(failure.kind).toBe('Authorization');
     expect(failure.code).toBe('NOT_PERMITTED');
     expect(failure.message).toContain('GetTaxonomyVersion');

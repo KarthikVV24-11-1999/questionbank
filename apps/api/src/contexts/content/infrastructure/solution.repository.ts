@@ -1,9 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
+import { clientOf } from './transaction-runner.js';
 import { err, ok, type Result } from '../domain/result.js';
 import type { ContentEvent } from '../domain/events/content-events.js';
 import { ContentOutboxEmitter } from './outbox-emitter.js';
 import { conflictError, notFoundError, validationError } from '../domain/content-error.js';
-import type { RepositoryError, SolutionRepository } from '../domain/repository-ports.js';
+import type { RepositoryError, SolutionRepository, TransactionContext } from '../domain/repository-ports.js';
 import {
   reconstituteSolution,
   type AlternateApproach,
@@ -91,7 +92,18 @@ export class PostgresSolutionRepository implements SolutionRepository {
   async save(
     solution: Solution,
     events: readonly ContentEvent[] = [],
+    tx?: TransactionContext,
   ): Promise<Result<Solution, RepositoryError>> {
+    // `tx` supplied: the caller owns the transaction, as `ItemRepository.save` does, so a question and its solution move together or not at all.
+    if (tx !== undefined) {
+      const joined = clientOf(tx);
+      const written = await this.#saveWithin(joined, solution);
+      if (written.ok) {
+        for (const event of events) await this.#outbox.emit(joined, event);
+      }
+      return written;
+    }
+
     const client = await this.#pool.connect();
     let outcome: Result<Solution, RepositoryError>;
 
@@ -279,6 +291,23 @@ export class PostgresSolutionRepository implements SolutionRepository {
     );
     if (found.rowCount === 0) {
       return err(notFoundError('NOT_FOUND', `no solution ${solutionId}`, 'solutionId'));
+    }
+    return this.#hydrate(found.rows[0]!);
+  }
+
+  /**
+   * The solution written for an item version, in whatever state it is in. Keyed on the version, as the published lookup is, because a solution written for version 1 says nothing about
+   * version 2. It is how a draft or a solution in review is read back by the question it belongs to, which nothing could do before.
+   */
+  async findForItemVersion(itemVersionId: string): Promise<Result<Solution, RepositoryError>> {
+    const found = await this.#pool.query<SolutionRow>(
+      `SELECT solution_id, item_id, target_item_version_id, lifecycle_state,
+              current_published_version_id, aggregate_version
+         FROM content.solution WHERE target_item_version_id = $1 ORDER BY aggregate_version DESC LIMIT 1`,
+      [itemVersionId],
+    );
+    if (found.rowCount === 0) {
+      return err(notFoundError('NOT_FOUND', `no solution targets item version ${itemVersionId}`, 'itemVersionId'));
     }
     return this.#hydrate(found.rows[0]!);
   }

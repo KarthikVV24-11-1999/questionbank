@@ -1,6 +1,7 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import type { Result } from './result.js';
 import type { ContentError } from './content-error.js';
+import type { LifecycleState } from './item-lifecycle.js';
 import type { Item } from './item.js';
 import type { ItemVersion } from './item-version.js';
 import type { MediaAsset, MediaAssetVersion } from './media-asset.js';
@@ -67,6 +68,15 @@ export interface ItemRepository {
 
   /** FR-TCH-06 rule 1 — drafts are visible only to their author and Content Ops. */
   findDraftsByAuthor(authorId: string): Promise<Result<readonly Item[], RepositoryError>>;
+
+  /**
+   * Every question a person wrote, in whatever state it is in, newest change first. Authorship is the latest version's, as it is for the queue, so a question another person
+   * edited and sent back is still its author's to see. `findDraftsByAuthor` keeps answering for drafts alone.
+   */
+  findByAuthor(authorId: string): Promise<Result<readonly Item[], RepositoryError>>;
+
+  /** Every question in one lifecycle state, oldest first: what is approved and waiting, for the person who publishes. */
+  findByState(state: LifecycleState, limit: number): Promise<Result<readonly Item[], RepositoryError>>;
 
   /** The version students see, or `NotFound` when nothing is published. */
   findPublishedVersion(itemId: string): Promise<Result<ItemVersion, RepositoryError>>;
@@ -308,7 +318,8 @@ export interface ItemFingerprintRecord {
 }
 
 export interface FingerprintRepository {
-  save(fingerprint: ItemFingerprintRecord): Promise<Result<true, RepositoryError>>;
+  /** Writes or rewrites a version's fingerprint. With `tx`, in the caller's transaction, so a fingerprint is written with the submission it belongs to. */
+  save(fingerprint: ItemFingerprintRecord, tx?: TransactionContext): Promise<Result<true, RepositoryError>>;
 
   /**
    * Whether this item version already has a fingerprint on record — the
@@ -369,9 +380,12 @@ export interface MediaAssetRepository {
 
 export interface SolutionRepository {
   /** One aggregate, one transaction: the solution, its versions, steps, analyses and approaches. */
-  save(solution: Solution, events?: readonly ContentEvent[]): Promise<Result<Solution, RepositoryError>>;
+  save(solution: Solution, events?: readonly ContentEvent[], tx?: TransactionContext): Promise<Result<Solution, RepositoryError>>;
 
   findById(solutionId: string): Promise<Result<Solution, RepositoryError>>;
+
+  /** The solution written for an item version in whatever state it is in, or `NotFound`. */
+  findForItemVersion(itemVersionId: string): Promise<Result<Solution, RepositoryError>>;
 
   /**
    * The published solution for a specific item version — the supplied fact
