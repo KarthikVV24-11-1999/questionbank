@@ -62,6 +62,7 @@ export const CONFIG_KEYS = [
   'passwordHashWaitMs',
   'trustProxyHops',
   'publicUrl',
+  'studioUrl',
   'mailSesRegion',
   'mailSender',
   'mailAccessKeyId',
@@ -157,6 +158,8 @@ export interface AppConfig {
    * An origin, not a path: the link's path belongs to the app.
    */
   readonly publicUrl?: string;
+  /** Where the Studio is reached (Track R). A request from it carries this origin, and a cookie session accepts it as it accepts the learner app's. */
+  readonly studioUrl?: string;
   /**
    * Amazon SES as the mail provider (M8-41, D119). **All four of region, sender, access key id and secret, or none**: a process with some of them refuses to start and names
    * the ones it lacks, because falling back to refusing every send at the first registration would find out too late. None, and development writes each message to a file while production keeps `UnconfiguredMail` (DEC-M8-27).
@@ -303,6 +306,7 @@ export const ENV_VAR_NAMES: Record<ConfigKey, string> = {
   passwordHashWaitMs: 'PASSWORD_HASH_WAIT_MS',
   trustProxyHops: 'TRUST_PROXY_HOPS',
   publicUrl: 'PUBLIC_URL',
+  studioUrl: 'STUDIO_URL',
   mailSesRegion: 'MAIL_SES_REGION',
   mailSender: 'MAIL_SENDER',
   mailAccessKeyId: 'AWS_ACCESS_KEY_ID',
@@ -559,17 +563,17 @@ function present(env: Readonly<Record<string, string | undefined>>, key: ConfigK
   return raw === undefined || raw.trim().length === 0 ? undefined : raw.trim();
 }
 
-function parsePublicUrl(env: Readonly<Record<string, string | undefined>>): ConfigResult<string | undefined> {
-  const raw = present(env, 'publicUrl');
+function parsePublicUrl(env: Readonly<Record<string, string | undefined>>, key: 'publicUrl' | 'studioUrl' = 'publicUrl'): ConfigResult<string | undefined> {
+  const raw = present(env, key);
   if (raw === undefined) return { ok: true, value: undefined };
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return fail('publicUrl', `${ENV_VAR_NAMES.publicUrl} is not a valid URL`);
+    return fail(key, `${ENV_VAR_NAMES[key]} is not a valid URL`);
   }
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '') {
-    return fail('publicUrl', `${ENV_VAR_NAMES.publicUrl} must be an http or https origin with no path, query or credentials`);
+    return fail(key, `${ENV_VAR_NAMES[key]} must be an http or https origin with no path, query or credentials`);
   }
   return { ok: true, value: url.origin };
 }
@@ -678,6 +682,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   const publicUrl = parsePublicUrl(env);
   if (!publicUrl.ok) return publicUrl;
+  const studioUrl = parsePublicUrl(env, 'studioUrl');
+  if (!studioUrl.ok) return studioUrl;
   const mailSes = parseMailSes(env);
   if (!mailSes.ok) return mailSes;
 
@@ -720,6 +726,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
       ...(generationPrecheckConfig.value === undefined ? {} : { generationPrecheckConfig: generationPrecheckConfig.value }),
       ...(formPackageSigningKey.value === undefined ? {} : { formPackageSigningKey: formPackageSigningKey.value }),
       ...(publicUrl.value === undefined ? {} : { publicUrl: publicUrl.value }),
+      ...(studioUrl.value === undefined ? {} : { studioUrl: studioUrl.value }),
       ...(mailSes.value === undefined ? {} : { mailSes: mailSes.value }),
     },
   };

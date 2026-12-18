@@ -5,7 +5,7 @@ import { ASSIGNABLE_ROLES, ASSIGN_ROLE_POLICY, AssignRoleHandler, BOOTSTRAP_ADMI
 
 const NOW = new Date('2026-11-03T09:00:00.000Z');
 const principal = (...roles: string[]) => ({ kind: 'human' as const, id: 'caller-1', roleContext: roles });
-const context = (...roles: string[]): ApplicationContext => ({ principal: principal(...roles), correlationId: 'corr-1' });
+const context = (...roles: string[]): ApplicationContext => ({ principal: principal(...roles), correlationId: 'corr-1', stepUpSatisfied: true });
 
 /**
  * The store is told what to audit, and writes it itself in the transaction of the change (M8-14). The fake does what the real one does on the two outcomes that audit: it calls the
@@ -20,10 +20,26 @@ function rig(outcome: RoleChangeOutcome | FirstAdminOutcome = { status: 'changed
   const roles: RoleStore = {
     change: async (change) => (calls.push({ ...change, audit: undefined }), writes(change.audit), outcome as RoleChangeOutcome),
     grantFirstAdmin: async (email, audit) => (calls.push(email), writes(audit), outcome as FirstAdminOutcome),
+    list: async () => [],
   };
   const deps = { roles, clock: { now: () => NOW } };
   return { calls, audits, assign: new AssignRoleHandler(deps), remove: new RemoveRoleHandler(deps), bootstrap: new BootstrapFirstAdminHandler(deps) };
 }
+
+describe('a change of roles asks for the password again (Track R, ADR-0067)', () => {
+  it('is refused for an administrator whose session has not typed it, in both directions, and nothing is asked of the store or audited', async () => {
+    const { assign, remove, calls, audits } = rig();
+    const notStepped: ApplicationContext = { principal: principal(ROLES.admin), correlationId: 'corr-1' };
+    for (const handler of [assign, remove]) {
+      expect(await handler.handle({ email: 'a@example.com', role: ROLES.author }, notStepped)).toMatchObject({ ok: false, error: { code: 'STEP_UP_REQUIRED' } });
+    }
+    expect([calls, audits]).toEqual([[], []]);
+  });
+
+  it('is declared on the policies, so no handler can forget it', () => {
+    expect([ASSIGN_ROLE_POLICY.requiresStepUp, REMOVE_ROLE_POLICY.requiresStepUp]).toEqual([true, true]);
+  });
+});
 
 describe('who may assign and remove a role', () => {
   it('is admin, alone: the policies name no other role', () => {

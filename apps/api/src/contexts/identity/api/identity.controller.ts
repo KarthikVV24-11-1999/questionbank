@@ -27,6 +27,8 @@ const BUSY_RETRY_SECONDS = 5;
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
+  /** Whether the person typed their password again in the last ten minutes, from the session and nothing the caller sent (ADR-0067). */
+  stepUpSatisfied?(headers: Record<string, string | string[] | undefined>): boolean;
 }
 
 interface Routed {
@@ -113,6 +115,24 @@ export class IdentityController {
   }
 
   /** Admin only, and it derives nothing, so no limit of its own (M8-12): the cost of a call is two row locks and an update. */
+  /** Who the signed-in person is: their own id and roles. The page a staff member opens on reads this to decide what to show. */
+  @Get('/v1/identity/me')
+  async me(@Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.whoAmI, {}, 200, 'session', null, ip);
+  }
+
+  /** The person types their password again; for ten minutes after, the publication, approval and role-change routes allow them (ADR-0067). Limited like a sign-in: each try costs a derive. */
+  @Post('/v1/identity/step-up')
+  async stepUp(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.stepUp, { sessionToken: bearerOf(headers), password: field(body, 'password') }, 200, 'session', { route: 'passwordChange', action: 'step-up', subject: 'principal' }, ip);
+  }
+
+  /** Admin only: everyone with an account, and the roles each holds. */
+  @Get('/v1/identity/people')
+  async people(@Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.listPeople, {}, 200, 'session', null, ip);
+  }
+
   @Post('/v1/identity/roles/assign')
   async assignRole(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
     await this.run(response, headers, this.handlers.assignRole, { email: field(body, 'email'), role: field(body, 'role') }, 200, 'session', null, ip);
@@ -150,7 +170,7 @@ export class IdentityController {
     }
     let result: Awaited<ReturnType<Routed['handle']>>;
     try {
-      result = await handler.handle(input as never, { principal, correlationId });
+      result = await handler.handle(input as never, { principal, correlationId, stepUpSatisfied: as === 'session' && this.principals.stepUpSatisfied?.(headers) === true });
     } catch (error) {
       if (!isSaturation(error)) throw error;
       // The same answer for every caller whatever they asked about: a full queue is not a reason to tell an address from another.

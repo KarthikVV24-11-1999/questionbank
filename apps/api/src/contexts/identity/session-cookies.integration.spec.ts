@@ -16,6 +16,7 @@ import { MemoryMail } from './infrastructure/mail-adapters.js';
  * Real Postgres and the real middleware; nothing is faked between the request and the session table.
  */
 const APP = 'https://learn.example.org';
+const STUDIO = 'https://studio.example.org';
 const EVIL = 'https://evil.example';
 const PASSWORD = 'correct horse battery staple';
 const READ = '/v1/learning/review-plan';
@@ -29,7 +30,7 @@ beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
-  app = await createApplication({ ...COMPOSED_CONFIG, publicUrl: APP }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => new Date() }, identifiers: uuidFactory, mail, limiter: unlimited });
+  app = await createApplication({ ...COMPOSED_CONFIG, publicUrl: APP, studioUrl: STUDIO }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => new Date() }, identifiers: uuidFactory, mail, limiter: unlimited });
   await serveOnLoopback(app);
 });
 afterAll(async () => {
@@ -139,5 +140,31 @@ describe('a cookie that has gone stale', () => {
     expect((await http().get(READ).set('Cookie', jar)).status).toBe(401);
     expect((await http().post('/v1/identity/login').set('Cookie', jar).set('Origin', APP).send({ email: 'nobody@example.com', password: PASSWORD })).status).toBe(401);
     expect((await http().post('/v1/identity/login').set('Cookie', jar).set('Origin', EVIL).send({ email: 'nobody@example.com', password: PASSWORD })).status).toBe(403);
+  });
+});
+
+describe('the learner app and the Studio, side by side in one browser (Track R)', () => {
+  it('share one session: signed in from one, the cookie works from the other, for a read and for a write, and signing out of one ends both', async () => {
+    const address = `person-${randomUUID().slice(0, 8)}@example.com`;
+    expect((await http().post('/v1/identity/register').send({ email: address, password: PASSWORD })).status).toBe(202);
+    // signed in from the Studio: the origin the request names is the Studio's
+    const login = await http().post('/v1/identity/login').set('Origin', STUDIO).send({ email: address, password: PASSWORD });
+    expect(login.status).toBe(200);
+    const raw = login.headers['set-cookie'] as unknown as string[];
+    const value = (name: string) => raw.find((line) => line.startsWith(`${name}=`))!.split(';')[0]!.slice(name.length + 1);
+    // a cookie has no port and no host name beyond the one it was set for, so a browser sends this one to both: the same jar goes to each app
+    const jar = `qb_session=${value('qb_session')}; qb_csrf=${value('qb_csrf')}`;
+    for (const origin of [APP, STUDIO]) {
+      expect((await http().get(READ).set('Cookie', jar).set('Origin', origin)).status, `read from ${origin}`).toBe(200);
+      const written = await http().post(WRITE).set('Cookie', jar).set('Origin', origin).set('X-CSRF-Token', value('qb_csrf')).send({});
+      expect(written.status, `write from ${origin}`).toBe(202);
+    }
+    expect((await http().get('/v1/identity/me').set('Cookie', jar).set('Origin', STUDIO)).status).toBe(200);
+    // and no one else's origin is let in by this
+    expect((await http().post(WRITE).set('Cookie', jar).set('Origin', EVIL).set('X-CSRF-Token', value('qb_csrf')).send({})).status).toBe(403);
+    // signed out from the learner app, the Studio's next request is refused too: one session
+    expect((await http().post('/v1/identity/logout').set('Cookie', jar).set('Origin', APP).set('X-CSRF-Token', value('qb_csrf')).send({})).status).toBe(200);
+    expect((await http().get('/v1/identity/me').set('Cookie', jar).set('Origin', STUDIO)).status).toBe(401);
+    expect((await http().get(READ).set('Cookie', jar).set('Origin', APP)).status).toBe(401);
   });
 });

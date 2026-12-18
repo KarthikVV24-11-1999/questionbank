@@ -5,6 +5,8 @@
 export const SESSION_LIFETIME_MS = 30 * 24 * 3_600_000;
 /** A session unused for this long is refused, though it has not expired. */
 export const SESSION_IDLE_MS = 7 * 24 * 3_600_000;
+/** How long a typed-again password counts for a session (Track R, ADR-0067): a publication, an approval or a change of roles asked for within this long of it is allowed. */
+export const STEP_UP_WINDOW_MS = 10 * 60_000;
 /** `last_seen_at` is written at most this often, so a busy client does not turn every request into a write. */
 export const SESSION_TOUCH_EVERY_MS = 60_000;
 

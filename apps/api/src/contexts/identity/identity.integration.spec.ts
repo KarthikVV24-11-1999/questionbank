@@ -12,6 +12,8 @@ import { uuidFactory } from '../../testing/generation-context.js';
 import { identityAbuseDeps, unlimited } from '../../testing/rate-limits.js';
 import { serveOnLoopback } from '../../testing/loopback.js';
 import { identityHandlers } from './public/composition.js';
+import type { HandlerRegistry } from '../content/application/handler-registry.js';
+import { CONTENT_REGISTRY } from '../content/api/http-runner.js';
 import { PostgresUserStore } from './infrastructure/postgres-stores.js';
 import { MemoryMail } from './infrastructure/mail-adapters.js';
 import { ScryptPasswordHasher } from './infrastructure/scrypt-password-hasher.js';
@@ -569,6 +571,7 @@ describe('the audit trail', () => {
     const { userId: bossId } = await loggedIn(bossAddress);
     await database.pool.query(`UPDATE identity.app_user SET roles = ARRAY['learner', 'admin'] WHERE user_id = $1`, [bossId]);
     const boss = await loggedIn(bossAddress);
+    expect((await post('/step-up', { password: PASSWORD }, boss.token)).status).toBe(200);
     await post('/roles/assign', { email: address, role: 'author' }, boss.token);
     await post('/roles/remove', { email: address, role: 'author' }, boss.token);
 
@@ -594,7 +597,10 @@ describe('assigning and removing a role (M8-12)', () => {
     // one administrator at a time, so that a test about the last one is about the last one
     await database.pool.query(`UPDATE identity.app_user SET roles = array_remove(roles, 'admin') WHERE 'admin' = ANY(roles)`);
     await database.pool.query(`UPDATE identity.app_user SET roles = ARRAY['learner', 'admin'] WHERE user_id = $1`, [userId]);
-    return { email: address, ...(await loggedIn(address)) };
+    const session = await loggedIn(address);
+    // changing roles asks for the password again (ADR-0067)
+    expect((await post('/step-up', { password: PASSWORD }, session.token)).status).toBe(200);
+    return { email: address, ...session };
   }
   const rolesOf = async (userId: string): Promise<string[]> => (await database.pool.query('SELECT roles FROM identity.app_user WHERE user_id = $1', [userId])).rows[0].roles;
 
@@ -634,6 +640,9 @@ describe('assigning and removing a role (M8-12)', () => {
 
     expect((await askAsPerson()).status).toBe(403);
     expect((await post('/roles/assign', { email: address, role: 'admin' }, boss.token)).status).toBe(200);
+    // the role is theirs at once; what it may do that asks for the password again waits for the password
+    expect((await askAsPerson()).status).toBe(403);
+    expect((await post('/step-up', { password: PASSWORD }, person.token)).status).toBe(200);
     expect((await askAsPerson()).status).toBe(200);
 
     expect((await post('/roles/remove', { email: address, role: 'admin' }, boss.token)).status).toBe(200);
@@ -725,3 +734,125 @@ describe('a session ended by a later sign-in (D122, DEC-M8-28)', () => {
   });
 });
 
+
+describe('typing the password again (Track R, ADR-0067)', () => {
+  const STEP_UP_WINDOW = 10 * 60_000;
+  async function staffer(): Promise<{ email: string; token: string; userId: string; other: { email: string } }> {
+    const boss = await (async () => {
+      const address = await registered();
+      const { userId } = await loggedIn(address);
+      await database.pool.query(`UPDATE identity.app_user SET roles = array_remove(roles, 'admin') WHERE 'admin' = ANY(roles)`);
+      await database.pool.query(`UPDATE identity.app_user SET roles = ARRAY['learner', 'admin'] WHERE user_id = $1`, [userId]);
+      return { email: address, ...(await loggedIn(address)) };
+    })();
+    return { ...boss, other: { email: await registered() } };
+  }
+  const assign = (who: { email: string }, token: string, headers: Record<string, string> = {}) => http().post('/v1/identity/roles/assign').set('Authorization', `Bearer ${token}`).set(headers).send({ email: who.email, role: 'author' });
+
+  it('refuses a change of roles on a session that has not typed its password again, with the old header and without it', async () => {
+    const boss = await staffer();
+    for (const headers of [{}, { 'x-step-up': 'satisfied' }]) {
+      const refused = await assign(boss.other, boss.token, headers);
+      expect(refused.status, JSON.stringify(headers)).toBe(403);
+      expect(refused.body.reason).toBe('STEP_UP_REQUIRED');
+    }
+    expect((await database.pool.query('SELECT roles FROM identity.app_user WHERE email_normalized = $1', [boss.other.email])).rows[0].roles).toEqual(['learner']);
+  });
+
+  it('allows it after the password was typed again, and for ten minutes, not a moment longer', async () => {
+    const boss = await staffer();
+    expect((await post('/step-up', { password: PASSWORD }, boss.token)).status).toBe(200);
+    now = new Date(now.getTime() + STEP_UP_WINDOW - 1_000);
+    expect((await assign(boss.other, boss.token)).status).toBe(200);
+    now = new Date(now.getTime() + 2_000);
+    const late = await assign({ email: boss.email }, boss.token);
+    expect(late.status).toBe(403);
+    expect(late.body.reason).toBe('STEP_UP_REQUIRED');
+  });
+
+  it('is on the session it was typed on and no other: a second session of the same person has not typed it', async () => {
+    const boss = await staffer();
+    const second = await loggedIn(boss.email);
+    expect((await post('/step-up', { password: PASSWORD }, boss.token)).status).toBe(200);
+    expect((await assign(boss.other, second.token)).status).toBe(403);
+    expect((await assign(boss.other, boss.token)).status).toBe(200);
+  });
+
+  it('is not carried over when the session is rotated', async () => {
+    const boss = await staffer();
+    expect((await post('/step-up', { password: PASSWORD }, boss.token)).status).toBe(200);
+    const rotated = await post('/session/rotate', {}, boss.token);
+    expect(rotated.status).toBe(200);
+    expect((await assign(boss.other, rotated.body.sessionToken)).status).toBe(403);
+  });
+
+  it('refuses a wrong password the same whatever was wrong, and changes nothing', async () => {
+    const boss = await staffer();
+    const wrong = await post('/step-up', { password: OTHER_PASSWORD }, boss.token);
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.reason).toBe('PASSWORD_WRONG');
+    expect((await post('/step-up', {}, boss.token)).status).toBe(401);
+    expect((await post('/step-up', { password: PASSWORD })).status).toBe(401);
+    expect((await assign(boss.other, boss.token)).status).toBe(403);
+    expect((await database.pool.query('SELECT count(*)::int AS n FROM identity.session WHERE stepped_up_at IS NOT NULL AND user_id = $1', [boss.userId])).rows[0].n).toBe(0);
+  });
+
+  it('says who the signed-in person is, their own id and roles, and nothing about anyone else', async () => {
+    const boss = await staffer();
+    const me = await http().get('/v1/identity/me').set('Authorization', `Bearer ${boss.token}`);
+    expect(me.status).toBe(200);
+    expect(me.body).toEqual({ userId: boss.userId, roles: ['learner', 'admin'] });
+    expect((await http().get('/v1/identity/me')).status).toBe(401);
+  });
+
+  it('lists the people for an administrator and for no one else', async () => {
+    const boss = await staffer();
+    const listed = await http().get('/v1/identity/people').set('Authorization', `Bearer ${boss.token}`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.people.map((person: { email: string }) => person.email)).toContain(boss.other.email);
+    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['disabled', 'email', 'roles', 'userId']);
+    const learner = await loggedIn(boss.other.email);
+    expect((await http().get('/v1/identity/people').set('Authorization', `Bearer ${learner.token}`)).status).toBe(403);
+  });
+});
+
+describe('what a learner may not reach (Track R)', () => {
+  /** Every route the application registered under authoring, from the router itself, so a route added later is in the list without anyone remembering to add it. */
+  const authoringRoutes = (): Array<{ method: string; path: string }> => {
+    const found: Array<{ method: string; path: string }> = [];
+    const stack = (app.getHttpAdapter().getInstance() as { router?: { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }; _router?: { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> } });
+    for (const layer of (stack.router ?? stack._router)!.stack) {
+      if (layer.route === undefined || !layer.route.path.startsWith('/v1/authoring')) continue;
+      for (const method of Object.keys(layer.route.methods)) found.push({ method, path: layer.route.path });
+    }
+    return found;
+  };
+
+  it('refuses a signed-in learner on every authoring route, whatever it is asked and with the old step-up header', async () => {
+    const learner = await loggedIn(await registered());
+    const routes = authoringRoutes();
+    expect(routes.length, 'the router lists the authoring routes').toBeGreaterThan(40);
+    const answers = new Map<string, number>();
+    for (const { method, path } of routes) {
+      const url = path.replace(/:[A-Za-z]+/gu, randomUUID());
+      const call = (http() as unknown as Record<string, (url: string) => request.Test>)[method]!(url);
+      const response = await call.set('Authorization', `Bearer ${learner.token}`).set('x-step-up', 'satisfied').send({});
+      answers.set(`${method.toUpperCase()} ${path}`, response.status);
+    }
+    const reached = [...answers].filter(([, status]) => status !== 403 && status !== 401 && status !== 400);
+    expect(reached, 'a learner got past the role check on these').toEqual([]);
+    // a 400 is a body refused before the role was asked, so it proves nothing about the role; the routes that answer it are covered by the next test, which reads the policies
+    expect([...answers.values()].filter((status) => status >= 200 && status < 300)).toEqual([]);
+  });
+
+  it('names no learner (and no guest) in the policy of any operation authoring runs, so a body that is well formed is refused too', async () => {
+    const registry = app.get<HandlerRegistry>(CONTENT_REGISTRY, { strict: false });
+    expect(registry.names.length).toBeGreaterThan(40);
+    const reachable = registry.names.filter((name) => {
+      const declared = (registry.get(name) as { policy?: { allowedRoles: readonly string[] } } | undefined)?.policy;
+      return declared === undefined || declared.allowedRoles.includes('learner') || declared.allowedRoles.includes('guest');
+    });
+    // the reads a learner is shown (a published item, its solution) are the only ones that name the learner
+    expect(reachable.filter((name) => !/^(Get|Read|Fetch|List|Search)/u.test(name))).toEqual([]);
+  });
+});

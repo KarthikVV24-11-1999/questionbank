@@ -3,7 +3,7 @@ import type { StoredCredential } from '../domain/password-hash.js';
 import type { OneTimeTokenPurpose } from '../domain/session-policy.js';
 import type { User } from '../domain/user.js';
 import { ROLES } from '../../../platform/auth/roles.js';
-import type { AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, NewSession, OneTimeTokenStore, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
+import type { AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
 
 /**
  * Identity's tables (M8-01). Every write that has to move together does so in one transaction: a credential that changes takes the user's sessions with it, a rotated
@@ -104,6 +104,7 @@ interface SessionRow {
   revoked_at: Date | null;
   revoked_reason: string | null;
   rotated_from: string | null;
+  stepped_up_at: Date | null;
 }
 
 const insertSession = (client: PoolClient, session: NewSession) =>
@@ -134,13 +135,18 @@ export class PostgresSessionStore implements SessionStore {
 
   async findByTokenHash(tokenHash: Uint8Array): Promise<SessionRecord | null> {
     const { rows } = await this.pool.query<SessionRow>(
-      'SELECT session_id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_reason, rotated_from FROM identity.session WHERE token_hash = $1',
+      'SELECT session_id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_reason, rotated_from, stepped_up_at FROM identity.session WHERE token_hash = $1',
       [Buffer.from(tokenHash)],
     );
     const row = rows[0];
     return row === undefined
       ? null
-      : { sessionId: row.session_id, userId: row.user_id, tokenHash: row.token_hash, createdAt: row.created_at, lastSeenAt: row.last_seen_at, expiresAt: row.expires_at, revokedAt: row.revoked_at, revokedReason: row.revoked_reason, rotatedFrom: row.rotated_from };
+      : { sessionId: row.session_id, userId: row.user_id, tokenHash: row.token_hash, createdAt: row.created_at, lastSeenAt: row.last_seen_at, expiresAt: row.expires_at, revokedAt: row.revoked_at, revokedReason: row.revoked_reason, rotatedFrom: row.rotated_from, steppedUpAt: row.stepped_up_at };
+  }
+
+  async recordStepUp(sessionId: string, at: Date): Promise<boolean> {
+    const done = await this.pool.query('UPDATE identity.session SET stepped_up_at = $2 WHERE session_id = $1 AND revoked_at IS NULL AND expires_at > $2', [sessionId, at]);
+    return (done.rowCount ?? 0) > 0;
   }
 
   async touch(sessionId: string, at: Date): Promise<void> {
@@ -252,6 +258,11 @@ export class PostgresCredentialStore implements CredentialStore {
 const FIRST_ADMIN_LOCK = 8_100_001;
 
 export class PostgresRoleStore implements RoleStore {
+  async list(): Promise<readonly PersonRow[]> {
+    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; disabled_at: Date | null }>('SELECT user_id, email, roles, disabled_at FROM identity.app_user ORDER BY email_normalized');
+    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, disabled: row.disabled_at !== null }));
+  }
+
   constructor(
     private readonly pool: Pool,
     private readonly audit: TransactionalAudit,

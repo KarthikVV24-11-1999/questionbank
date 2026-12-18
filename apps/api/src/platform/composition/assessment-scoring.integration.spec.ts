@@ -148,7 +148,7 @@ beforeAll(async () => {
   expect(assembled.status, JSON.stringify(assembled.body)).toBe(201);
   formId = assembled.body.form.formId as string;
   slotIds = (assembled.body.form.sections as { slots: { slotId: string }[] }[]).flatMap((section) => section.slots.map((slot) => slot.slotId));
-  expect((await http().post(`/v1/assessment/forms/${formId}/publication`).set({ Authorization: asOps(), 'X-Step-Up': 'satisfied' })).status).toBe(200);
+  expect((await http().post(`/v1/assessment/forms/${formId}/publication`).set({ Authorization: asOps(), 'X-Test-Stepped-Up': 'yes' })).status).toBe(200);
   expect((await http().post(`/v1/assessment/forms/${formId}/schedule`).set('Authorization', asOps()).send({ opensAt: OPENS, closesAt: CLOSES })).status).toBe(200);
   await database.pool.query(`UPDATE assessment.form SET state = 'active' WHERE form_id = $1`, [formId]);
 });

@@ -5,8 +5,8 @@ import { Admission, type IdentityRouteLimits, type RefusalLog } from '../api/adm
 import { IdentityModule } from '../api/identity.module.js';
 import type { PrincipalResolver } from '../api/identity.controller.js';
 import { ChangePasswordHandler, LoginHandler, RegisterHandler, type MailFailureReport, RequestPasswordRecoveryHandler, ResetPasswordHandler } from '../application/handlers/credential-handlers.js';
-import { AssignRoleHandler, BootstrapFirstAdminHandler, RemoveRoleHandler } from '../application/handlers/role-handlers.js';
-import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler } from '../application/handlers/session-handlers.js';
+import { AssignRoleHandler, BootstrapFirstAdminHandler, ListPeopleHandler, RemoveRoleHandler } from '../application/handlers/role-handlers.js';
+import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler, StepUpHandler, WhoAmIHandler } from '../application/handlers/session-handlers.js';
 import { RequestEmailVerificationHandler, VerifyEmailHandler } from '../application/handlers/verification-handlers.js';
 import type { TransactionalAudit, BoundedRunner, BreachedPasswords, Clock, IdentifierFactory, MailPort, PasswordHasher, RateLimiter } from '../application/ports.js';
 import { PasswordScreen } from '../application/password-screen.js';
@@ -73,7 +73,7 @@ export function identityPrincipals(deps: IdentityPrincipalsDeps): IdentityPrinci
   }
   const resolutions = new SessionResolutions();
   const authenticator = new SessionAuthenticator({ sessions: new PostgresSessionStore(deps.pool), users: new PostgresUserStore(deps.pool, deps.audit), tokens: new CryptoTokenFactory(), clock: deps.clock });
-  return { resolver: new PostgresPrincipalResolver(resolutions, deps.logger), middleware: sessionAuthentication(authenticator, resolutions) };
+  return { resolver: new PostgresPrincipalResolver(resolutions, deps.logger, deps.clock), middleware: sessionAuthentication(authenticator, resolutions) };
 }
 
 export interface IdentityCompositionDeps {
@@ -111,6 +111,9 @@ export interface IdentityHandlers {
   readonly logoutAll: LogoutAllHandler;
   readonly sessionStatus: SessionStatusHandler;
   readonly rotateSession: RotateSessionHandler;
+  readonly stepUp: StepUpHandler;
+  readonly whoAmI: WhoAmIHandler;
+  readonly listPeople: ListPeopleHandler;
   readonly assignRole: AssignRoleHandler;
   readonly removeRole: RemoveRoleHandler;
 }
@@ -147,6 +150,9 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
     logoutAll: new LogoutAllHandler({ credentials, clock: deps.clock }),
     sessionStatus: new SessionStatusHandler({ sessions, users, tokens: common.tokens, clock: deps.clock }),
     rotateSession: new RotateSessionHandler({ sessions, tokens: common.tokens, clock: deps.clock, identifiers: deps.identifiers }),
+    stepUp: new StepUpHandler({ sessions, users, hasher: common.hasher, tokens: common.tokens, clock: deps.clock }),
+    whoAmI: new WhoAmIHandler(),
+    listPeople: new ListPeopleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit) }),
     assignRole: new AssignRoleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }),
     removeRole: new RemoveRoleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }),
   };

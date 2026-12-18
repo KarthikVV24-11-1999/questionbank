@@ -61,7 +61,7 @@ function tokenFor(sub: string, ...roles: string[]): string {
 
 const http = (instance: INestApplication = app) => observing(request(instance.getHttpServer()), () => database.pool, 'attempts');
 const asOps = () => `Bearer ${tokenFor(randomUUID(), ROLES.contentOps)}`;
-const asOpsStepUp = () => ({ Authorization: asOps(), 'X-Step-Up': 'satisfied' });
+const asOpsStepUp = () => ({ Authorization: asOps(), 'X-Test-Stepped-Up': 'yes' });
 
 /** A student: a stable identity and the bearer that carries it. */
 function student(): { id: string; auth: string } {

@@ -9,7 +9,7 @@ const tokens = { newToken: () => 'unused', hashToken: (token: string) => new Tex
 const context: ApplicationContext = { principal: { kind: 'human', id: 'anyone', roleContext: [ROLES.guest] }, correlationId: 'c' };
 
 function rig(session: Partial<SessionRecord> | null, over: { disabled?: boolean; missingUser?: boolean } = {}) {
-  const record: SessionRecord | null = session === null ? null : { sessionId: 's1', userId: 'u1', tokenHash: new Uint8Array(), createdAt: NOW, lastSeenAt: NOW, expiresAt: new Date(NOW.getTime() + SESSION_LIFETIME_MS), revokedAt: null, revokedReason: null, rotatedFrom: null, ...session };
+  const record: SessionRecord | null = session === null ? null : { sessionId: 's1', userId: 'u1', tokenHash: new Uint8Array(), createdAt: NOW, lastSeenAt: NOW, expiresAt: new Date(NOW.getTime() + SESSION_LIFETIME_MS), revokedAt: null, revokedReason: null, rotatedFrom: null, steppedUpAt: null, ...session };
   const sessions = { findByTokenHash: async () => record } as unknown as SessionStore;
   const users = { findById: async () => (over.missingUser === true ? null : { user: { userId: 'u1', disabledAt: over.disabled === true ? NOW : null }, credential: null }) } as unknown as UserStore;
   return new SessionStatusHandler({ sessions, users, tokens, clock: { now: () => NOW } });

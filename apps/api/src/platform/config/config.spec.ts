@@ -585,6 +585,13 @@ describe('mail through SES and the app address (M8-41)', () => {
     expect(loadConfig(validEnv({ ...SES, AWS_ACCESS_KEY_ID: 'short' }))).toMatchObject({ ok: false, error: { key: 'mailAccessKeyId' } });
   });
 
+  it('takes the Studio address the same way, and leaves it out when it is not given (Track R)', () => {
+    expect(loadConfig(validEnv({ STUDIO_URL: 'http://localhost:4173/' }))).toMatchObject({ ok: true, value: { studioUrl: 'http://localhost:4173' } });
+    const none = loadConfig(validEnv({}));
+    expect(none.ok && 'studioUrl' in none.value).toBe(false);
+    expect(loadConfig(validEnv({ STUDIO_URL: 'https://x.example/studio' }))).toMatchObject({ ok: false, error: { key: 'studioUrl' } });
+  });
+
   it('takes the app address as an origin and refuses anything with more in it', () => {
     expect(loadConfig(validEnv({ PUBLIC_URL: 'http://localhost:8080/' }))).toMatchObject({ ok: true, value: { publicUrl: 'http://localhost:8080' } });
     for (const bad of ['learn.example.org', 'ftp://x.example', 'https://x.example/app', 'https://x.example/?a=1', 'https://u:p@x.example', 'https://x.example/#f']) {

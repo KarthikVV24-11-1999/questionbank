@@ -93,7 +93,7 @@ function tokenFor(...roles: string[]): string {
 const http = () => request(app.getHttpServer());
 const bearer = (...roles: string[]) => `Bearer ${tokenFor(...roles)}`;
 const asOps = () => bearer(ROLES.contentOps);
-const asOpsStepUp = () => ({ Authorization: asOps(), 'X-Step-Up': 'satisfied' });
+const asOpsStepUp = () => ({ Authorization: asOps(), 'X-Test-Stepped-Up': 'yes' });
 
 const sixSingles = (overrides: Record<string, unknown> = {}) => ({
   blueprint: {

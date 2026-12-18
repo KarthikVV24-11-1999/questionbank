@@ -23,6 +23,7 @@ let app: INestApplication;
 const ADMIN: PrincipalRef = { kind: 'human', id: randomUUID(), roleContext: ['admin'] };
 
 const resolver: PrincipalResolver = {
+  stepUpSatisfied: (headers) => headers['x-test-stepped-up'] === 'yes',
   resolve: (headers) => (headers['authorization'] === undefined ? null : ADMIN),
 };
 
@@ -129,7 +130,7 @@ describe('authentication and step-up', () => {
   it('passes the step-up header through to the handler', async () => {
     const response = await authed(
       request(app.getHttpServer()).post(`/v1/rescoring-operations/${randomUUID()}/approval`),
-    ).set('x-step-up', 'satisfied');
+    ).set('x-test-stepped-up', 'yes');
     expect(response.body.stepUp).toBe(true);
   });
 
@@ -137,6 +138,13 @@ describe('authentication and step-up', () => {
     const response = await authed(
       request(app.getHttpServer()).post(`/v1/rescoring-operations/${randomUUID()}/approval`),
     );
+    expect(response.body.stepUp).toBe(false);
+  });
+
+  it('does not take step-up from the header it used to be taken from (Track R, ADR-0067)', async () => {
+    const response = await authed(
+      request(app.getHttpServer()).post(`/v1/rescoring-operations/${randomUUID()}/approval`),
+    ).set('x-step-up', 'satisfied');
     expect(response.body.stepUp).toBe(false);
   });
 });

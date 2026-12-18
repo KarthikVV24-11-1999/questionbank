@@ -15,7 +15,7 @@ describe('the principal resolver over recorded sessions', () => {
   it('hands back the principal recorded for the very headers it is given', () => {
     const resolutions = new SessionResolutions();
     const headers = { authorization: 'Bearer x' };
-    resolutions.record(headers, { ok: true, principal: PRINCIPAL });
+    resolutions.record(headers, { ok: true, principal: PRINCIPAL, sessionId: 's1', steppedUpAt: null });
     expect(new PostgresPrincipalResolver(resolutions).resolve(headers)).toEqual(PRINCIPAL);
   });
 
@@ -33,7 +33,7 @@ describe('the principal resolver over recorded sessions', () => {
     const { entries, logger } = logs();
     const resolutions = new SessionResolutions();
     const headers = { authorization: 'Bearer x' };
-    resolutions.record(headers, { ok: true, principal: PRINCIPAL });
+    resolutions.record(headers, { ok: true, principal: PRINCIPAL, sessionId: 's1', steppedUpAt: null });
     const resolver = new PostgresPrincipalResolver(resolutions, logger);
     expect(resolver.resolve({ ...headers })).toBeNull();
     expect(resolver.resolve({ authorization: 'Bearer x' })).toBeNull();
@@ -50,7 +50,7 @@ describe('the middleware that fills it', () => {
     seen.length = 0;
     const resolutions = new SessionResolutions();
     const request = { headers: { authorization: 'Bearer abc' } as Record<string, string | string[] | undefined> };
-    await new Promise<void>((next) => sessionAuthentication(authenticator({ ok: true, principal: PRINCIPAL }), resolutions)(request, undefined, () => next()));
+    await new Promise<void>((next) => sessionAuthentication(authenticator({ ok: true, principal: PRINCIPAL, sessionId: 's1', steppedUpAt: null }), resolutions)(request, undefined, () => next()));
     expect(seen).toEqual(['Bearer abc']);
     expect(new PostgresPrincipalResolver(resolutions).resolve(request.headers)).toEqual(PRINCIPAL);
   });
@@ -70,5 +70,37 @@ describe('the middleware that fills it', () => {
     await new Promise<void>((next) => sessionAuthentication(authenticator(new Error('connection refused')), resolutions)(request, undefined, () => next()));
     expect(new PostgresPrincipalResolver(resolutions, logger).resolve(request.headers)).toBeNull();
     expect(entries.map((entry) => entry.errorCode)).toEqual(['LOOKUP_UNAVAILABLE']);
+  });
+});
+
+describe('whether the person typed their password again (Track R, ADR-0067)', () => {
+  const NOW = new Date('2026-12-01T09:00:00.000Z');
+  const answerAt = (steppedUpAt: Date | null) => ({ ok: true as const, principal: PRINCIPAL, sessionId: 's1', steppedUpAt });
+  const resolverWith = (answer: Parameters<SessionResolutions['record']>[1] | null, now = NOW) => {
+    const resolutions = new SessionResolutions();
+    const headers = { authorization: 'Bearer x', 'x-step-up': 'satisfied' };
+    if (answer !== null) resolutions.record(headers, answer);
+    return { headers, resolver: new PostgresPrincipalResolver(resolutions, undefined, { now: () => now }) };
+  };
+
+  it('is true for ten minutes from the moment the password was typed, and not a moment longer', () => {
+    const typed = new Date(NOW.getTime() - 9 * 60_000 - 59_000);
+    const { headers, resolver } = resolverWith(answerAt(typed));
+    expect(resolver.stepUpSatisfied(headers)).toBe(true);
+    const late = resolverWith(answerAt(new Date(NOW.getTime() - 10 * 60_000)));
+    expect(late.resolver.stepUpSatisfied(late.headers)).toBe(false);
+  });
+
+  it('is false for a session that never typed it, for a refusal, for a request nothing was recorded for, and for a mark in the future', () => {
+    for (const answer of [answerAt(null), { ok: false as const, code: 'SESSION_REVOKED' as const }, null, answerAt(new Date(NOW.getTime() + 60_000))]) {
+      const { headers, resolver } = resolverWith(answer);
+      expect(resolver.stepUpSatisfied(headers), JSON.stringify(answer)).toBe(false);
+    }
+  });
+
+  it('reads nothing the caller sent: the header the contexts used to take says nothing', () => {
+    const { headers, resolver } = resolverWith(answerAt(null));
+    expect(headers['x-step-up']).toBe('satisfied');
+    expect(resolver.stepUpSatisfied(headers)).toBe(false);
   });
 });

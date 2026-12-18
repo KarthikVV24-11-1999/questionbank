@@ -45,6 +45,8 @@ export const PRINCIPAL_RESOLVER = Symbol('PRINCIPAL_RESOLVER');
  */
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
+  /** Whether the person typed their password again in the last ten minutes, from the session and nothing the caller sent (ADR-0067). */
+  stepUpSatisfied?(headers: Record<string, string | string[] | undefined>): boolean;
 }
 
 interface RequestEnvelope {
@@ -402,7 +404,7 @@ export class CurriculumController {
       context: {
         principal,
         correlationId,
-        stepUpSatisfied: headers['x-step-up'] === 'satisfied',
+        stepUpSatisfied: this.principals.stepUpSatisfied?.(headers) === true,
       },
     };
   }

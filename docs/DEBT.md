@@ -674,14 +674,11 @@ answer is decided (accept, and leave one record), but no adapter makes the call.
 `unavailable`, only the first five hex digits of the SHA-1 leaving the process), and add the context-specific words.
 **Cited** `apps/api/src/contexts/identity/infrastructure/bundled-password-list.ts`
 
-### D101 — Nothing asks for a second factor, or a step-up, from the people who can now be made administrators
+### D101 — Nothing asks for a second factor from the people who can be made administrators
 
-NFR SEC-05 says multi-factor is mandatory for Content Ops, Support and Platform Admin and that destructive actions need step-up; SECURITY-ARCHITECTURE §4 marks role administration as requiring it, and §1.2 leans on step-up for the
-insider. None of it exists: the policies carry a `requiresStepUp` flag nothing can satisfy, and a login is a password and a session. M8-12 makes the gap real, because there is now a way to make an administrator. What stands in
-the meantime is that only an administrator can assign a role, nobody changes their own, every change is audited, and the first administrator is made by a command that needs the database. The same applies to the alert the document asks
-for on a new-device login to a privileged account (no device is recorded).
+NFR SEC-05 says multi-factor is mandatory for Content Ops, Support and Platform Admin. There is no second factor: a login is a password and a session, and that is true of every role. What was true of step-up, and is not now (Track R, [ADR-0067](adr/ADR-0067-step-up-is-the-password-typed-again-and-it-is-recorded-on-the-session.md)): a publication, an approval, a rescoring approval, a rule-set change and a change of roles each need the person to have typed their password again within the last ten minutes, which the server records on that session and reads from nothing a caller sends. The header that used to stand for it (`x-step-up`) is gone from every controller. What stands in the meantime for the missing factor is that a stolen session cannot act on those without the password, only an administrator can assign a role, nobody changes their own, every change is audited, and the first administrator is made by a command that needs the database. The same applies to the alert the document asks for on a new-device login to a privileged account (no device is recorded). Typing the password again is not itself audited (D135).
 
-**Trigger** The first person who is not a developer and holds a role other than `learner`: a second factor at login for those roles, and a step-up the role routes can require and a person can satisfy.
+**Trigger** The first person who is not a developer and holds a role other than `learner`: a second factor at login for those roles.
 **Cited** `apps/api/src/contexts/identity/application/handlers/role-handlers.ts`
 
 ### D102 — A session is an opaque thirty-day token with rotation, not a short-lived token with a refresh that detects reuse
@@ -1339,3 +1336,9 @@ from `localStorage`, D69), so nothing a person does in a browser reaches the jou
 **What closed it (M8-47).** The login answer carries `sessionsEnded`, a count. A new route, `GET /v1/identity/session`, says whether the session a request carries is in force and whether a later sign-in ended it (`endedBy: 'another_sign_in'`), answering 200 either way; the learner app asks it on every load in place of reading the profile, and its sign-in screen says "You were signed out because your account was signed in on another device." **What does not close:** the person on the new device is not told that another was signed out (the count is in the answer and no screen shows it); the sentence is shown for as long as the stale cookie is held and goes when they sign in; a session ended any other way (a sign-out elsewhere, a password change) says nothing of why; and no screen lists devices, by design.
 **Cited** `apps/api/src/contexts/identity/application/handlers/session-handlers.ts`
 
+### D135 — Typing the password again for a step is not written to the audit record
+
+A correct password typed again (`POST /v1/identity/step-up`) marks the session and is not audited, as a login is not (a session row says what an audit row would). It is a decision about an act that matters more than a login: it is what lets a publication or a change of roles through. The act it allows is audited, with who did it; what is not recorded is that the person was asked and answered, or how many times they answered wrongly. A wrong password is limited like a sign-in and logged as a refusal by the rate limiter, not by the audit.
+
+**Trigger** An investigation that needs to know whether a session had stepped up when a change was made: write one audit row on a correct password, in the transaction that sets the mark.
+**Cited** `apps/api/src/contexts/identity/application/handlers/session-handlers.ts`

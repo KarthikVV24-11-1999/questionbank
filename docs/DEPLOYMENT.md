@@ -107,6 +107,7 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 | `AUDIT_ANCHOR_KEY` | The audit trail's anchor. Must differ from the one above. | **yes** | none |
 | `FORM_PACKAGE_SIGNING_KEY` | Signs the question packages a device verifies. 32 random bytes, base64. | **yes** | none: without it the package routes answer as unavailable |
 | `PUBLIC_URL` | Where the learner app is reached: an origin, no path. The link in a message and the origin the API allows a browser's writes from. | no | Compose: `http://localhost:8080`; **set it** |
+| `STUDIO_URL` | Where the Studio is reached: an origin, no path. A browser's writes from it are allowed beside the learner app's, since the two share the session cookie (a cookie has no port). | no | Compose: `http://localhost:4173`; set it to the Studio's address wherever staff use it. |
 | `TRUST_PROXY_HOPS` | How many proxies in front of the API may be believed about a client's address. The learner app's nginx is one; a TLS proxy in front of it is two. Too low and every learner is one source for the rate limits. | no | Compose: `1`; `2` behind a TLS proxy |
 | `MAIL_SES_REGION` | The SES region, for example `eu-west-1`. | no | all four mail settings or none: some refuses to start and names the missing ones |
 | `MAIL_SENDER` | The verified sender address. | no | as above |

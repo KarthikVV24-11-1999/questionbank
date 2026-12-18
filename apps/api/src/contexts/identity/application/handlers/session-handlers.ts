@@ -2,7 +2,8 @@ import { ROLES } from '../../../../platform/auth/roles.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { SESSION_LIFETIME_MS, sessionState } from '../../domain/session-policy.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, Clock, CredentialStore, IdentifierFactory, SessionStore, TokenFactory, UserStore } from '../ports.js';
+import type { ApplicationContext, Clock, CredentialStore, IdentifierFactory, PasswordHasher, SessionStore, TokenFactory, UserStore } from '../ports.js';
+import { STEP_UP_WINDOW_MS } from '../../domain/session-policy.js';
 
 /**
  * Ending and renewing sessions (M8-03). Revocation is effective: a revoked session is refused by the next request, because every request looks the session up
@@ -12,6 +13,8 @@ const AUTHENTICATED = [ROLES.learner, ROLES.author, ROLES.reviewer, ROLES.conten
 export const LOGOUT_POLICY = policy('Logout', AUTHENTICATED);
 export const LOGOUT_ALL_POLICY = policy('LogoutAll', AUTHENTICATED);
 export const SESSION_STATUS_POLICY = policy('SessionStatus', [ROLES.guest]);
+export const STEP_UP_POLICY = policy('StepUp', AUTHENTICATED);
+export const WHO_AM_I_POLICY = policy('WhoAmI', AUTHENTICATED);
 export const ROTATE_SESSION_POLICY = policy('RotateSession', AUTHENTICATED);
 
 interface Deps {
@@ -118,3 +121,41 @@ export class SessionStatusHandler {
   }
 }
 
+
+/**
+ * Typing the password again (Track R, ADR-0067). The person gives the password of the account the session belongs to; if it is right, the session is marked with the instant, and
+ * for ten minutes the contexts' publication, approval and role changes are allowed on it. The mark is on the session and in no header, cookie or body the caller controls, and only
+ * this handler writes it. It is not itself audited (D135). A wrong password leaves the session as it was; it is answered the same whatever was wrong, and the route is limited like a sign-in.
+ */
+export class StepUpHandler {
+  readonly name = 'StepUp';
+  readonly policy = STEP_UP_POLICY;
+
+  constructor(private readonly deps: { readonly sessions: SessionStore; readonly users: UserStore; readonly hasher: PasswordHasher; readonly tokens: TokenFactory; readonly clock: Clock }) {}
+
+  async handle(command: { readonly sessionToken: unknown; readonly password: unknown }, context: ApplicationContext): Promise<Result<{ readonly steppedUpUntil: string }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    const session = typeof command.sessionToken === 'string' ? await this.deps.sessions.findByTokenHash(this.deps.tokens.hashToken(command.sessionToken)) : null;
+    if (session === null || session.userId !== context.principal.id) return err(applicationError('Authentication', 'Authentication', 'Authentication is required.'));
+    const found = await this.deps.users.findById(context.principal.id);
+    const wrong = () => err<ApplicationError>(applicationError('Authentication', 'PASSWORD_WRONG', 'That password is not right.'));
+    if (found === null || found.credential === null || typeof command.password !== 'string') return wrong();
+    if (!(await this.deps.hasher.verify(command.password, found.credential))) return wrong();
+    const now = this.deps.clock.now();
+    if (!(await this.deps.sessions.recordStepUp(session.sessionId, now))) return err(applicationError('Authentication', 'Authentication', 'Authentication is required.'));
+    return ok({ steppedUpUntil: new Date(now.getTime() + STEP_UP_WINDOW_MS).toISOString() });
+  }
+}
+
+/** Who the signed-in person is: their own id and roles, and nothing about anyone else. */
+export class WhoAmIHandler {
+  readonly name = 'WhoAmI';
+  readonly policy = WHO_AM_I_POLICY;
+
+  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly userId: string; readonly roles: readonly string[] }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    return ok({ userId: context.principal.id, roles: [...context.principal.roleContext] });
+  }
+}

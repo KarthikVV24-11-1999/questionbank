@@ -2,7 +2,7 @@ import { ROLES } from '../../../../platform/auth/roles.js';
 import { normalizeEmail } from '../../domain/email.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, Clock, RoleOperation, RoleStore } from '../ports.js';
+import type { ApplicationContext, Clock, PersonRow, RoleOperation, RoleStore } from '../ports.js';
 
 /**
  * Giving a person a role, and taking it away (M8-12, closes D96 in docs/DEBT.md), and making the first administrator.
@@ -23,8 +23,9 @@ import type { ApplicationContext, Clock, RoleOperation, RoleStore } from '../por
  * Every change that changes something is audited, naming the person and the role; one that changes nothing (a role already held) is not. The row is written by the store in the transaction
  * that changes the roles (M8-14): a grant with no record of who made it cannot be left by a crash or a failed write between the two.
  */
-export const ASSIGN_ROLE_POLICY = policy('AssignRole', [ROLES.admin]);
-export const REMOVE_ROLE_POLICY = policy('RemoveRole', [ROLES.admin]);
+export const ASSIGN_ROLE_POLICY = policy('AssignRole', [ROLES.admin], true);
+export const REMOVE_ROLE_POLICY = policy('RemoveRole', [ROLES.admin], true);
+export const LIST_PEOPLE_POLICY = policy('ListPeople', [ROLES.admin]);
 export const BOOTSTRAP_ADMIN_POLICY = policy('BootstrapFirstAdmin', [ROLES.system]);
 
 /** The roles a person can hold. */
@@ -141,5 +142,19 @@ export class BootstrapFirstAdminHandler {
       case 'granted':
         return ok({ userId: outcome.userId });
     }
+  }
+}
+
+/** The page of people an administrator keeps (Track R): everyone with an account, by address, and the roles each holds. A read, so it asks for no password again. */
+export class ListPeopleHandler {
+  readonly name = 'ListPeople';
+  readonly policy = LIST_PEOPLE_POLICY;
+
+  constructor(private readonly deps: { readonly roles: RoleStore }) {}
+
+  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly people: readonly PersonRow[] }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    return ok({ people: await this.deps.roles.list() });
   }
 }

@@ -70,10 +70,10 @@ const same = (a: string, b: string): boolean => a.length === b.length && timingS
  * Installed before the session middleware. A request that carries the session cookie and no `Authorization` header is given one, so everything after this sees a bearer
  * request; an unsafe one is first checked for origin and for the echoed second cookie.
  *
- * `allowedOrigin` is the learner app's origin (`PUBLIC_URL`). Absent, the request's own origin is used, which is right for a development server and weaker behind a proxy
+ * `allowedOrigins` are the origins of the apps that use the session: the learner app's (`PUBLIC_URL`) and the Studio's (`STUDIO_URL`, Track R). The cookie does not say which port it came from, so both are signed in by one sign-in and both are checked the same way. None given, the request's own origin is used, which is right for a development server and weaker behind a proxy
  * that rewrites `Host`; a deployment sets it (docs/DEPLOYMENT.md).
  */
-export function sessionCookies(options: { readonly allowedOrigin?: string }) {
+export function sessionCookies(options: { readonly allowedOrigins?: readonly string[] }) {
   return (request: CookieRequest, response: Response, next: (error?: unknown) => void): void => {
     const token = cookiesOf(headerOf(request, 'cookie'))[SESSION_COOKIE];
     if (token === undefined || headerOf(request, 'authorization') !== undefined) {
@@ -86,8 +86,8 @@ export function sessionCookies(options: { readonly allowedOrigin?: string }) {
       return;
     }
     const origin = headerOf(request, 'origin');
-    const allowed = options.allowedOrigin ?? `${request.protocol}://${headerOf(request, 'host') ?? ''}`;
-    if (origin !== undefined && origin !== allowed) return refuse(response, request, 'The request came from another site.');
+    const allowed = options.allowedOrigins !== undefined && options.allowedOrigins.length > 0 ? options.allowedOrigins : [`${request.protocol}://${headerOf(request, 'host') ?? ''}`];
+    if (origin !== undefined && !allowed.includes(origin)) return refuse(response, request, 'The request came from another site.');
     if (!ANONYMOUS_PATHS.has(request.path)) {
       const echoed = headerOf(request, CSRF_HEADER);
       if (echoed === undefined || !same(echoed, csrfTokenFor(token))) return refuse(response, request, 'The request did not come from this app.');

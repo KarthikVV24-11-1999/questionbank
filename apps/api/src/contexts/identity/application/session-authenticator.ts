@@ -12,7 +12,7 @@ import type { Clock, SessionStore, TokenFactory, UserStore } from './ports.js';
  */
 export type AuthenticationRefusal = 'MISSING_HEADER' | 'MALFORMED_SCHEME' | 'EMPTY_TOKEN' | 'SESSION_UNKNOWN' | 'SESSION_REVOKED' | 'SESSION_EXPIRED' | 'SESSION_IDLE' | 'USER_DISABLED';
 
-export type Authentication = { readonly ok: true; readonly principal: PrincipalRef } | { readonly ok: false; readonly code: AuthenticationRefusal };
+export type Authentication = { readonly ok: true; readonly principal: PrincipalRef; readonly sessionId: string; readonly steppedUpAt: Date | null } | { readonly ok: false; readonly code: AuthenticationRefusal };
 
 const BEARER = 'Bearer ';
 
@@ -38,6 +38,6 @@ export class SessionAuthenticator {
     if (now.getTime() - session.lastSeenAt.getTime() >= SESSION_TOUCH_EVERY_MS) await this.deps.sessions.touch(session.sessionId, now);
     // a role the application does not know is a role nothing authorizes: dropped here, so it fails closed
     const roles = Object.freeze(found.user.roles.filter(isRole));
-    return { ok: true, principal: Object.freeze({ kind: 'human', id: found.user.userId, roleContext: roles }) };
+    return { ok: true, principal: Object.freeze({ kind: 'human', id: found.user.userId, roleContext: roles }), sessionId: session.sessionId, steppedUpAt: session.steppedUpAt };
   }
 }

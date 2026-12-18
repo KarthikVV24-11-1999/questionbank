@@ -58,7 +58,7 @@ function rig(handle: (input: unknown, context: unknown) => Promise<unknown>, pri
       },
     })) as never,
   );
-  const principals: PrincipalResolver = { resolve: () => principal };
+  const principals: PrincipalResolver = { resolve: () => principal, stepUpSatisfied: (headers) => headers['x-test-stepped-up'] === 'yes' };
   return { controller: new AssessmentController(registry, principals, OPEN), calls };
 }
 
@@ -115,12 +115,16 @@ describe('the controller', () => {
   it('answers the success status with the handler\'s value, passing the principal, the correlation id and step-up', async () => {
     const { controller, calls } = rig(ok({ done: true }));
     const { response, captured } = fakeResponse();
-    await controller.publishForm(FORM_ID, { 'x-correlation-id': 'c1', 'x-step-up': 'satisfied' }, response);
+    await controller.publishForm(FORM_ID, { 'x-correlation-id': 'c1', 'x-test-stepped-up': 'yes' }, response);
     expect([captured.status, captured.body]).toEqual([200, { done: true }]);
     expect(calls[0]).toEqual({ input: { formId: FORM_ID }, context: { principal: PRINCIPAL, correlationId: 'c1', stepUpSatisfied: true } });
     const none = fakeResponse();
     await controller.publishForm(FORM_ID, {}, none.response);
     expect((calls[1]!.context as { stepUpSatisfied: boolean }).stepUpSatisfied).toBe(false);
+    // the header the caller used to send says nothing now (Track R, ADR-0067): only what the resolver says from the session counts
+    const old = fakeResponse();
+    await controller.publishForm(FORM_ID, { 'x-step-up': 'satisfied' }, old.response);
+    expect((calls[2]!.context as { stepUpSatisfied: boolean }).stepUpSatisfied).toBe(false);
   });
 
   it('takes the form id for a schedule from the path, whatever the body says, and refuses a body that is not an object', async () => {

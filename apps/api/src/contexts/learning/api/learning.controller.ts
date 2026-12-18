@@ -16,6 +16,8 @@ export const LEARNING_READS_ADMISSION = Symbol('LEARNING_READS_ADMISSION');
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
+  /** Whether the person typed their password again in the last ten minutes, from the session and nothing the caller sent (ADR-0067). */
+  stepUpSatisfied?(headers: Record<string, string | string[] | undefined>): boolean;
 }
 
 type ParseOutcome =
@@ -184,7 +186,7 @@ export class LearningController {
       return;
     }
 
-    const result = await handler.handle(parsed.data, { principal, correlationId, stepUpSatisfied: headers['x-step-up'] === 'satisfied' });
+    const result = await handler.handle(parsed.data, { principal, correlationId, stepUpSatisfied: this.principals.stepUpSatisfied?.(headers) === true });
     if (!result.ok) {
       this.fail(response, result.error, correlationId);
       return;

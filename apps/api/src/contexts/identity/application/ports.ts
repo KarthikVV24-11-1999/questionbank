@@ -100,6 +100,8 @@ export interface SessionRecord {
   /** Why it was ended (`logout`, `device_limit`, ...), where it was. */
   readonly revokedReason: string | null;
   readonly rotatedFrom: string | null;
+  /** When the person last typed their password again on this session, or `null` if they have not (ADR-0067). */
+  readonly steppedUpAt: Date | null;
 }
 
 export interface NewSession {
@@ -116,6 +118,8 @@ export interface SessionStore {
   insertWithinLimit(session: NewSession, maxLive: number): Promise<{ readonly revokedForLimit: number }>;
   findByTokenHash(tokenHash: Uint8Array): Promise<SessionRecord | null>;
   touch(sessionId: string, at: Date): Promise<void>;
+  /** Records that the person typed their password again on this session, at `at`. `false` if the session is not live. */
+  recordStepUp(sessionId: string, at: Date): Promise<boolean>;
   /** `true` if this call revoked it; a session already revoked is not revoked again. */
   revoke(sessionId: string, reason: SessionRevocation, at: Date): Promise<boolean>;
   /** Replaces a session with a new one, atomically: the old is revoked as `rotated` only if it was live. `false` if it was not. */
@@ -154,11 +158,20 @@ export type RoleChangeOutcome =
 
 export type FirstAdminOutcome = { readonly status: 'granted'; readonly userId: string } | { readonly status: 'not_found' | 'not_verified' | 'admin_exists' };
 
+export interface PersonRow {
+  readonly userId: string;
+  readonly email: string;
+  readonly roles: readonly string[];
+  readonly disabled: boolean;
+}
+
 export interface RoleStore {
   /** `actorId` is who is asking: a person's own roles are not theirs to change, so a change aimed at the asker is `self`. A change that changes something writes its audit row in the same transaction; one that changes nothing writes none. */
   change(change: { readonly actorId: string; readonly email: string; readonly role: string; readonly operation: RoleOperation; readonly audit: AuditFor }): Promise<RoleChangeOutcome>;
   /** Makes the user with this verified address an `admin` if, and only if, no enabled admin exists; the check and the grant are one transaction, serialised against a second caller. */
   grantFirstAdmin(email: string, audit: AuditFor): Promise<FirstAdminOutcome>;
+  /** Everyone who has an account, with the roles they hold, by address. For the administrator's page of people. */
+  list(): Promise<readonly PersonRow[]>;
 }
 
 export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered';

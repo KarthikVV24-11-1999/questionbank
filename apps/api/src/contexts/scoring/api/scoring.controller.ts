@@ -13,6 +13,8 @@ export const SCORING_PRINCIPAL_RESOLVER = Symbol('SCORING_PRINCIPAL_RESOLVER');
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
+  /** Whether the person typed their password again in the last ten minutes, from the session and nothing the caller sent (ADR-0067). */
+  stepUpSatisfied?(headers: Record<string, string | string[] | undefined>): boolean;
 }
 
 type ParseOutcome =
@@ -157,7 +159,7 @@ export class ScoringController {
     const context: ApplicationContext = {
       principal,
       correlationId,
-      stepUpSatisfied: headers['x-step-up'] === 'satisfied',
+      stepUpSatisfied: this.principals.stepUpSatisfied?.(headers) === true,
     };
 
     const result = await handler.handle(parsed.data, context);

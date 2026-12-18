@@ -25,6 +25,8 @@ export const CONTENT_PRINCIPAL_RESOLVER = Symbol('CONTENT_PRINCIPAL_RESOLVER');
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
+  /** Whether the person typed their password again in the last ten minutes, from the session and nothing the caller sent (ADR-0067). */
+  stepUpSatisfied?(headers: Record<string, string | string[] | undefined>): boolean;
 }
 
 export interface HttpRunnerDependencies {
@@ -77,7 +79,7 @@ export async function runOperation(
   const context: ApplicationContext = {
     principal,
     correlationId,
-    stepUpSatisfied: headers['x-step-up'] === 'satisfied',
+    stepUpSatisfied: deps.principals.stepUpSatisfied?.(headers) === true,
   };
 
   const result = await handler.handle(parsed.data, context);

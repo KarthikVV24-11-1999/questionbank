@@ -317,7 +317,7 @@ export async function createApplication(
   if (config.trustProxyHops > 0) app.getHttpAdapter().getInstance().set('trust proxy', config.trustProxyHops);
   if (overrides.principals === undefined) {
     // before the session middleware: a browser's cookie becomes the bearer header it reads, after the origin and the echoed cookie are checked (M8-42)
-    app.use(sessionCookies({ ...(config.publicUrl === undefined ? {} : { allowedOrigin: config.publicUrl }) }));
+    app.use(sessionCookies({ allowedOrigins: [config.publicUrl, config.studioUrl].filter((origin): origin is string => origin !== undefined) }));
     app.use(identity.middleware);
   }
   app.use(metrics.http());

@@ -319,6 +319,19 @@ describe('a limited request (M8-07, M8-09)', () => {
     expect(issue).toEqual([202, 429]);
   });
 
+  it('limits the password step like a sign-in, by user and by source: a guessing session is told to wait, and derives only as often as it is let (ADR-0067)', async () => {
+    const hasher = new Instrumented(CHEAP);
+    const system = await compose({ hasher, config: { rateLimitLogin: policy(WIDE), rateLimitPasswordChange: policy('source=1000/1m;subject=2/1m') } });
+    const who = await person(hasher);
+    const login = await system.post('/login', { email: who.email, password: PASSWORD });
+    const token = (login.body as { sessionToken: string }).sessionToken;
+    const tries: number[] = [];
+    for (let request = 0; request < 4; request += 1) tries.push((await system.post('/step-up', { password: 'a guess that is not it' }, '203.0.113.25', token)).status);
+    expect(tries).toEqual([401, 401, 429, 429]);
+    // the right one is also refused while the person is limited: a limited route says nothing about the password
+    expect((await system.post('/step-up', { password: PASSWORD }, '203.0.113.25', token)).status).toBe(429);
+  });
+
   it('counts each signed-in user apart: one user at the limit does not hold another', async () => {
     const hasher = new Instrumented(CHEAP);
     const system = await compose({ hasher, config: { rateLimitLogin: policy(WIDE), rateLimitPasswordChange: policy('source=1000/1m;subject=1/1m') } });
@@ -650,7 +663,10 @@ describe('roles under abuse (M8-12)', () => {
     await database.pool.query('UPDATE identity.app_user SET roles = $2 WHERE user_id = $1', [who.userId, roles]);
     const login = await system.post('/login', { email: who.email, password: PASSWORD });
     expect(login.status).toBe(200);
-    return { ...who, token: login.body.sessionToken as string };
+    const token = login.body.sessionToken as string;
+    // changing roles asks for the password again (ADR-0067)
+    expect((await system.post('/step-up', { password: PASSWORD }, `198.51.100.${Math.floor(Math.random() * 250) + 1}`, token)).status).toBe(200);
+    return { ...who, token };
   }
   const rolesOf = async (userId: string): Promise<string[]> => (await database.pool.query('SELECT roles FROM identity.app_user WHERE user_id = $1', [userId])).rows[0].roles;
   const admins = async (): Promise<number> => (await database.pool.query(`SELECT count(*)::int AS n FROM identity.app_user WHERE 'admin' = ANY(roles)`)).rows[0].n;

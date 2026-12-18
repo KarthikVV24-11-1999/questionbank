@@ -30,6 +30,7 @@ let app: INestApplication;
 const OPS: PrincipalRef = { kind: 'human', id: randomUUID(), roleContext: ['content_ops'] };
 
 const resolver: PrincipalResolver = {
+  stepUpSatisfied: (headers) => headers['x-test-stepped-up'] === 'yes',
   resolve: (headers) => (headers['authorization'] === undefined ? null : OPS),
 };
 
@@ -227,7 +228,7 @@ describe('every authoring route reaches its handler', () => {
     for (const [path, body] of transitions) {
       const response = await request(app.getHttpServer())
         .post(path)
-        .set({ ...AUTH, 'x-step-up': 'satisfied' })
+        .set({ ...AUTH, 'x-test-stepped-up': 'yes' })
         .send(body);
       expect(response.status, path).toBe(200);
     }
@@ -423,7 +424,7 @@ describe('§8 — the boundary refuses what it cannot type', () => {
   it('carries step-up through to the handler', async () => {
     const withStepUp = await request(app.getHttpServer())
       .post(`/v1/authoring/items/${ITEM_ID}/publication`)
-      .set({ ...AUTH, 'x-step-up': 'satisfied' })
+      .set({ ...AUTH, 'x-test-stepped-up': 'yes' })
       .send({ itemVersionId: VERSION_ID });
     expect(withStepUp.body.stepUp).toBe(true);
 

@@ -1,5 +1,6 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import type { SessionAuthenticator, Authentication } from '../application/session-authenticator.js';
+import { STEP_UP_WINDOW_MS } from '../domain/session-policy.js';
 
 /**
  * The seam between a request and `PrincipalResolver` (M8-03), whose `resolve(headers)` is synchronous and cannot ask a database.
@@ -52,12 +53,24 @@ export class PostgresPrincipalResolver {
   constructor(
     private readonly resolutions: SessionResolutions,
     private readonly logger?: AuthLogger,
+    private readonly clock: { now(): Date } = { now: () => new Date() },
   ) {}
 
   resolve(headers: Record<string, string | string[] | undefined>): PrincipalRef | null {
     const answer = this.resolutions.recorded(headers);
     if (answer === undefined) return this.refuse('NOT_RESOLVED');
     return answer.ok ? answer.principal : this.refuse(answer.code);
+  }
+
+  /**
+   * Whether the person on this request typed their password again within the last ten minutes (ADR-0067). It reads the session the request was authenticated by and nothing the
+   * caller sent: a header, a cookie or a body field cannot say it. A request nothing recorded an answer for is not stepped up.
+   */
+  stepUpSatisfied(headers: Record<string, string | string[] | undefined>): boolean {
+    const answer = this.resolutions.recorded(headers);
+    if (answer === undefined || !answer.ok || answer.steppedUpAt === null) return false;
+    const elapsed = this.clock.now().getTime() - answer.steppedUpAt.getTime();
+    return elapsed >= 0 && elapsed < STEP_UP_WINDOW_MS;
   }
 
   private refuse(code: ResolutionRefusal): null {

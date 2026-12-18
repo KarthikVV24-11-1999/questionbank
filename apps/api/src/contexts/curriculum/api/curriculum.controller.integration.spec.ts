@@ -34,6 +34,8 @@ const LEARNER_ID = randomUUID();
 
 /** Stands in for the Identity context: a header names the principal. */
 const principals: PrincipalResolver = {
+  /** What the session says about a typed-again password; here a header the test sets, for the stand-in's own use. The application reads no header of its own for it. */
+  stepUpSatisfied: (headers) => headers['x-test-stepped-up'] === 'yes',
   resolve(headers) {
     const role = headers['x-principal-role'];
     if (typeof role !== 'string') return null;
@@ -53,7 +55,7 @@ const principals: PrincipalResolver = {
 type Agent = ReturnType<ReturnType<typeof request>['post']>;
 
 function asOps(agent: Agent): Agent {
-  return agent.set('x-principal-role', 'content_ops').set('x-step-up', 'satisfied');
+  return agent.set('x-principal-role', 'content_ops').set('x-test-stepped-up', 'yes');
 }
 
 async function seedConcept(taxonomyVersionId: string, name: string): Promise<string> {

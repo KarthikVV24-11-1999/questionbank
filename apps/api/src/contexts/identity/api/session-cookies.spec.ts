@@ -20,10 +20,11 @@ function respond() {
   } as unknown as Response;
   return { out, response };
 }
-function pass(req: CookieRequest, allowedOrigin: string | null = APP) {
+const STUDIO = 'https://studio.example.org';
+function pass(req: CookieRequest, allowedOrigin: string | null = APP, studio: string | null = null) {
   const { out, response } = respond();
   let nexted = false;
-  sessionCookies(allowedOrigin === null ? {} : { allowedOrigin })(req, response, () => void (nexted = true));
+  sessionCookies(allowedOrigin === null ? {} : { allowedOrigins: studio === null ? [allowedOrigin] : [allowedOrigin, studio] })(req, response, () => void (nexted = true));
   return { nexted, out, req };
 }
 const echoed = { 'x-csrf-token': csrfTokenFor(TOKEN) };
@@ -72,6 +73,13 @@ describe('a request that carries the cookie', () => {
 
   it('is let through with no Origin header at all, when the second cookie is echoed', () => {
     expect(pass(request({ headers: echoed })).nexted).toBe(true);
+  });
+
+  it('accepts the Studio\'s origin as it accepts the learner app\'s, when it is configured, and no other (Track R)', () => {
+    expect(pass(request({ headers: { origin: STUDIO, ...echoed } }), APP, STUDIO).nexted).toBe(true);
+    expect(pass(request({ headers: { origin: APP, ...echoed } }), APP, STUDIO).nexted).toBe(true);
+    expect(pass(request({ headers: { origin: STUDIO, ...echoed } })).out.status).toBe(403);
+    expect(pass(request({ headers: { origin: 'https://evil.example', ...echoed } }), APP, STUDIO).out.status).toBe(403);
   });
 
   it('is refused, with the cookie present, when an unsafe request names another origin, even with the second cookie echoed', () => {
