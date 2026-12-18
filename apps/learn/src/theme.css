@@ -168,7 +168,8 @@ a {
 .qb-topbar a,
 .qb-tools a,
 .qb-account a,
-main > a {
+main > a,
+main > .qb-alone > a {
   display: inline-flex;
   align-items: center;
   min-height: var(--qb-target);

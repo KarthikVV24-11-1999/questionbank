@@ -500,6 +500,17 @@ describe('nothing touches, measured', () => {
   const box = async (locator: ReturnType<Page['locator']>) => (await locator.first().boundingBox())!;
   const gap = (upper: { y: number; height: number }, lower: { y: number }) => lower.y - (upper.y + upper.height);
 
+  it('a link that stands alone in its paragraph is as tall as a thumb needs, whatever the font it is drawn in', async () => {
+    for (const [screenName, state, name] of [['recover your password', 'loaded', 'Back to sign in']] as const) {
+      const { page } = await open(screenName, state);
+      try {
+        expect((await box(page.getByRole('link', { name }))).height, `${name} on ${screenName}`).toBeGreaterThanOrEqual(24);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('"Clear my answer" and "Flag for review" are apart', async () => {
     const { page } = await open('a practice question', 'loaded');
     try {

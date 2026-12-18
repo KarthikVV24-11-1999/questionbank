@@ -78,7 +78,7 @@ export function SignInScreen({ identity, returnTo, changed, ended = false, waitF
           Sign in
         </button>
       </form>
-      <p>
+      <p className="qb-alone">
         <a href={authHref('recover')}>Forgotten your password?</a>
       </p>
       <p>
@@ -190,7 +190,7 @@ export function RecoverScreen({ identity, asked, onOpen }: { readonly identity: 
           Send the link
         </button>
       </form>
-      <p>
+      <p className="qb-alone">
         <a href={authHref('signin')}>Back to sign in</a>
       </p>
     </main>
