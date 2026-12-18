@@ -335,6 +335,8 @@ verification (F41) · authorization negative-path 100%
 
 > **Status, added 2026-12-18 (M8 Tracks O and P):** Track O fixed what a student meets on day one: a new student finds their chapters, and the check stays ten questions. Track P makes a student learn from every answer: in a practice run or the check, checking an answer makes it final and only then serves the right answer and the worked solution (ADR-0066, DEC-M8-40; the beta grants the full solution depth); the result appears by itself with how many were right, each question's topic, and one next action; and a new account goes straight from creating it to the first question of the check, with the confirmation link left to wait. A mock exam is unchanged.
 
+> **Status, added 2026-12-18 (M8 Track Q):** the learner app has a design: one theme with light and dark, a phone-first layout with the actions in a bar at the bottom, shapes and words as well as colour, and five fixes to the screens Track P added. The questions are still the 18 demonstration ones.
+
 
 **Testing** Mastery state-machine tests against synthetic learner histories · diagnostic finding correctness on fixture attempts · event schema validation
 

@@ -1,15 +1,30 @@
 # Question Bank
 
-A content platform for JEE/NEET exam preparation: a governed question bank, a versioned scoring engine, and
-the authoring and review tooling that feeds them. It is being built content-pipeline-first — the storefront
-and the learner-facing product come later, once there is a corpus worth delivering.
+A question bank and practice app for JEE and NEET students, with the tools staff use to write, review and publish the questions.
 
-The API boots against PostgreSQL and serves authenticated requests, and the Studio builds and runs against
-it. A learner can take a signed paper offline in `apps/learn`, and a real Chrome is killed and reopened against it a hundred times to see whether anything they did is lost (the gaps that remain are in `docs/DEBT.md`). 7,495 tests across nine workspace projects, none skipped, with coverage floors enforced in the test run.
+## What a student can do
+
+- Create an account, confirm the address, say which exam and class they are preparing for and which chapters they have studied.
+- Take a short check across those chapters, and see where they stand topic by topic: weak, developing, strong, or too early to say.
+- Be told what to do next, and practise that topic. Each answer is checked on the spot; once checked it is final, and only then are the right answer and the worked solution shown, with the reason a tempting wrong option is wrong.
+- Finish a run to see how many were right, each question's topic, and the next topic to practise. Read a report of how long each question took against how it went.
+- Sit a timed mock paper that is signed by the server and works with no network. Answers are kept on the device first and sent when the connection returns. A paper is not marked until it is handed in.
+- Use all of it on a phone (360 px wide) or a desktop, in light or dark, with the keyboard or a screen reader.
+
+## What staff can do
+
+In the Studio (`apps/studio`): write questions with equations, passages, figures and worked solutions; send them through a review with leases, escalation and sampling; manage the syllabus, exam profiles and review queues; publish questions into papers. The API also serves the signed papers and keeps the audit record.
+
+## What is not there yet
+
+- No licensed questions. The only questions are 18 written for demonstration, on six topics.
+- No live question-generation provider. The generation code runs against a stand-in, and nothing can be accepted without one.
+- No staff sign-in. The Studio does not yet sign anyone in, so it cannot be used against a real deployment, and roles are assigned from the command line.
+- Not hosted. Nothing is deployed; the staging Terraform has not been applied, and the Compose stack has not been booted.
 
 ---
 
-## Architecture
+## How it is built
 
 Seven bounded contexts, each under `apps/api/src/contexts/`:
 
@@ -47,7 +62,7 @@ convention: a planted import reaching past a barrel is asserted to fail.
 
 `domain/` in every context is pure: no I/O, no framework, no clock, no randomness.
 
-Nine workspace projects: `apps/api` (the backend), `apps/studio` (internal authoring/review frontend), `apps/learn` (the learner's exam shell),
+The workspace projects: `apps/api` (the backend), `apps/studio` (internal authoring/review frontend), `apps/learn` (the learner's exam shell),
 `packages/content-renderer` (the one renderer authoring and delivery both use), `packages/contracts`
 (generated OpenAPI types, Zod schemas, the typed client), `packages/domain-types` (the shared kernel), `packages/attempt-engine` (the offline attempt engine), and
 `tools/seed` (deterministic fixture-data loader), and `tools/adversarial` (the adversarial suite: a real Chrome, killed and reopened). See [How to test it](#how-to-test-it) for each one's own
@@ -57,134 +72,73 @@ README.
 
 ## How to run it
 
-Verified on this project's own development machine: macOS, Node ≥ 22, no Docker required for local
-development. Not yet verified on a clean install elsewhere — if a step below doesn't work on your machine,
-that's real information; please open an issue.
+Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused by the package manager.
 
-1. **Install Node 22+ and enable Corepack**, then install dependencies from the workspace's own lockfile:
+1. **Install the dependencies.**
 
    ```bash
    corepack enable
    corepack pnpm install
    ```
 
-   (Add `--offline` only if you are working from a pre-populated `node_modules/.pnpm` store with no network
-   access — that is this project's own development environment, not a requirement of the repository.)
-
-2. **Install PostgreSQL 16** and start it locally. This repository does not yet have a working Docker Compose
-   path — `infra/compose/docker-compose.yml` exists and is validated by parsing it, but nobody has booted it
-   (see [`docs/adr/ADR-0004`](docs/adr/ADR-0004-local-postgres-pending-m0-compose.md)). Point `DATABASE_URL`
-   at whatever Postgres 16 instance you have running; this project's own instance runs via Homebrew on port
-   `5433`.
-
-   Create two databases — one for real use, one for the integration test suite:
+2. **Start PostgreSQL 16 and create a database.** Any instance will do; the examples use port 5433.
 
    ```bash
    createdb -h 127.0.0.1 -p 5433 -U postgres questionbank
-   createdb -h 127.0.0.1 -p 5433 -U postgres questionbank_test
    ```
 
-3. **Create the application's database role.** The app connects to Postgres as `questionbank_app`, a
-   least-privilege role with no `UPDATE`/`DELETE` grant on append-only or published-version tables (F7/F40).
-   The role is cluster-wide, so this runs once regardless of how many databases you create:
-
-   ```bash
-   psql -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE questionbank_app NOLOGIN;"
-   ```
-
-   (`NOLOGIN` matches this repository's local convention — see
-   [`infra/migrations/20260814100000_app_role.sql`](infra/migrations/20260814100000_app_role.sql) for the
-   grants a later migration applies to it. A staging or production deployment supplies real login credentials
-   through a secrets manager, never through this repository.)
-
-4. **Apply migrations to the `questionbank` database.** There is currently no standalone migration CLI — the
-   only runner in the repository is `apps/api/src/testing/database.ts`'s `applyMigrations()`, used by the
-   integration test suite and equally usable as a one-off script against any `DATABASE_URL`. `vite-node` only
-   runs files, so write one:
-
-   ```bash
-   cd apps/api
-   cat > /tmp/qb-migrate.mjs <<'EOF'
-   import { connectTestDatabase } from './src/testing/database.js';
-   const db = await connectTestDatabase();
-   await db.applyMigrations();
-   await db.close();
-   console.log('migrations applied to', process.env.DATABASE_URL);
-   EOF
-   DATABASE_URL="postgres://postgres@127.0.0.1:5433/questionbank" corepack pnpm exec vite-node /tmp/qb-migrate.mjs
-   rm /tmp/qb-migrate.mjs
-   ```
-
-   You do **not** need to run this against `questionbank_test` — the integration test suite applies its own
-   migrations automatically, per spec file, the first time it needs them.
-
-5. **Export the configuration the typed config module requires** (`apps/api/src/platform/config/config.ts`;
-   the full, current key list lives in [`.env.example`](.env.example)):
+3. **Apply the migrations.** The runner records what it has applied, so running it again applies nothing. It creates the `questionbank_app` role itself; there is nothing to create by hand.
 
    ```bash
    export DATABASE_URL="postgres://postgres@127.0.0.1:5433/questionbank"
-   export PORT=3000
-   export NODE_ENV=development
-   export AUTH_SIGNING_KEY="$(openssl rand -hex 32)"
-   export AUTH_ISSUER=questionbank
-   export AUTH_TOKEN_TTL_SECONDS=3600
-   export MEDIA_STORAGE_ROOT=./var/media
-   export LOG_LEVEL=info
+   cd apps/api && MIGRATIONS_DIR=../../infra/migrations corepack pnpm exec vite-node src/migrate.ts && cd ../..
    ```
 
-6. **Boot the application** — there is no build step for `apps/api`; `start` runs the TypeScript source
-   directly through `vite-node`, the one runner in this project's dependency set that handles NestJS
-   decorators without a compile step:
+4. **Load the syllabus and the demonstration questions.**
+
+   ```bash
+   corepack pnpm --filter @questionbank/seed run seed
+   corepack pnpm --filter @questionbank/seed run seed:items
+   ```
+
+5. **Set the configuration.** [`.env.example`](.env.example) lists every key with its default. Four have no default and are needed to start, here and for the command in step 8; the signing keys must be at least 32 bytes and must differ from each other.
+
+   ```bash
+   export PORT=3000 NODE_ENV=development AUTH_ISSUER=questionbank AUTH_TOKEN_TTL_SECONDS=3600 MEDIA_STORAGE_ROOT=./var/media
+   export AUTH_SIGNING_KEY="$(openssl rand -base64 32)"
+   export AUDIT_ANCHOR_KEY="$(openssl rand -base64 32)"
+   export FORM_PACKAGE_SIGNING_KEY="$(openssl rand -base64 32)"   # without it the signed papers answer as unavailable
+   export PUBLIC_URL=http://127.0.0.1:8080                         # where the learner app is, for the links in emails
+   ```
+
+6. **Start the API.**
 
    ```bash
    corepack pnpm --filter @questionbank/api start
-   ```
-
-7. **Prove it works.** In a second terminal:
-
-   ```bash
    curl -i http://127.0.0.1:3000/healthz   # 200
-   curl -i http://127.0.0.1:3000/readyz    # 200, confirms the database connection
+   curl -i http://127.0.0.1:3000/readyz    # 200, and the database answered
    ```
 
-   The auth stub only *verifies* tokens (it never issues identities — see
-   [`docs/adr/ADR-0014`](docs/adr/ADR-0014-the-auth-stub-issues-a-principal-not-an-identity.md)), so to reach
-   an authenticated route you need a token signed with the same `AUTH_SIGNING_KEY` you exported above. From
-   `apps/api`:
+   With no mail provider configured, each email the API would send is written to a file in a `mail` folder beside `MEDIA_STORAGE_ROOT`.
+
+7. **Build the learner app and the Studio.**
 
    ```bash
-   cat > /tmp/qb-issue-token.mjs <<'EOF'
-   import { issue } from './src/platform/auth/token.js';
-   const now = Math.floor(Date.now() / 1000);
-   console.log(issue(
-     { sub: 'dev-1', kind: 'human', roles: ['learner'], iat: now, exp: now + 3600, iss: 'questionbank', jti: 'dev-1' },
-     { signingKey: process.env.AUTH_SIGNING_KEY, issuer: 'questionbank' },
-   ));
-   EOF
-   corepack pnpm exec vite-node /tmp/qb-issue-token.mjs
-   rm /tmp/qb-issue-token.mjs
+   corepack pnpm --filter @questionbank/learn build
+   corepack pnpm --filter @questionbank/studio build
    ```
 
-   (`roles: ['learner']` matters — `ListExams`'s policy accepts `learner`, `curriculum_curator`,
-   `content_ops` and `exam_owner`; an unlisted role gets a `403 Authorization` Problem Details response, not
-   a `401`, because the token itself verified fine.)
+   The learner app calls the API at the address it was loaded from, so serve `apps/learn/dist` and pass `/v1/` through to the API from one address; [`apps/learn/nginx.conf`](apps/learn/nginx.conf) is that arrangement, for the container image. That image and the Compose file are not verified here, because there is no Docker on the development machine. Without a proxy the page loads and every call fails.
+
+8. **Make the first administrator.** Register through the learner app (or `POST /v1/identity/register`), open the link in the email that was written to the `mail` folder, then run this with the same environment as step 5:
 
    ```bash
-   curl -i http://127.0.0.1:3000/v1/exams -H "Authorization: Bearer <token from above>"
-   # 200 [], with an X-Correlation-Id response header
+   corepack pnpm --filter @questionbank/api bootstrap-admin you@example.org
    ```
 
-   That request — an authenticated call reaching the composed application, real Postgres, and back with a
-   correlation id — is the thing this repository calls "the walking skeleton" (M0-14), and every command
-   above was run against a freshly created database to write this document.
+   It refuses unless the address is verified and no administrator exists yet, and it is audited.
 
-8. **Optional — seed demo data.** `corepack pnpm --filter @questionbank/seed run seed` loads a demo exam
-   profile, taxonomy and sample items into whatever `DATABASE_URL` is exported.
-
-If step 6 does not boot, or step 7 does not return `200`, that is the first bug — see
-[`docs/ENGINEERING-HANDBOOK.md`](docs/ENGINEERING-HANDBOOK.md) §11 for the verified reference path this was
-derived from, and check that your Postgres role and grants (step 3) match what the migration in
-[`infra/migrations/20260814100000_app_role.sql`](infra/migrations/20260814100000_app_role.sql) expects.
+If step 6 does not answer `200`, that is the first bug; the migration and the configuration are what to check. [`docs/ENGINEERING-HANDBOOK.md`](docs/ENGINEERING-HANDBOOK.md) §11 has the longer version.
 
 ---
 
@@ -205,7 +159,7 @@ Docker Compose will publish once that path is verified). A spec file's suffix te
 `*.spec.ts` is a pure unit test with no I/O; `*.integration.spec.ts` opens a real connection pool and will
 fail immediately, with a clear connection error, if no database is reachable.
 
-**The nine workspace projects**, each independently runnable with its own `test`/`typecheck` scripts — see
+**The workspace projects**, each independently runnable with its own `test`/`typecheck` scripts — see
 each project's own README for what it actually contains:
 
 | Project | What it is |
