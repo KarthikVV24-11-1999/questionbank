@@ -20,8 +20,11 @@ const cand = (n: number, o: Partial<AssemblyCandidate> = {}): AssemblyCandidate 
 const policy = (over: Record<string, unknown> = {}) =>
   expectValue(createPracticePolicy({ selectionStrategy: 'filtered', scopeFilter: { subject: 'physics' }, ...over }));
 const choose = (candidates: AssemblyCandidate[], over: Partial<Parameters<typeof selectPracticeItems>[0]> = {}) =>
-  selectPracticeItems({ candidates, policy: policy(), seenItemIds: new Set(), inRunItemIds: new Set(), exposure: new Map(), count: 10, ...over }).map((c) => c.itemVersionId);
+  selectPracticeItems({ candidates, policy: policy(), lastGivenAt: new Map(), now: NOW, inRunItemIds: new Set(), exposure: new Map(), count: 10, ...over }).map((c) => c.itemVersionId);
 const v = (n: number) => id(TAG.itemVersion, n);
+const NOW = '2026-12-18T12:00:00.000Z';
+const DAY = 24 * 60 * 60 * 1000;
+const ago = (ms: number) => new Date(Date.parse(NOW) - ms).toISOString();
 
 describe('what a practice run is given', () => {
   it('is only published items, never an anchor', () => {
@@ -41,12 +44,29 @@ describe('what a practice run is given', () => {
     expect(choose(items, { policy: policy({ selectionStrategy: 'targeted', scopeFilter: {} }), targetConceptIds: [id(0xc0, 3), id(0xc0, 1)] })).toEqual([v(1), v(3)]);
   });
 
-  it('leaves out what the learner has seen only when the policy says so, and always what is already in the run', () => {
+  it('leaves out what the learner was given in the last seven days only when the policy says so, and always what is already in the run', () => {
     const items = [cand(1), cand(2), cand(3)];
-    const seen = new Set([id(TAG.item, 1)]);
-    expect(choose(items, { seenItemIds: seen })).toEqual([v(2), v(3)]);
-    expect(choose(items, { seenItemIds: seen, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(1), v(2), v(3)]);
-    expect(choose(items, { inRunItemIds: seen, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(2), v(3)]);
+    const given = new Map([[id(TAG.item, 1), ago(DAY)]]);
+    expect(choose(items, { lastGivenAt: given })).toEqual([v(2), v(3)]);
+    expect(choose(items, { lastGivenAt: given, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(1), v(2), v(3)]);
+    expect(choose(items, { inRunItemIds: new Set(given.keys()), policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(2), v(3)]);
+    expect(choose(items, { inRunItemIds: new Set([id(TAG.item, 1)]), lastGivenAt: new Map([[id(TAG.item, 1), ago(30 * DAY)]]) })).toEqual([v(2), v(3)]);
+  });
+
+  it('refuses a question given six days ago and gives one given seven (DEC-M8-41), exactly at the edge', () => {
+    const items = [cand(1), cand(2)];
+    expect(choose(items, { lastGivenAt: new Map([[id(TAG.item, 1), ago(6 * DAY)], [id(TAG.item, 2), ago(6 * DAY + 23 * 3600_000)]]) })).toEqual([]);
+    expect(choose(items, { lastGivenAt: new Map([[id(TAG.item, 1), ago(7 * DAY)], [id(TAG.item, 2), ago(7 * DAY - 1)]]) })).toEqual([v(1)]);
+    expect(choose(items, { lastGivenAt: new Map([[id(TAG.item, 1), ago(7 * DAY + 1)], [id(TAG.item, 2), ago(8 * DAY)]]) })).toHaveLength(2);
+  });
+
+  it('gives what was never given first, then what was given longest ago, whatever the exposure says', () => {
+    const items = [cand(1), cand(2), cand(3), cand(4)];
+    const lastGivenAt = new Map([[id(TAG.item, 1), ago(8 * DAY)], [id(TAG.item, 2), ago(20 * DAY)], [id(TAG.item, 3), ago(9 * DAY)]]);
+    const exposure = new Map([[v(4), 99], [v(2), 0]]);
+    expect(choose(items, { lastGivenAt, exposure })).toEqual([v(4), v(2), v(3), v(1)]);
+    // with the policy not excluding what was seen, the order is the exposure order alone
+    expect(choose(items, { lastGivenAt, exposure, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(1), v(2), v(3), v(4)]);
   });
 
   it('prefers the least exposed, breaks ties by version id, stops at the count, and gives an item once', () => {
@@ -107,13 +127,13 @@ describe('the diagnostic takes one item for each concept before a second for any
 
   it('reaches every concept before taking a second from the rich one: the counts per concept, and not only the length', () => {
     const items = [...about(1, 10, 8), ...about(2, 20, 1), ...about(3, 30, 1), ...about(4, 40, 1)];
-    const chosen = selectPracticeItems({ candidates: items, policy: breadth(), seenItemIds: new Set(), inRunItemIds: new Set(), exposure: new Map(), count: 6 });
+    const chosen = selectPracticeItems({ candidates: items, policy: breadth(), lastGivenAt: new Map(), now: NOW, inRunItemIds: new Set(), exposure: new Map(), count: 6 });
     const perConcept = new Map<string, number>();
     for (const item of chosen) for (const concept of item.conceptIdentityIds) perConcept.set(concept, (perConcept.get(concept) ?? 0) + 1);
     expect([...perConcept].sort()).toEqual([[c(1), 3], [c(2), 1], [c(3), 1], [c(4), 1]]);
     expect(chosen).toHaveLength(6);
     // and with fewer places than concepts, no concept has a second
-    const short = selectPracticeItems({ candidates: items, policy: breadth(), seenItemIds: new Set(), inRunItemIds: new Set(), exposure: new Map(), count: 3 });
+    const short = selectPracticeItems({ candidates: items, policy: breadth(), lastGivenAt: new Map(), now: NOW, inRunItemIds: new Set(), exposure: new Map(), count: 3 });
     expect(short.flatMap((item) => item.conceptIdentityIds)).toEqual([c(1), c(2), c(3)]);
   });
 
@@ -122,7 +142,7 @@ describe('the diagnostic takes one item for each concept before a second for any
       ...[1, 2, 3, 4].map((n) => cand(n, { conceptIdentityIds: [c(1), c(2)] })),
       ...[5, 6, 7, 8].map((n) => cand(n, { conceptIdentityIds: [c(3), c(4)] })),
     ];
-    const chosen = selectPracticeItems({ candidates: items, policy: breadth(), seenItemIds: new Set(), inRunItemIds: new Set(), exposure: new Map(), count: 4 });
+    const chosen = selectPracticeItems({ candidates: items, policy: breadth(), lastGivenAt: new Map(), now: NOW, inRunItemIds: new Set(), exposure: new Map(), count: 4 });
     expect(chosen.map((item) => item.itemVersionId)).toEqual([v(1), v(2), v(5), v(6)]);
     expect(new Set(chosen.flatMap((item) => item.conceptIdentityIds))).toEqual(new Set([c(1), c(2), c(3), c(4)]));
     // taken once: no item twice, however many of its concepts had a turn

@@ -167,13 +167,15 @@ a {
 /* a link that stands on a line of its own is a target as large as a button's height, so that a thumb finds it (WCAG 2.5.8) */
 .qb-topbar a,
 .qb-tools a,
-.qb-quiet a,
 .qb-account a,
-main > a,
-main > p > a:only-child {
+main > a {
   display: inline-flex;
   align-items: center;
   min-height: var(--qb-target);
+}
+/* a link inside a sentence stays in the sentence: its height is padding, which makes the target larger and leaves the lines of text as even as they were */
+.qb-quiet a {
+  padding-block: 0.4em;
 }
 
 .qb-card {
@@ -216,6 +218,13 @@ button,
 button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+/* the way out of a question is there and is quiet: no outline, no fill */
+.qb-button--quiet {
+  border-color: transparent;
+  color: var(--qb-color-text-muted);
+  font-weight: 400;
+  text-decoration: underline;
 }
 .qb-button--main {
   background: var(--qb-color-accent);
@@ -387,6 +396,11 @@ form legend {
   flex: 1;
   min-width: 0;
 }
+/* the paragraph that holds the text of an option has the margin of any paragraph, which was an empty band under it inside the row */
+.qb-option__body > :last-child,
+.qb-option__body p:last-child {
+  margin-bottom: 0;
+}
 .qb-option__mark {
   display: block;
   margin-top: var(--qb-space-100);
@@ -492,7 +506,17 @@ form legend {
   display: flex;
   flex-wrap: wrap;
   gap: var(--qb-space-100);
-  margin-bottom: var(--qb-space-200);
+  margin: var(--qb-space-200) 0;
+}
+/* what is said about a button is said below it, with room */
+button + [role='alert'],
+button + [role='note'],
+.qb-button + [role='alert'] {
+  margin-top: var(--qb-space-200);
+}
+/* a list of things that each end in a button: the button does not touch the next thing */
+.qb-findings > li {
+  margin-bottom: var(--qb-space-300);
 }
 
 /* Check answer, Next question and Finish: at the bottom of the screen, above the safe area; in the page's flow at the end, so it never covers what it is not pinned over */
@@ -601,6 +625,10 @@ form legend {
 }
 .qb-standing {
   margin: 0;
+}
+/* on a topic's own page it stands alone, and the heading after it has room */
+main > .qb-standing {
+  margin-bottom: var(--qb-space-300);
 }
 .qb-standing::before {
   margin-right: 0.4em;

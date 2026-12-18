@@ -63,7 +63,7 @@ function Action({ home, assessment, context, onOpen }: { readonly home: Home; re
         <h2>{topicName(names, action.conceptIdentityId)}</h2>
         {place === '' ? null : <p aria-label="Where it sits in the syllabus">{place}</p>}
         <p>{action.why === 'weakest' ? weakestBecause(home.standing) : WHY[action.why]}</p>
-        <PractiseButton main conceptIdentityId={action.conceptIdentityId} label="Practise this" source="recommendation" exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
+        <PractiseButton main conceptIdentityId={action.conceptIdentityId} then={action.then} label="Practise this" source="recommendation" exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
       </>
     );
   }

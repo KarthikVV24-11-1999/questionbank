@@ -15,6 +15,7 @@ export function PractiseButton({
   source,
   finding,
   main = false,
+  then,
   exam,
   assessment,
   context,
@@ -28,6 +29,8 @@ export function PractiseButton({
   readonly finding?: { readonly rank: number; readonly resultAt: string | null };
   /** The one button of its screen that is filled: where this is what the screen is for. Other buttons are outlined. */
   readonly main?: boolean;
+  /** The topics after this one, in the order they were offered in: the run is about the first of them that has a question to give (DEC-M8-41). */
+  readonly then?: readonly string[];
   /** The learner's exam, from their profile. Without one there is nothing a run can be made under. */
   readonly exam: ExamPins | null;
   readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'startAttempt'>;
@@ -35,7 +38,7 @@ export function PractiseButton({
   readonly onOpen: (href: string) => void;
 }): JSX.Element {
   const action = useAction(
-    () => startPracticeOn(assessment, { examProfileVersionId: (exam as ExamPins).examProfileVersionId, conceptIdentityId, idempotencyKey: `${context.pageKey}:${conceptIdentityId}` }),
+    () => startPracticeOn(assessment, { examProfileVersionId: (exam as ExamPins).examProfileVersionId, conceptIdentityId, idempotencyKey: `${context.pageKey}:${conceptIdentityId}`, ...(then === undefined ? {} : { then }) }),
     (run) => {
       context.analytics.emit(
         'practice.session_started',

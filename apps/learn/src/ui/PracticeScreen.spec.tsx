@@ -334,10 +334,23 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
     expect(screen.getByRole('radio', { name: /option b/iu })).toBeDisabled();
   });
 
+  it('makes "Check answer" the one filled button, inactive until an option is chosen, with "Show me the answer" quiet beside it (Track R)', async () => {
+    const kit = sit();
+    await screen.findByRole('region', { name: 'Question 1' });
+    const check = screen.getByRole('button', { name: 'Check answer' });
+    expect(check).toBeDisabled();
+    expect(check).toHaveClass('qb-button--main');
+    const skip = screen.getByRole('button', { name: 'Show me the answer' });
+    expect(skip).toHaveClass('qb-button--quiet');
+    expect(skip).not.toHaveClass('qb-button--main');
+    await answerFirst(kit);
+    expect(screen.getByRole('button', { name: 'Check answer' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Show me the answer' })).toBeNull();
+  });
+
   it('offers "Show me the answer" for a question with nothing answered, which is the explicit skip', async () => {
     const kit = sit();
     await screen.findByRole('region', { name: 'Question 1' });
-    expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Show me the answer' }));
     expect(await screen.findByText('You asked to see the answer without giving one.')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /option b/iu }).closest('label')).toHaveTextContent('The correct answer');

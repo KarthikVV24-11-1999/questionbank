@@ -37,6 +37,8 @@ const REFUSALS: Readonly<Record<PackageRefusal, string>> = {
 export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practice }: RootProps): JSX.Element {
   const [booted, setBooted] = useState<BootResult | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  // how many times the person has asked to try again: each is a new boot
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,7 +55,7 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
     return () => {
       cancelled = true;
     };
-  }, [boot, onUpdateWanted]);
+  }, [boot, onUpdateWanted, tries]);
 
   const session = booted?.kind === 'ready' ? booted.session : null;
   useEffect(() => {
@@ -66,10 +68,27 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
     };
   }, [session, every, onOnline]);
 
-  if (bootError !== null) return <p role="alert">{bootError}</p>;
+  const again = (): void => {
+    setBootError(null);
+    setBooted(null);
+    setTries(tries + 1);
+  };
+  // A run that cannot be opened is never a page with no way out (Track R): the person can ask again, or go home.
+  const stuck = (what: string): JSX.Element => (
+    <main className="qb-page" aria-label="This could not be opened">
+      <p role="alert">{what}</p>
+      <div className="qb-tools">
+        <button type="button" className="qb-button--main" onClick={again}>
+          Try again
+        </button>
+        <a href={leaveHref ?? '/'}>Back to what to do next</a>
+      </div>
+    </main>
+  );
+  if (bootError !== null) return stuck(bootError);
   if (booted === null) return <p role="status">Opening your paper…</p>;
-  if (booted.kind === 'package-refused') return <p role="alert">{REFUSALS[booted.refusal]}</p>;
-  if (booted.kind === 'cannot-start') return <p role="alert">The attempt could not be started: {booted.reason}.</p>;
+  if (booted.kind === 'package-refused') return stuck(REFUSALS[booted.refusal]);
+  if (booted.kind === 'cannot-start') return stuck(`The attempt could not be started: ${booted.reason}.`);
   if (booted.discarded === undefined) return <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} />;
   // Said once, above the paper (DEC-M7-34): the device held answers the server never had and could not be reconciled with it.
   return (

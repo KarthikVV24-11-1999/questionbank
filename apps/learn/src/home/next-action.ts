@@ -15,7 +15,14 @@ import type { LearningApi } from '../api/learning-api.js';
  * The sources are asked in that order and the asking stops at the first that has an answer: a learner with an escalation has no use for the others.
  */
 export type NextAction =
-  | { readonly kind: 'practise'; readonly why: 'escalated' | 'due' | 'weakest'; readonly conceptIdentityId: string; readonly taxonomyVersionId: string }
+  | {
+      readonly kind: 'practise';
+      readonly why: 'escalated' | 'due' | 'weakest';
+      readonly conceptIdentityId: string;
+      readonly taxonomyVersionId: string;
+      /** The topics after this one, in the same order, which the button offers if this one has no question left to give. */
+      readonly then: readonly string[];
+    }
   | { readonly kind: 'diagnostic' }
   | { readonly kind: 'read-report'; readonly attemptId: string }
   | { readonly kind: 'nothing' };
@@ -35,16 +42,23 @@ export function isNotFound(error: unknown): boolean {
   return (error as { problem?: { status?: unknown } }).problem?.status === 404;
 }
 
+/** The topics of an order other than the one taken, each once. */
+function others(order: readonly string[], taken: string): readonly string[] {
+  return [...new Set(order)].filter((topic) => topic !== taken);
+}
+
 export async function chooseNextAction(sources: NextActionSources): Promise<NextAction> {
   const plan = await sources.learning.getReviewPlan();
+  // What the plan holds, in order: the topics that follow the one chosen are what a button falls back to when that one has nothing left to give.
+  const planned = [...plan.escalated, ...plan.due].map((entry) => entry.conceptIdentityId);
   const escalated = plan.escalated[0];
-  if (escalated !== undefined) return { kind: 'practise', why: 'escalated', conceptIdentityId: escalated.conceptIdentityId, taxonomyVersionId: escalated.taxonomyVersionId };
+  if (escalated !== undefined) return { kind: 'practise', why: 'escalated', conceptIdentityId: escalated.conceptIdentityId, taxonomyVersionId: escalated.taxonomyVersionId, then: others(planned, escalated.conceptIdentityId) };
   const due = plan.due[0];
-  if (due !== undefined) return { kind: 'practise', why: 'due', conceptIdentityId: due.conceptIdentityId, taxonomyVersionId: due.taxonomyVersionId };
+  if (due !== undefined) return { kind: 'practise', why: 'due', conceptIdentityId: due.conceptIdentityId, taxonomyVersionId: due.taxonomyVersionId, then: others(planned, due.conceptIdentityId) };
 
   if (sources.taxonomyVersionId !== null) {
-    const weakest = (await sources.learning.suggestRemediation(sources.taxonomyVersionId))[0];
-    if (weakest !== undefined) return { kind: 'practise', why: 'weakest', conceptIdentityId: weakest, taxonomyVersionId: sources.taxonomyVersionId };
+    const weakest = await sources.learning.suggestRemediation(sources.taxonomyVersionId);
+    if (weakest[0] !== undefined) return { kind: 'practise', why: 'weakest', conceptIdentityId: weakest[0], taxonomyVersionId: sources.taxonomyVersionId, then: others(weakest, weakest[0]) };
   }
 
   if (sources.declaredScope === true && sources.taxonomyVersionId !== null) {

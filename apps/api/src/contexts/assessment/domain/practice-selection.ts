@@ -32,13 +32,26 @@ export interface PracticeSelectionInput {
    * Absent means no scope is in force. This function is only ever called for a practice run; the assembly of a mock does not pass through it.
    */
   readonly scopeConceptIds?: readonly string[];
-  /** Item ids the learner has been given in an earlier run. Honoured only when the policy excludes recently seen items. */
-  readonly seenItemIds: ReadonlySet<string>;
+  /** When the learner was last given each item, by item id, as an ISO instant. Honoured only when the policy excludes recently seen items. */
+  readonly lastGivenAt: ReadonlyMap<string, string>;
+  /** The instant the choice is made at, as an ISO instant. The function reads no clock of its own. */
+  readonly now: string;
   /** Item ids already in this run. */
   readonly inRunItemIds: ReadonlySet<string>;
   /** Placements per item version, from the ledger. Absent means none. */
   readonly exposure: ReadonlyMap<string, number>;
   readonly count: number;
+}
+
+/**
+ * How long a question given to a learner is kept from them: seven days (DEC-M8-41). A remembered answer is not evidence of knowing a topic, and a question
+ * given this week is remembered; one given a week ago or more is given again, after every question never given.
+ */
+export const RECENTLY_GIVEN_MS = 7 * 24 * 60 * 60 * 1000;
+
+function givenRecently(lastGivenAt: string | undefined, now: string): boolean {
+  if (lastGivenAt === undefined) return false;
+  return Date.parse(now) - Date.parse(lastGivenAt) < RECENTLY_GIVEN_MS;
 }
 
 export function selectPracticeItems(input: PracticeSelectionInput): readonly AssemblyCandidate[] {
@@ -50,15 +63,23 @@ export function selectPracticeItems(input: PracticeSelectionInput): readonly Ass
       candidate.isPublished &&
       !candidate.isAnchor &&
       !input.inRunItemIds.has(candidate.itemId) &&
-      (!input.policy.excludeRecentlySeen || !input.seenItemIds.has(candidate.itemId)) &&
+      (!input.policy.excludeRecentlySeen || !givenRecently(input.lastGivenAt.get(candidate.itemId), input.now)) &&
       (concepts.size === 0 || candidate.conceptIdentityIds.some((concept) => concepts.has(concept))) &&
       (studied === null || candidate.conceptIdentityIds.some((concept) => studied.has(concept))) &&
       (types.size === 0 || types.has(candidate.itemType)) &&
       (input.policy.difficultyBand === null || candidate.difficultyBand === input.policy.difficultyBand),
   );
-  const ordered = [...eligible].sort(
-    (a, b) => (input.exposure.get(a.itemVersionId) ?? 0) - (input.exposure.get(b.itemVersionId) ?? 0) || (a.itemVersionId < b.itemVersionId ? -1 : 1),
-  );
+  // Questions never given come first; then those last given a week or more ago, the one given longest ago first; and within each of those the order below.
+  const given = (candidate: AssemblyCandidate): number => (input.policy.excludeRecentlySeen ? Date.parse(input.lastGivenAt.get(candidate.itemId) ?? '') : Number.NaN);
+  const ordered = [...eligible].sort((a, b) => {
+    const [ga, gb] = [given(a), given(b)];
+    if (Number.isNaN(ga) !== Number.isNaN(gb)) return Number.isNaN(ga) ? -1 : 1;
+    return (
+      (Number.isNaN(ga) ? 0 : ga - gb) ||
+      (input.exposure.get(a.itemVersionId) ?? 0) - (input.exposure.get(b.itemVersionId) ?? 0) ||
+      (a.itemVersionId < b.itemVersionId ? -1 : 1)
+    );
+  });
   if (input.policy.selectionStrategy === 'breadth') {
     const inForce = (candidate: AssemblyCandidate): string[] =>
       candidate.conceptIdentityIds.filter((concept) => (concepts.size === 0 || concepts.has(concept)) && (studied === null || studied.has(concept)));

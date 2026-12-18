@@ -1,3 +1,4 @@
+import { ApiProblemError } from '@questionbank/contracts/client';
 import type { AssessmentApi } from '../api/assessment-api.js';
 import type { AttemptDto } from '../api/schemas.js';
 
@@ -17,13 +18,35 @@ export const PRACTICE_RUN_SIZE = 10;
  */
 export async function startPracticeOn(
   assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'startAttempt'>,
-  request: { readonly examProfileVersionId: string; readonly conceptIdentityId: string; readonly idempotencyKey: string },
+  request: { readonly examProfileVersionId: string; readonly conceptIdentityId: string; readonly idempotencyKey: string; readonly then?: readonly string[] },
 ): Promise<AttemptDto> {
-  const created = await assessment.createPracticeAttempt(
-    { examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: [request.conceptIdentityId], count: PRACTICE_RUN_SIZE },
-    request.idempotencyKey,
-  );
-  return assessment.startAttempt(created.attemptId);
+  // The topic the learner was told to practise, and then, in the same order, the ones after it: the first that has a question to give is the run.
+  const topics = [request.conceptIdentityId, ...(request.then ?? [])];
+  for (const [index, topic] of topics.entries()) {
+    try {
+      const created = await assessment.createPracticeAttempt(
+        { examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: [topic], count: PRACTICE_RUN_SIZE },
+        index === 0 ? request.idempotencyKey : `${request.idempotencyKey}:${topic}`,
+      );
+      return await assessment.startAttempt(created.attemptId);
+    } catch (error) {
+      if (!hasNothingToGive(error)) throw error;
+    }
+  }
+  throw new NothingToGive();
+}
+
+/** Whether the server said it has no question to give for what was asked: a fact about a topic, and not a failure. */
+function hasNothingToGive(error: unknown): boolean {
+  return error instanceof ApiProblemError && error.problem.reason === 'NO_ITEMS_MATCH';
+}
+
+/** Every topic offered is used up, for now. The sentence is the learner's: the server's own wording never reaches them here (DEC-M8-41). */
+export class NothingToGive extends Error {
+  constructor() {
+    super('You have answered everything we have on this for now. Try it again in a few days.');
+    this.name = 'NothingToGive';
+  }
 }
 
 /**

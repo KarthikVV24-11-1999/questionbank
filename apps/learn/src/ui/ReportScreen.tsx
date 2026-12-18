@@ -128,7 +128,7 @@ export function ReportScreen({
           <section aria-label="Findings">
             <h2>Where the marks went</h2>
             {loaded.value.report.findings.length === 0 ? <p>No marks were lost.</p> : null}
-            <ol>
+            <ol className="qb-findings">
               {[...loaded.value.report.findings]
                 .sort((a, b) => a.rank - b.rank)
                 .map((finding) => (

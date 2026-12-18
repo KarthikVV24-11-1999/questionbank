@@ -97,8 +97,8 @@ export interface AttemptRepository {
    */
   appendSlot(attemptId: string, slot: AttemptSlot, writtenAt: string): Promise<Result<AttemptSlot, RepositoryError>>;
 
-  /** The item ids this student has been given in any attempt — what `excludeRecentlySeen` excludes. Items, not versions: a new version of a seen item is still that item. */
-  itemsSeenBy(studentId: string): Promise<Result<ReadonlySet<string>, RepositoryError>>;
+  /** When this student was last given each item, by item id, as an ISO instant: the latest attempt that held it — what `excludeRecentlySeen` reads. Items, not versions: a new version of a seen item is still that item. */
+  lastGivenTo(studentId: string): Promise<Result<ReadonlyMap<string, string>, RepositoryError>>;
 
   /** The attempt a student already created under this key, if any — what makes a retried create return the same attempt. */
   findByCreationKey(studentId: string, creationKey: string): Promise<Result<Attempt | undefined, RepositoryError>>;

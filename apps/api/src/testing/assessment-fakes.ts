@@ -103,8 +103,13 @@ export class InMemoryAttempts implements AttemptRepository {
     return ok(slot);
   }
 
-  async itemsSeenBy(studentId: string): Promise<Result<ReadonlySet<string>, RepositoryError>> {
-    return ok(new Set([...this.stored.values()].filter((a) => a.studentId === studentId).flatMap((a) => a.slots.map((slot) => slot.itemId))));
+  async lastGivenTo(studentId: string): Promise<Result<ReadonlyMap<string, string>, RepositoryError>> {
+    const given = new Map<string, string>();
+    for (const attempt of this.stored.values()) {
+      if (attempt.studentId !== studentId) continue;
+      for (const slot of attempt.slots) if ((given.get(slot.itemId) ?? '') < attempt.createdAt) given.set(slot.itemId, attempt.createdAt);
+    }
+    return ok(given);
   }
 
   async findByCreationKey(studentId: string, creationKey: string): Promise<Result<Attempt | undefined, RepositoryError>> {

@@ -478,3 +478,110 @@ describe('the question screen, measured', () => {
     }
   });
 });
+
+/**
+ * Things that touched (Track R): two controls, a button and what is said about it, a topic and the button above it, a heading and the line before it, an empty band inside an option, a sentence whose lines were uneven. Each is a
+ * measurement of the built app in a real Chrome: a gap in pixels between two boxes, and not a look.
+ */
+describe('nothing touches, measured', () => {
+  const MIN_GAP = 8;
+  const open = async (screenName: string, state: string): Promise<{ page: Page; run: RunState }> => {
+    const screen = SCREENS.find((s) => s.screen === screenName && s.state === state)!;
+    const page = await newPhonePage('light');
+    const run = newRunState();
+    const other = (route: Route) => answer(route, screen.answers);
+    await page.route(`${server.origin}/v1/**`, (route) => (screen.practice === true ? practiceAnswer(route, run, other) : other(route)));
+    await page.goto(`${server.origin}${screen.path}`);
+    if (screen.practice === true) await page.getByRole('region', { name: 'Question 1' }).waitFor();
+    await screen.ready(page);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+    return { page, run };
+  };
+  const box = async (locator: ReturnType<Page['locator']>) => (await locator.first().boundingBox())!;
+  const gap = (upper: { y: number; height: number }, lower: { y: number }) => lower.y - (upper.y + upper.height);
+
+  it('"Clear my answer" and "Flag for review" are apart', async () => {
+    const { page } = await open('a practice question', 'loaded');
+    try {
+      const clear = await box(page.getByRole('button', { name: 'Clear my answer' }));
+      const flag = await box(page.getByRole('button', { name: 'Flag for review' }));
+      expect(gap(clear, flag)).toBeGreaterThanOrEqual(MIN_GAP);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('an option row has no empty band under its text: the space below the text is the row\'s own padding', async () => {
+    const { page } = await open('a practice question', 'loaded');
+    try {
+      const measured = await page.evaluate(() => {
+        const row = document.querySelector<HTMLElement>('label.qb-option')!;
+        const body = row.querySelector<HTMLElement>('.qb-option__body')!;
+        const text = Array.from(body.querySelectorAll<HTMLElement>('*')).filter((element) => element.children.length === 0 && (element.textContent ?? '').trim() !== '').at(-1)!;
+        return { below: row.getBoundingClientRect().bottom - text.getBoundingClientRect().bottom, padding: parseFloat(getComputedStyle(row).paddingBottom) };
+      });
+      expect(measured.below).toBeLessThanOrEqual(measured.padding + 6);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('on the report, a topic does not touch the button above it', async () => {
+    const { page } = await open('a report', 'loaded');
+    try {
+      const first = await box(page.getByRole('button', { name: /^Practise / }));
+      const next = await box(page.locator('ol.qb-findings > li').nth(1));
+      expect(gap(first, next)).toBeGreaterThanOrEqual(MIN_GAP);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("on a topic's page, the heading does not touch the line above it", async () => {
+    const { page } = await open('your answers on a topic', 'loaded');
+    try {
+      const line = await box(page.locator('.qb-standing'));
+      const heading = await box(page.getByRole('heading', { name: 'The answers behind this' }));
+      expect(gap(line, heading)).toBeGreaterThanOrEqual(MIN_GAP);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('on "Check your mail" the lines of a sentence are as tall as each other', async () => {
+    const { page } = await open('check your mail', 'loaded');
+    try {
+      const heights = await page.evaluate(() => {
+        const paragraph = Array.from(document.querySelectorAll<HTMLElement>('p')).find((p) => p.querySelector('a') !== null && /carry on/u.test(p.textContent ?? ''))!;
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const tops = new Map<number, number>();
+        for (const rect of Array.from(range.getClientRects())) tops.set(Math.round(rect.top), Math.max(tops.get(Math.round(rect.top)) ?? 0, rect.height));
+        const lines = Array.from(tops.keys()).sort((a, b) => a - b);
+        return lines.slice(1).map((top, index) => top - (lines[index] as number));
+      });
+      expect(heights.length, 'the sentence wraps, as it does at 360 px').toBeGreaterThan(0);
+      for (const step of heights) expect(Math.abs(step - heights[0]!)).toBeLessThanOrEqual(1);
+      const paragraphHeight = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('p')!).lineHeight));
+      expect(heights[0]!).toBeLessThanOrEqual(paragraphHeight + 1);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a message about a button is below it with room', async () => {
+    const page = await newPhonePage('light');
+    try {
+      await page.route(`${server.origin}/v1/**`, (route) => answer(route, { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': ok(scopedProfile()), '/v1/learning/review-plan': ok(plan({ due: [scheduled(1)] })), '/v1/learning/concept-names': ok({ concepts: [TOPICS[0]] }) }));
+      await page.goto(`${server.origin}/`);
+      await page.getByRole('heading', { name: 'Kinematics' }).waitFor();
+      await page.getByRole('button', { name: 'Practise this' }).click();
+      const alert = page.getByRole('alert');
+      await alert.waitFor();
+      const button = await box(page.getByRole('button', { name: 'Practise this' }));
+      expect(gap(button, await box(alert))).toBeGreaterThanOrEqual(MIN_GAP);
+    } finally {
+      await page.close();
+    }
+  });
+});

@@ -73,6 +73,7 @@ function Next({ review, practice }: { readonly review: PracticeReview; readonly 
         <PractiseButton
           main
           conceptIdentityId={action.conceptIdentityId}
+          then={action.then}
           label={next.topic === null ? 'Practise this' : `Practise ${next.topic}`}
           source="recommendation"
           exam={review.exam}

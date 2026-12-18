@@ -84,14 +84,15 @@ async function choose(
     asCatalogueReader(context),
   );
   if (!loaded.ok) return loaded;
-  const seen = policy.excludeRecentlySeen ? await deps.attempts.itemsSeenBy(studentId) : ok(new Set<string>() as ReadonlySet<string>);
+  const seen = policy.excludeRecentlySeen ? await deps.attempts.lastGivenTo(studentId) : ok(new Map<string, string>() as ReadonlyMap<string, string>);
   if (!seen.ok) return err(fromAssessment(seen.error));
   const picked = selectPracticeItems({
     candidates: loaded.value.candidates,
     policy,
     ...(targets === undefined ? {} : { targetConceptIds: targets }),
     ...(scope === null ? {} : { scopeConceptIds: scope }),
-    seenItemIds: seen.value,
+    lastGivenAt: seen.value,
+    now: deps.clock.now().toISOString(),
     inRunItemIds: inRun,
     exposure: loaded.value.exposure,
     count,

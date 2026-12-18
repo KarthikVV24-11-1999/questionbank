@@ -195,9 +195,15 @@ function CheckControl({ answered, check, onTold }: { readonly answered: boolean;
   return (
     <>
       {action.failure === null ? null : <p role="note">{action.failure}</p>}
-      <button type="button" className="qb-button--main" onClick={action.go} disabled={action.busy}>
-        {action.busy ? 'Checking…' : answered ? 'Check answer' : 'Show me the answer'}
+      {/* The one filled button is the one that asks to be judged, and it waits for an answer: the way to give up is there, and is quiet (Track R). */}
+      <button type="button" className="qb-button--main" onClick={action.go} disabled={action.busy || !answered}>
+        {action.busy ? 'Checking…' : 'Check answer'}
       </button>
+      {answered ? null : (
+        <button type="button" className="qb-button--quiet" onClick={action.go} disabled={action.busy}>
+          Show me the answer
+        </button>
+      )}
     </>
   );
 }

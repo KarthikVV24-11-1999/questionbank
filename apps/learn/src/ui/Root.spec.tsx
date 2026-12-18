@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BootResult } from '../bootstrap.js';
 import { AttemptSession } from '../session/attempt-session.js';
@@ -111,5 +112,29 @@ describe('the root', () => {
     resolveBoot({ kind: 'cannot-start', reason: 'late' });
     await Promise.resolve();
     expect(host.ticks).toHaveLength(0);
+  });
+
+  it('never leaves a run that cannot be opened as a page with no way out: it can be tried again, and it can go home (Track R)', async () => {
+    const session = AttemptSession.begin(START, aRig().ports);
+    const host = hooks();
+    const boot = vi.fn<() => Promise<BootResult>>().mockRejectedValueOnce(new Error('Too many requests')).mockResolvedValue({ kind: 'ready', session, form });
+    render(<Root boot={boot} every={host.every} onOnline={host.onOnline} leaveHref="/?home" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
+    expect(screen.getByRole('link', { name: 'Back to what to do next' })).toHaveAttribute('href', '/?home');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
+    expect(boot).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('gives the same two ways out when the paper is refused or cannot be started, and a way home that does not need the host to name it', async () => {
+    const host = hooks();
+    render(<Root boot={async () => ({ kind: 'cannot-start', reason: 'the window closed' })} every={host.every} onOnline={host.onOnline} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('window closed');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to what to do next' })).toHaveAttribute('href', '/');
+    cleanup();
+    render(<Root boot={async () => ({ kind: 'package-refused', refusal: 'SIGNATURE_MISSING' })} every={host.every} onOnline={host.onOnline} />);
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });

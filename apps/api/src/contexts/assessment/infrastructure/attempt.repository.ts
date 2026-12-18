@@ -161,13 +161,13 @@ export class PostgresAttemptRepository implements AttemptRepository {
     );
   }
 
-  async itemsSeenBy(studentId: string): Promise<Result<ReadonlySet<string>, RepositoryError>> {
+  async lastGivenTo(studentId: string): Promise<Result<ReadonlyMap<string, string>, RepositoryError>> {
     try {
-      const { rows } = await this.#pool.query<{ item_id: string }>(
-        `SELECT DISTINCT s.item_id FROM assessment.attempt_slot s JOIN assessment.attempt a USING (attempt_id) WHERE a.student_id = $1`,
+      const { rows } = await this.#pool.query<{ item_id: string; given_at: Date }>(
+        `SELECT s.item_id, max(a.created_at) AS given_at FROM assessment.attempt_slot s JOIN assessment.attempt a USING (attempt_id) WHERE a.student_id = $1 GROUP BY s.item_id`,
         [studentId],
       );
-      return ok(new Set(rows.map((row) => row.item_id)));
+      return ok(new Map(rows.map((row) => [row.item_id, row.given_at.toISOString()])));
     } catch (error) {
       return err(fromDatabaseError(error));
     }

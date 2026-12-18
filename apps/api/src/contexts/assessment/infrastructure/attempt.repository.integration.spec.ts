@@ -490,7 +490,7 @@ describe('what the store refuses', () => {
     expect(expectError(await broken.findByCreationKey(id(TAG.student), 'k')).code).toBe('STORE_UNAVAILABLE');
     expect(expectError(await broken.findAbandonable('2026-10-21T12:00:00.000Z', 1)).code).toBe('STORE_UNAVAILABLE');
     expect(expectError(await broken.appendSlot(id(TAG.attempt), slots(1)[0]!, '2026-10-21T09:00:00.000Z')).code).toBe('STORE_UNAVAILABLE');
-    expect(expectError(await broken.itemsSeenBy(id(TAG.student))).code).toBe('STORE_UNAVAILABLE');
+    expect(expectError(await broken.lastGivenTo(id(TAG.student))).code).toBe('STORE_UNAVAILABLE');
     await pool.end().catch(() => undefined);
   });
 
@@ -525,11 +525,16 @@ const SHAPE_CHECK = `ALTER TABLE assessment.attempt ADD CONSTRAINT attempt_state
     ELSE abandoned_at IS NOT NULL AND submitted_at IS NULL AND submission_reason IS NULL AND idempotency_key IS NULL END)`;
 
 describe('what a student has been given', () => {
-  it('lists the item ids of every attempt of theirs, and of no one else\'s', async () => {
+  it('lists the item ids of every attempt of theirs, with when each was last given, and of no one else\'s', async () => {
     expectValue(await attempts.create(anAttempt()));
     expectValue(await attempts.create(anAttempt({ attemptId: id(TAG.attempt, 2), studentId: id(TAG.student, 2), mode: 'practice', formId: null, sessionRef: null, shiftId: null, windowClosesAt: null, durationMs: null, slots: slots(1).map((slot) => ({ ...slot, slotId: id(TAG.slot, 50), itemId: id(TAG.item, 50), itemVersionId: id(TAG.itemVersion, 50) })) })));
-    const mine = expectValue(await attempts.itemsSeenBy(id(TAG.student)));
-    expect([...mine].sort()).toEqual([1, 2, 3].map((n) => id(TAG.item, n)).sort());
-    expect([...expectValue(await attempts.itemsSeenBy(id(TAG.student, 2)))]).toEqual([id(TAG.item, 50)]);
+    // a second run of theirs holds item 1 again, later: it is the later time that counts
+    expectValue(await attempts.create(anAttempt({ attemptId: id(TAG.attempt, 3), mode: 'practice', formId: null, sessionRef: null, shiftId: null, windowClosesAt: null, durationMs: null, createdAt: '2026-10-28T08:00:00.000Z', slots: slots(1).map((slot) => ({ ...slot, slotId: id(TAG.slot, 51), itemVersionId: id(TAG.itemVersion, 51) })) })));
+    const mine = expectValue(await attempts.lastGivenTo(id(TAG.student)));
+    expect(mine.get(id(TAG.item, 1))).toBe('2026-10-28T08:00:00.000Z');
+    expect(mine.get(id(TAG.item, 2))).toBe('2026-10-21T08:00:00.000Z');
+    expect([...mine.keys()].sort()).toEqual([1, 2, 3].map((n) => id(TAG.item, n)).sort());
+    expect([...mine.values()].every((given) => /^\d{4}-\d\d-\d\dT/u.test(given))).toBe(true);
+    expect([...expectValue(await attempts.lastGivenTo(id(TAG.student, 2))).keys()]).toEqual([id(TAG.item, 50)]);
   });
 });
