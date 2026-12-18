@@ -1,54 +1,48 @@
 import { StrictMode, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createClient } from '@questionbank/contracts/client';
 import { StudioShell } from './shell/StudioShell.js';
 import { useRoute } from './shell/use-route.js';
+import { visibleDestinations } from './shell/navigation.js';
 import { ItemBrowser } from './features/item-browser/ItemBrowser.js';
 import { browserSearchParams } from './features/item-browser/item-browser-model.js';
 import { createLiveItemBrowserApi } from './features/item-browser/item-browser-api.js';
+import { Access } from './session/Access.js';
+import { createStaffApi } from './session/staff-api.js';
+import { People } from './people/People.js';
 
 /**
- * The entry point (M0-15, closes D3). Mounts `StudioShell` and does nothing
- * else it does not have to — no provider tree the app does not yet need.
- * Navigation is real (M0-16, `useRoute`, DEC-M0-13): an unmatched path
- * renders the designed not-found state rather than a blank shell, never a
- * router.
+ * The entry point. Mounts `StudioShell` behind `Access`, which asks the server who is signed in (Track R, ADR-0065).
  *
- * **Only Authoring is wired live** (M0-19). Every other enabled destination
- * (Taxonomy, Exams & Forms) still renders its existing in-memory-model
- * feature nowhere — those components exist and are tested, but this milestone
- * wires exactly one surface end to end, by design, and does not silently
- * promote the rest to "live" by routing to them here.
+ * **The session is the learner app's: the same routes, the same cookie.** The cookie is `HttpOnly`, so nothing here can read it, and there is no token in `localStorage` for a script to
+ * take. A cookie does not say which port it came from, so signing in here signs the learner app in on the same host, and signing out in either ends both. The second cookie, which the
+ * page must echo on a change, is read from `document.cookie` for each request.
  *
- * **There is no login UI yet.** `readDevToken`/`decodeSubject` below are a
- * named stand-in, not a design: Identity's real token issuance is M8's
- * (DEC-M0-7). A developer sets `localStorage['qb-dev-token']` to a bearer
- * token the M0-05 auth stub issued; nothing here decides who that is. No staff member can use
- * Authoring against the identity session the API now requires, until it has a sign-in (D133).
+ * **Only destinations that work, and that the person's roles allow, are listed.** The table in `shell/navigation.ts` says which have a screen behind them; the rest are not offered.
  */
+const csrfEcho = (): Record<string, string> => {
+  const kept = document.cookie.split('; ').find((part) => part.startsWith('qb_csrf='));
+  return kept === undefined ? {} : { 'X-CSRF-Token': decodeURIComponent(kept.slice('qb_csrf='.length)) };
+};
+const client = createClient({ baseUrl: window.location.origin, getToken: () => null, credentials: 'include', extraHeaders: csrfEcho });
+const staff = createStaffApi(client);
 
-function readDevToken(): string | null {
-  return window.localStorage.getItem('qb-dev-token');
-}
-
-function decodeSubject(token: string): string | null {
-  const payload = token.split('.')[1];
-  if (payload === undefined) return null;
-  try {
-    const normalized = payload.replaceAll('-', '+').replaceAll('_', '/');
-    const claims = JSON.parse(atob(normalized)) as { sub?: unknown };
-    return typeof claims.sub === 'string' ? claims.sub : null;
-  } catch {
-    return null;
-  }
-}
-
-function App(): JSX.Element {
+function App({ myUserId, roles, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly signOut: () => void }): JSX.Element {
   const { activeDestinationId, navigate } = useRoute();
+  const offered = visibleDestinations(roles);
+  // a path the person has not been offered is the same as one that is not there
+  const shown = offered.some((destination) => destination.id === activeDestinationId) ? activeDestinationId : null;
+  const account = (
+    <button type="button" onClick={signOut}>
+      Sign out
+    </button>
+  );
 
   return (
-    <StudioShell viewportWidth={window.innerWidth} activeDestinationId={activeDestinationId ?? ''} onNavigate={navigate}>
-      {activeDestinationId === 'authoring' ? <Authoring /> : null}
-      {activeDestinationId === null ? (
+    <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
+      {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
+      {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
+      {shown === null ? (
         <div role="alert">
           <h2>Page not found</h2>
           <p>There is nothing here. Use the sidebar to go somewhere that exists.</p>
@@ -58,26 +52,9 @@ function App(): JSX.Element {
   );
 }
 
-function Authoring(): JSX.Element {
-  const token = readDevToken();
-  const myPrincipalId = token === null ? null : decodeSubject(token);
-
-  if (myPrincipalId === null) {
-    return (
-      <p role="alert">
-        No developer session token is set. Set <code>localStorage[&apos;qb-dev-token&apos;]</code> to a
-        bearer token issued by the auth stub to use Authoring.
-      </p>
-    );
-  }
-
-  const api = createLiveItemBrowserApi({
-    baseUrl: window.location.origin,
-    getToken: readDevToken,
-    myPrincipalId,
-  });
-
-  return <ItemBrowser api={api} searchParams={browserSearchParams()} myPrincipalId={myPrincipalId} />;
+function Authoring({ myUserId }: { readonly myUserId: string }): JSX.Element {
+  const api = createLiveItemBrowserApi({ baseUrl: window.location.origin, getToken: () => null, myPrincipalId: myUserId, client });
+  return <ItemBrowser api={api} searchParams={browserSearchParams()} myPrincipalId={myUserId} />;
 }
 
 const rootElement = document.getElementById('root');
@@ -87,6 +64,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <Access api={staff}>{(me, signOut) => <App myUserId={me.userId} roles={me.roles} signOut={signOut} />}</Access>
   </StrictMode>,
 );

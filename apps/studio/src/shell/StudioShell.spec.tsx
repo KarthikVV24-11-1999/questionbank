@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { StudioShell } from './StudioShell.js';
 import { ViewportGate } from './viewport-gate.js';
-import { DESTINATIONS, MINIMUM_VIEWPORT_WIDTH, destinationById, filterDestinations } from './navigation.js';
+import { DESTINATIONS, MINIMUM_VIEWPORT_WIDTH, destinationById, filterDestinations, visibleDestinations } from './navigation.js';
 
 function renderShell(overrides: Partial<Parameters<typeof StudioShell>[0]> = {}) {
   const onNavigate = vi.fn();
@@ -199,7 +199,7 @@ describe('the command palette (⌘K)', () => {
     const user = userEvent.setup();
     const { onNavigate } = renderShell();
     await user.keyboard('{Meta>}k{/Meta}');
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Users' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reports' }));
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
@@ -290,6 +290,38 @@ describe('accessibility', () => {
 
   it('scans clean at the gate', async () => {
     const { container } = renderShell({ viewportWidth: 800 });
+    expect(await accessibilityViolations(container)).toEqual([]);
+  });
+});
+
+describe('what a person is offered (Track R)', () => {
+  const ids = (roles: readonly string[]) => visibleDestinations(roles).map((destination) => destination.id);
+
+  it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {
+    expect(ids(['author'])).toEqual(['authoring']);
+    expect(ids(['reviewer'])).toEqual(['authoring']);
+    expect(ids(['admin'])).toEqual(['people']);
+    expect(ids(['admin', 'author'])).toEqual(['authoring', 'people']);
+    expect(ids(['learner'])).toEqual([]);
+    expect(ids([])).toEqual([]);
+    for (const destination of visibleDestinations(['admin', 'author', 'reviewer', 'content_ops', 'curriculum_curator', 'exam_owner', 'ops'])) {
+      expect(destination.live && destination.enabled, destination.id).toBe(true);
+    }
+  });
+
+  it('lists in the sidebar and the palette only what it is given, and puts the account where the page can see it', async () => {
+    renderShell({ destinations: visibleDestinations(['admin']), activeDestinationId: 'people', account: <button type="button">Sign out</button> });
+    const sidebar = screen.getByRole('navigation', { name: 'Studio sections' });
+    expect(within(sidebar).getAllByRole('button').map((button) => button.textContent)).toEqual(['People']);
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Content Health' })).toBeNull();
+    await userEvent.keyboard('{Control>}k{/Control}');
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(within(palette).getAllByRole('button').map((button) => button.textContent)).toEqual(['People']);
+  });
+
+  it('scans clean with only what is offered', async () => {
+    const { container } = renderShell({ destinations: visibleDestinations(['author']), account: <button type="button">Sign out</button> });
     expect(await accessibilityViolations(container)).toEqual([]);
   });
 });

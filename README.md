@@ -13,13 +13,19 @@ A question bank and practice app for JEE and NEET students, with the tools staff
 
 ## What staff can do
 
-In the Studio (`apps/studio`): write questions with equations, passages, figures and worked solutions; send them through a review with leases, escalation and sampling; manage the syllabus, exam profiles and review queues; publish questions into papers. The API also serves the signed papers and keeps the audit record.
+In the Studio (`apps/studio`), staff sign in with the same email and password as a student, and the session is the same one: signed in on one, they are signed in on the other. What they are shown depends on their roles, and a person with no role in the Studio sees one sentence saying so. Today that is two screens:
+
+- **Authoring** lists the signed-in person's own draft questions.
+- **People**, for an administrator, lists everyone with an account and gives or takes away a role. A change of roles asks for the administrator's password again, and the answer holds for ten minutes.
+
+The screens for writing a question with equations and a worked solution, for the review queues and for publishing exist in the Studio's code and are tested, but are not yet connected to what a person can open, so a question cannot yet be written, reviewed and published from the browser. The API serves the signed papers and keeps the audit record.
 
 ## What is not there yet
 
 - No licensed questions. The only questions are 18 written for demonstration, on six topics.
 - No live question-generation provider. The generation code runs against a stand-in, and nothing can be accepted without one.
-- No staff sign-in. The Studio does not yet sign anyone in, so it cannot be used against a real deployment, and roles are assigned from the command line.
+- No way to write, review and publish a question from the browser. The Studio signs staff in and shows the screens above; the rest is code that is not yet reachable (see `docs/ROADMAP.md`).
+- No second factor at sign-in. A password is the one thing asked for, and again before a publication, an approval or a change of roles.
 - Not hosted. Nothing is deployed; the staging Terraform has not been applied, and the Compose stack has not been booted.
 
 ---
@@ -109,6 +115,7 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
    export AUDIT_ANCHOR_KEY="$(openssl rand -base64 32)"
    export FORM_PACKAGE_SIGNING_KEY="$(openssl rand -base64 32)"   # without it the signed papers answer as unavailable
    export PUBLIC_URL=http://127.0.0.1:8080                         # where the learner app is, for the links in emails
+   export STUDIO_URL=http://127.0.0.1:8081                         # where the Studio is, so the session cookie is accepted from it too
    ```
 
 6. **Start the API.**
@@ -128,7 +135,7 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
    corepack pnpm --filter @questionbank/studio build
    ```
 
-   The learner app calls the API at the address it was loaded from, so serve `apps/learn/dist` and pass `/v1/` through to the API from one address; [`apps/learn/nginx.conf`](apps/learn/nginx.conf) is that arrangement, for the container image. That image and the Compose file are not verified here, because there is no Docker on the development machine. Without a proxy the page loads and every call fails.
+   The learner app and the Studio each call the API at the address they were loaded from, so serve `apps/learn/dist` and `apps/studio/dist` each on its own port and pass `/v1/` through to the API from both (the two can be on one host: the session cookie does not mind the port); [`apps/learn/nginx.conf`](apps/learn/nginx.conf) is that arrangement, for the container image. That image and the Compose file are not verified here, because there is no Docker on the development machine. Without a proxy the page loads and every call fails.
 
 8. **Make the first administrator.** Register through the learner app (or `POST /v1/identity/register`), open the link in the email that was written to the `mail` folder, then run this with the same environment as step 5:
 
@@ -137,6 +144,8 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
    ```
 
    It refuses unless the address is verified and no administrator exists yet, and it is audited.
+
+   Then give the first two teachers their roles from the browser. Open the Studio, sign in as the administrator, open **People**, type each teacher's email (they must have registered and confirmed their address in the learner app first), choose **Author** or **Reviewer**, and press **Give the role**. The Studio asks for your password once; a second change within ten minutes does not ask again. A role is theirs at their next request, with no sign-out.
 
 If step 6 does not answer `200`, that is the first bug; the migration and the configuration are what to check. [`docs/ENGINEERING-HANDBOOK.md`](docs/ENGINEERING-HANDBOOK.md) §11 has the longer version.
 

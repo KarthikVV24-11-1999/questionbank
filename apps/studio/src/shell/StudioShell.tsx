@@ -21,6 +21,10 @@ export interface StudioShellProps {
   readonly viewportWidth: number;
   readonly activeDestinationId: string;
   readonly onNavigate: (destinationId: string) => void;
+  /** What the sidebar and the palette list. Absent, every destination in the table; the Studio's entry point passes only what the person may use and what works. */
+  readonly destinations?: readonly Destination[];
+  /** Who is signed in and how to leave: shown above the page. */
+  readonly account?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -34,6 +38,7 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
   const [query, setQuery] = useState('');
   const paletteInputId = useId();
 
+  const listed = props.destinations ?? DESTINATIONS;
   const active = DESTINATIONS.find((destination) => destination.id === props.activeDestinationId);
 
   // On every destination change, not only on the first render: a screen-reader
@@ -74,7 +79,7 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
       <div className="qb-studio-shell">
         <nav className="qb-studio-sidebar" aria-label="Studio sections">
           <ul>
-            {DESTINATIONS.map((destination) => (
+            {listed.map((destination) => (
               <li key={destination.id}>
                 <button
                   type="button"
@@ -101,6 +106,7 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
         </nav>
 
         <main className="qb-studio-main">
+          {props.account === undefined ? null : <div className="qb-studio-account">{props.account}</div>}
           <h1 ref={headingRef} tabIndex={-1}>
             {active?.label ?? 'Studio'}
           </h1>
@@ -118,7 +124,7 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
               onChange={(event) => setQuery(event.target.value)}
             />
             <ul>
-              {filterDestinations(query).map((destination) => (
+              {filterDestinations(query, listed).map((destination) => (
                 <li key={destination.id}>
                   <button
                     type="button"

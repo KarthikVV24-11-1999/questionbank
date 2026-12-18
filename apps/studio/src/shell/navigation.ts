@@ -23,28 +23,36 @@ export interface Destination {
   readonly enabled: boolean;
   /** Why it is not yet reachable — shown to the user, not just to a reviewer. */
   readonly pendingReason?: string;
+  /** Whether the Studio's entry point shows a screen behind it today. A destination without one is not offered to anyone (Track R): a menu lists what works. */
+  readonly live: boolean;
+  /** The roles that may use it. A person holding none of them is not offered it. */
+  readonly roles: readonly string[];
 }
 
 export const DESTINATIONS: readonly Destination[] = Object.freeze([
-  { id: 'dashboard', label: 'Dashboard', path: '/', enabled: false, pendingReason: 'Arrives with author metrics' },
-  { id: 'authoring', label: 'Authoring', path: '/authoring', enabled: true },
-  { id: 'review-queue', label: 'Review Queue', path: '/review', enabled: true },
-  { id: 'queue-management', label: 'Queue Management', path: '/review/queue-management', enabled: true },
+  { id: 'dashboard', label: 'Dashboard', path: '/', enabled: false, pendingReason: 'Arrives with author metrics', live: false, roles: [] },
+  { id: 'authoring', label: 'Authoring', path: '/authoring', enabled: true, live: true, roles: ['author', 'reviewer', 'content_ops'] },
+  { id: 'review-queue', label: 'Review Queue', path: '/review', enabled: true, live: false, roles: ['reviewer', 'content_ops'] },
+  { id: 'queue-management', label: 'Queue Management', path: '/review/queue-management', enabled: true, live: false, roles: ['content_ops'] },
   {
     id: 'content-health',
     label: 'Content Health',
     path: '/content-health',
     enabled: false,
     pendingReason: 'Arrives with content statistics',
+    live: false,
+    roles: [],
   },
-  { id: 'taxonomy', label: 'Taxonomy', path: '/taxonomy', enabled: true },
-  { id: 'exams', label: 'Exams & Forms', path: '/exams', enabled: true },
+  { id: 'taxonomy', label: 'Taxonomy', path: '/taxonomy', enabled: true, live: false, roles: ['curriculum_curator'] },
+  { id: 'exams', label: 'Exams & Forms', path: '/exams', enabled: true, live: false, roles: ['exam_owner', 'curriculum_curator'] },
   {
     id: 'ai-console',
     label: 'AI Console',
     path: '/ai',
     enabled: false,
     pendingReason: 'Arrives with AI generation',
+    live: false,
+    roles: [],
   },
   {
     id: 'defects',
@@ -52,11 +60,18 @@ export const DESTINATIONS: readonly Destination[] = Object.freeze([
     path: '/defects',
     enabled: false,
     pendingReason: 'Arrives with governance intake',
+    live: false,
+    roles: [],
   },
-  { id: 'users', label: 'Users', path: '/users', enabled: false, pendingReason: 'Arrives with administration' },
-  { id: 'reports', label: 'Reports', path: '/reports', enabled: false, pendingReason: 'Arrives with reporting' },
-  { id: 'audit', label: 'Audit', path: '/audit', enabled: false, pendingReason: 'Arrives with the audit reader' },
+  { id: 'people', label: 'People', path: '/people', enabled: true, live: true, roles: ['admin'] },
+  { id: 'reports', label: 'Reports', path: '/reports', enabled: false, pendingReason: 'Arrives with reporting', live: false, roles: [] },
+  { id: 'audit', label: 'Audit', path: '/audit', enabled: false, pendingReason: 'Arrives with the audit reader', live: false, roles: [] },
 ]);
+
+/** What this person is offered: the destinations that have a screen behind them and that a role they hold allows. Nothing else is listed, greyed out or otherwise. */
+export function visibleDestinations(roles: readonly string[]): readonly Destination[] {
+  return DESTINATIONS.filter((destination) => destination.live && destination.enabled && destination.roles.some((role) => roles.includes(role)));
+}
 
 /** The width below which the Studio refuses to render an authoring surface. */
 export const MINIMUM_VIEWPORT_WIDTH = 1280;
@@ -66,8 +81,8 @@ export function destinationById(id: string): Destination | undefined {
 }
 
 /** Case-insensitive substring match on the label, for the command palette. */
-export function filterDestinations(query: string): readonly Destination[] {
+export function filterDestinations(query: string, among: readonly Destination[] = DESTINATIONS): readonly Destination[] {
   const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return DESTINATIONS;
-  return DESTINATIONS.filter((destination) => destination.label.toLowerCase().includes(needle));
+  if (needle.length === 0) return among;
+  return among.filter((destination) => destination.label.toLowerCase().includes(needle));
 }

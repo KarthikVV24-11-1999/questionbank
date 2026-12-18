@@ -12,7 +12,8 @@
     "@questionbank/content-renderer": "workspace:*",
     "@questionbank/contracts": "workspace:*",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.0",

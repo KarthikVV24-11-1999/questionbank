@@ -1,0 +1,69 @@
+import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
+import { AnsweredSchema, MeSchema, PeopleSchema, type Me, type Person } from '@questionbank/contracts/staff-identity';
+
+/**
+ * What the Studio does with the session (Track R). It signs in through the routes the learner app signs in through, and the session is the same cookie: this code never sees a
+ * token and keeps none, so there is nothing in `localStorage` to read, forge or leave behind. Every refusal is turned into a sentence here, once, so no screen shows a code.
+ */
+export interface StaffApi {
+  /** Who is signed in, or `null` for nobody. A lost connection is an error, not "nobody": the page must not show a sign-in form to someone who is signed in. */
+  me(): Promise<Me | null>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+  /** Typing the password again: for ten minutes the session may publish, approve and change roles (ADR-0067). */
+  stepUp(password: string): Promise<void>;
+  people(): Promise<readonly Person[]>;
+  assign(email: string, role: string): Promise<void>;
+  remove(email: string, role: string): Promise<void>;
+}
+
+/** Said when a change needs the password again, so the page can ask for it and then ask again. */
+export class PasswordNeeded extends Error {
+  constructor() {
+    super('Type your password to go on.');
+    this.name = 'PasswordNeeded';
+  }
+}
+
+const REASONS: Readonly<Record<string, string>> = Object.freeze({
+  PASSWORD_WRONG: 'That password is not right.',
+  USER_NOT_FOUND: 'There is no one with that address.',
+  OWN_ROLES: 'Your own roles are changed by another administrator.',
+  LAST_ROLE: 'A person must keep at least one role.',
+  LAST_ADMIN: 'The last administrator cannot be removed.',
+  ROLE_NOT_ASSIGNABLE: 'That is not a role a person can hold.',
+});
+
+function said(error: unknown): Error {
+  if (error instanceof ApiProblemError) {
+    const { status, reason } = error.problem;
+    if (reason === 'STEP_UP_REQUIRED') return new PasswordNeeded();
+    if (status === 429) return new Error('Too many tries. Wait a minute, then try again.');
+    if (status === 503) return new Error('The service is busy. Try again in a moment.');
+    if (reason !== undefined && reason in REASONS) return new Error(REASONS[reason]);
+    if (status === 403) return new Error('You are not allowed to do that.');
+    if (status === 401) return new Error('That email and password do not match.');
+    if (status === 422 || status === 400) return new Error('That could not be done. Check what you typed.');
+  }
+  return new Error('The Studio could not reach the service. Check your connection and try again.');
+}
+
+export function createStaffApi(client: ApiClient): StaffApi {
+  const post = (path: string, body: object = {}): Promise<void> => client.request({ method: 'POST', path: `/v1/identity${path}`, body, responseSchema: AnsweredSchema }).then(() => undefined, (error: unknown) => Promise.reject(said(error)));
+  return {
+    async me() {
+      try {
+        return await client.request({ path: '/v1/identity/me', responseSchema: MeSchema });
+      } catch (error) {
+        if (error instanceof ApiProblemError && error.problem.status === 401) return null;
+        throw said(error);
+      }
+    },
+    signIn: (email, password) => post('/login', { email, password }),
+    signOut: () => post('/logout'),
+    stepUp: (password) => post('/step-up', { password }),
+    people: () => client.request({ path: '/v1/identity/people', responseSchema: PeopleSchema }).then((answer) => answer.people, (error: unknown) => Promise.reject(said(error))),
+    assign: (email, role) => post('/roles/assign', { email, role }),
+    remove: (email, role) => post('/roles/remove', { email, role }),
+  };
+}
