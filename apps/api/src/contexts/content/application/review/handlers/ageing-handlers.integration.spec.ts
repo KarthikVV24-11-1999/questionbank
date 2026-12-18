@@ -199,6 +199,7 @@ describe('SweepReviewAgeingHandler (M4-31, FR-ADM-05, DEC-M4-1, DEC-M4-15)', () 
       extendLease: (...args) => assignments.extendLease(...args),
       releaseExpired: async () => err(forced()),
       findById: (...args) => assignments.findById(...args),
+      findLiveClaimBy: (...args) => assignments.findLiveClaimBy(...args),
       hasLiveClaim: (...args) => assignments.hasLiveClaim(...args),
     };
     const refused = await new SweepReviewAgeingHandler({ ...deps(), assignments: failingAssignments }).handle(

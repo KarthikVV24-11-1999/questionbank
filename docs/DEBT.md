@@ -871,14 +871,15 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Trigger** The first question a reviewer edits in a real review: carry the solution to the new version when the edit is made.
 **Cited** `apps/api/src/contexts/content/application/handlers/question-handlers.ts`
 
-### D137 — The older route for a review decision does not apply a reviewer's subject
-
-`RecordItemReviewDecision` takes a decision from any reviewer for any question in review; only `DecideOnQuestion`, which the Studio is to use, holds a reviewer to their subject. A reviewer who calls the older route directly can approve a question outside their subject, though the combined publish still needs the solution approved by someone who is not its author.
-
-**Trigger** The Studio's review screen using the combined route, after which the older route can ask the same of the reviewer.
-**Cited** `apps/api/src/contexts/content/application/handlers/lifecycle-handlers.ts`
-
 ## Closed
+
+### D137 — The older route for a review decision does not apply a reviewer's subject *(closed by M8 Track S, second half)*
+
+`RecordItemReviewDecision` took a decision from any reviewer for any question in review, so a reviewer with no subject could approve a question they could not open.
+
+**What closed it.** It applies the rule `DecideOnQuestion` applies: a reviewer is held to a question that is in review, in their subject and not theirs, and is refused otherwise. A reviewer who edited the question is refused by it as well. What this route still does not do is move the question's solution, which is why the Studio uses `DecideOnQuestion`.
+
+**Cited** `apps/api/src/contexts/content/application/handlers/lifecycle-handlers.ts`
 
 ### D37 — The review workspace cannot show a solution *(closed by M8 Track S, in the server; the Studio's workspace is not yet connected to it)*
 

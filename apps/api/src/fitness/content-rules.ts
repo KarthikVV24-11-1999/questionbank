@@ -554,7 +554,7 @@ export const CORRECTNESS_BEARING_CONTENT_MODULES = [
   'src/contexts/content/application/handlers/import-handlers.ts',
   'src/contexts/content/application/handlers/lifecycle-handlers.ts',
   'src/contexts/content/application/handlers/media-handlers.ts',
-  // A question and its solution submitted, decided and published as one thing (Track S).
+  // A question and its solution submitted, decided and published as one thing.
   'src/contexts/content/application/handlers/question-handlers.ts',
   'src/contexts/content/application/queries/question-queries.ts',
   'src/contexts/content/application/handlers/solution-handlers.ts',

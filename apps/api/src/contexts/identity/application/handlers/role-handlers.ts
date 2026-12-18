@@ -116,7 +116,7 @@ export interface SubjectChanged {
 }
 
 /**
- * Giving a person a subject to write or review in, and taking it away (Track S). A subject is not a role: it grants nothing and narrows `author` and `reviewer` to the papers they may
+ * Giving a person a subject to write or review in, and taking it away. A subject is not a role: it grants nothing and narrows `author` and `reviewer` to the papers they may
  * touch, so a person with a subject and no role can do nothing with it. It is chosen from a closed list, needs the password typed again, is audited like a role, and is no more one's
  * own to change than a role is. It reaches the content policies at the person's next request, as a `subject:` entry beside their roles.
  */

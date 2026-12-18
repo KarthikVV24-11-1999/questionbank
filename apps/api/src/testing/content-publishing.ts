@@ -40,7 +40,7 @@ export const uuid = (() => {
 })();
 
 export const author: PrincipalRef = { kind: 'human', id: uuid(), roleContext: ['author', 'subject:physics'] };
-export const reviewer: PrincipalRef = { kind: 'human', id: uuid(), roleContext: ['reviewer'] };
+export const reviewer: PrincipalRef = { kind: 'human', id: uuid(), roleContext: ['reviewer', 'subject:physics'] };
 export const ops: PrincipalRef = { kind: 'human', id: uuid(), roleContext: ['content_ops'] };
 export const as = (principal: PrincipalRef): ApplicationContext => ({ principal, correlationId: 'c', ...(principal === ops ? { stepUpSatisfied: true } : {}) });
 

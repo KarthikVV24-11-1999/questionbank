@@ -877,7 +877,8 @@ describe('ApproveWithEditsHandler (M4-29, DEC-M4-3, ADR-0018)', () => {
       { itemId: item.itemId, itemVersionId: editedVersionId, outcome: 'approve', candidatesShownIds: [] },
       as(reviewer),
     );
-    expect(expectError(selfDecision).code).toBe('SELF_REVIEW_PROHIBITED');
+    // refused before the self-review rule is reached: a reviewer who edited a question is not one who may open it to judge it
+    expect(expectError(selfDecision).code).toBe('NOT_THE_DRAFT_OWNER');
 
     // A genuinely independent reviewer decides, and only then does it publish.
     const otherReviewer: PrincipalRef = { kind: 'human', id: freshUuid(), roleContext: ['reviewer', 'subject:physics'] };
@@ -1329,6 +1330,51 @@ describe('publication is refused for each unmet precondition', () => {
   });
 });
 
+describe('withdrawing a question takes its solution back with it', () => {
+  const down = { ok: false, error: { kind: 'Conflict', code: 'PERSISTENCE_REJECTED', message: 'the store is down' } } as never;
+  const withSolution = async () => {
+    const item = await draftItem();
+    const solution = expectValue(
+      await new CreateSolutionDraftHandler(solutionBench()).handle(
+        { itemId: item.itemId, targetItemVersionId: item.versions[0]!.versionId, subject: 'physics', content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: textBody('Resolve the weight.'), conceptRefs: [] }] } },
+        as(author),
+      ),
+    );
+    return { item, solution };
+  };
+  const sent = async (item: Item) => expectValue(await new SubmitItemForReviewHandler(lifecycle()).handle({ itemId: item.itemId }, as(author)));
+  const withdraw = (item: Item, deps: LifecycleDependencies) => new WithdrawItemFromReviewHandler(deps).handle({ itemId: item.itemId }, as(author));
+
+  it('moves both to draft in one step, so both can be edited and sent again', async () => {
+    const { item, solution } = await withSolution();
+    expectValue(await new SubmitSolutionForReviewHandler(lifecycle()).handle({ solutionId: solution.solutionId }, as(author)));
+    await sent(item);
+    expect(expectValue(await withdraw(item, lifecycle())).lifecycleState).toBe('draft');
+    expect(expectValue(await solutions.findForItemVersion(item.versions[0]!.versionId)).lifecycleState).toBe('draft');
+  });
+
+  it('leaves a solution that was not in review where it is, and withdraws a question that has none', async () => {
+    const { item, solution } = await withSolution();
+    await sent(item);
+    expect(expectValue(await withdraw(item, lifecycle())).lifecycleState).toBe('draft');
+    expect(expectValue(await solutions.findForItemVersion(item.versions[0]!.versionId)).lifecycleState).toBe(solution.lifecycleState);
+
+    const bare = await draftItem();
+    await sent(bare);
+    expect(expectValue(await withdraw(bare, lifecycle())).lifecycleState).toBe('draft');
+  });
+
+  it('withdraws neither when the solution cannot be read or written', async () => {
+    const { item, solution } = await withSolution();
+    expectValue(await new SubmitSolutionForReviewHandler(lifecycle()).handle({ solutionId: solution.solutionId }, as(author)));
+    await sent(item);
+    expect(expectError(await withdraw(item, { ...lifecycle(), solutions: breaking(solutions, 'findForItemVersion', async () => down) })).code).toBe('PERSISTENCE_REJECTED');
+    expect(expectError(await withdraw(item, { ...lifecycle(), solutions: breaking(solutions, 'save', async () => down) })).code).toBe('PERSISTENCE_REJECTED');
+    expect(expectValue(await items.findById(item.itemId)).lifecycleState).toBe('in_review');
+    expect(expectValue(await solutions.findForItemVersion(item.versions[0]!.versionId)).lifecycleState).toBe('in_review');
+  });
+});
+
 describe('withdrawal (FR-TCH-08 rule 2)', () => {
   it('reports the repository error verbatim when hasLiveClaim itself fails', async () => {
     const item = await draftItem();
@@ -1340,6 +1386,7 @@ describe('withdrawal (FR-TCH-08 rule 2)', () => {
       extendLease: (...args) => reviewAssignments.extendLease(...args),
       releaseExpired: (...args) => reviewAssignments.releaseExpired(...args),
       findById: (...args) => reviewAssignments.findById(...args),
+      findLiveClaimBy: (...args) => reviewAssignments.findLiveClaimBy(...args),
     };
     const deps = { ...lifecycle(), assignments: failingAssignments };
     expectValue(await new SubmitItemForReviewHandler(deps).handle({ itemId: item.itemId }, as(author)));

@@ -141,7 +141,7 @@ const otherAuthor: PrincipalRef = {
   id: OTHER_AUTHOR_ID,
   roleContext: ['author', 'subject:physics'],
 };
-const reviewer: PrincipalRef = { kind: 'human', id: REVIEWER_ID, roleContext: ['reviewer'] };
+const reviewer: PrincipalRef = { kind: 'human', id: REVIEWER_ID, roleContext: ['reviewer', 'subject:physics'] };
 const contentOps: PrincipalRef = { kind: 'human', id: OPS_ID, roleContext: ['content_ops'] };
 const learner: PrincipalRef = { kind: 'human', id: LEARNER_ID, roleContext: ['learner'] };
 

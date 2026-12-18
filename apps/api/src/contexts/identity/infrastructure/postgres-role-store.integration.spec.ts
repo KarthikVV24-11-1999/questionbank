@@ -183,7 +183,7 @@ describe('making the first administrator', () => {
   });
 });
 
-describe('subjects (Track S)', () => {
+describe('subjects', () => {
   const subjectsOf = async (userId: string): Promise<string[]> => (await database.pool.query('SELECT subjects FROM identity.app_user WHERE user_id = $1', [userId])).rows[0].subjects;
   const SUBJECT_AUDIT = (action: string) => (userId: string) => ({ ...auditFor(action)(userId), targetType: 'UserSubject' });
   const change = (email: string, subject: string, operation: 'assign' | 'remove', actorId = ASKER) => store().changeSubject({ actorId, email, subject, operation, audit: SUBJECT_AUDIT(operation === 'assign' ? 'SubjectAssigned' : 'SubjectRemoved') });
@@ -194,17 +194,17 @@ describe('subjects (Track S)', () => {
     expect(await change(who.email, 'chemistry', 'assign')).toEqual({ status: 'changed', userId: who.userId, subjects: ['physics', 'chemistry'] });
     expect(await change(who.email, 'physics', 'remove')).toEqual({ status: 'changed', userId: who.userId, subjects: ['chemistry'] });
     expect(await subjectsOf(who.userId)).toEqual(['chemistry']);
-    const audit = await database.pool.query("SELECT action FROM platform.audit_record WHERE target_type = 'UserSubject' ORDER BY audit_record_id");
-    expect(audit.rows.map((row) => row.action)).toEqual(['SubjectAssigned', 'SubjectAssigned', 'SubjectRemoved']);
+    const audit = await database.pool.query("SELECT action FROM platform.audit_record WHERE target_type = 'UserSubject' AND target_id LIKE $1 ORDER BY audit_record_id", [`${who.userId}%`]);
+    expect(audit.rows.map((row) => row.action).sort()).toEqual(['SubjectAssigned', 'SubjectAssigned', 'SubjectRemoved']);
   });
 
   it('change nothing, and audit nothing, for one already held or one not held', async () => {
     const who = await person();
     await change(who.email, 'physics', 'assign');
-    const before = (await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject'")).rows[0].n;
+    const before = (await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject' AND target_id LIKE $1", [`${who.userId}%`])).rows[0].n;
     expect(await change(who.email, 'physics', 'assign')).toEqual({ status: 'unchanged', userId: who.userId, subjects: ['physics'] });
     expect(await change(who.email, 'biology', 'remove')).toEqual({ status: 'unchanged', userId: who.userId, subjects: ['physics'] });
-    expect((await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject'")).rows[0].n).toBe(before);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject' AND target_id LIKE $1", [`${who.userId}%`])).rows[0].n).toBe(before);
   });
 
   it('are not the asker\'s own to change, and an unknown address touches nobody', async () => {

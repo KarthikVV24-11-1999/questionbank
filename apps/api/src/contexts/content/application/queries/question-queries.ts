@@ -11,7 +11,7 @@ import { ROLES } from '../../../../platform/auth/roles.js';
 import { accessFactsOf, AUTHORING_ROLES, toAuthoringItemView, type AuthoringItemView } from './authoring-queries.js';
 
 /**
- * The reads a teacher's own screens stand on (Track S): a solution read back by the question it belongs to, a person's questions in every state, and what is approved and waiting.
+ * The reads a teacher's own screens stand on: a solution read back by the question it belongs to, a person's questions in every state, and what is approved and waiting.
  *
  * Like every authoring read these carry the answer key and the worked solution, and like them they are named `Authoring*` and are reachable from no delivery controller (ADR-0009).
  */

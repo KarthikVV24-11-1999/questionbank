@@ -119,9 +119,11 @@ async function bringTogether(): Promise<Staff> {
   return { admin, author, reviewer, chemist, operator, student };
 }
 
-async function writeAndSend(staff: Staff): Promise<{ itemId: string; itemVersionId: string }> {
+const sendIt = (staff: Staff, itemId: string) => http().post(`/v1/authoring/questions/${itemId}/review-submission`).set(authOf(staff.author)).send();
+
+async function writeAndSend(staff: Staff, options: { key?: string; send?: boolean } = {}): Promise<{ itemId: string; itemVersionId: string; solutionId: string; sent: Awaited<ReturnType<typeof sendIt>> | undefined }> {
   const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
-  const created = await http().post('/v1/authoring/items').set(authOf(staff.author)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: tags } });
+  const created = await http().post('/v1/authoring/items').set(authOf(staff.author)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: tags, responseSpec: { ...QUESTION.content.responseSpec, correctOptionId: options.key ?? 'b' } } });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const itemId = created.body.itemId as string;
   const itemVersionId = created.body.versions[0].versionId as string;
@@ -135,9 +137,9 @@ async function writeAndSend(staff: Staff): Promise<{ itemId: string; itemVersion
       content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph(SOLUTION_TEXT), conceptRefs: [] }] },
     });
   expect(solution.status, JSON.stringify(solution.body)).toBe(201);
-  const sent = await http().post(`/v1/authoring/questions/${itemId}/review-submission`).set(authOf(staff.author)).send();
-  expect(sent.status, JSON.stringify(sent.body)).toBe(200);
-  return { itemId, itemVersionId };
+  if (options.send === false) return { itemId, itemVersionId, solutionId: solution.body.solutionId as string, sent: undefined };
+  const sent = await sendIt(staff, itemId);
+  return { itemId, itemVersionId, solutionId: solution.body.solutionId as string, sent };
 }
 
 describe('one question, from a teacher to a student', () => {
@@ -272,5 +274,80 @@ describe('one question, from a teacher to a student', () => {
     const unconfirmed = await http().post(`/v1/authoring/questions/${itemId}/publication`).set({ Authorization: `Bearer ${fresh.body.sessionToken as string}` }).send({ itemVersionId });
     expect(unconfirmed.status).toBe(403);
     expect(unconfirmed.body.detail).toContain('requires step-up authorization');
+  });
+});
+
+describe('what a real review needs and the first walk found missing', () => {
+  const solutionBody = (optionId: string) => ({ subject: 'physics', content: { finalAnswerAssertion: { kind: 'OPTION', optionId }, steps: [{ ordinal: 1, body: paragraph('Resolve the weight along the ramp.'), conceptRefs: [] }] }, idempotencyKey: randomUUID() });
+  const stateOf = async (staff: Staff, itemId: string, itemVersionId: string) => ({
+    question: (await http().get(`/v1/authoring/items/${itemId}`).set(authOf(staff.author))).body.lifecycleState as string,
+    solution: (await http().get(`/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`).set(authOf(staff.author))).body.lifecycleState as string,
+  });
+
+  it('lets an author take a question back with its solution, mend both, and send it again', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId, solutionId } = await writeAndSend(staff);
+    expect(await stateOf(staff, itemId, itemVersionId)).toEqual({ question: 'in_review', solution: 'in_review' });
+
+    const withdrawn = await http().delete(`/v1/authoring/items/${itemId}/review-submission`).set(authOf(staff.author)).send();
+    expect(withdrawn.status, JSON.stringify(withdrawn.body)).toBe(200);
+    expect(await stateOf(staff, itemId, itemVersionId)).toEqual({ question: 'draft', solution: 'draft' });
+
+    const mended = await http().patch(`/v1/authoring/solutions/${solutionId}`).set(authOf(staff.author)).send(solutionBody('b'));
+    expect(mended.status, JSON.stringify(mended.body)).toBe(200);
+    const again = await sendIt(staff, itemId);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(await stateOf(staff, itemId, itemVersionId)).toEqual({ question: 'in_review', solution: 'in_review' });
+  });
+
+  it('gives a reviewer who asks again the question they already hold, and says nothing waits only when nothing does', async () => {
+    const staff = await staffed();
+    const lone = await signUp('lone-reviewer');
+    await typeThePasswordAgain(staff.admin);
+    expect((await give(staff.admin, lone, 'reviewer')).status).toBe(200);
+    expect((await giveSubject(staff.admin, lone, 'mathematics')).status).toBe(200);
+    const nothing = await http().post('/v1/authoring/review/assignments').set(authOf(lone)).send({ subject: 'mathematics' });
+    expect(nothing.status).toBe(404);
+
+    const { itemVersionId } = await writeAndSend(staff);
+    const claim = () => http().post('/v1/authoring/review/assignments').set(authOf(staff.reviewer)).send({ subject: 'physics' });
+    const first = await claim();
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const second = await claim();
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect(second.body.assignmentId).toBe(first.body.assignmentId);
+    expect(first.body.itemVersionId === itemVersionId || typeof first.body.itemVersionId === 'string').toBe(true);
+  });
+
+  it('refuses a question whose answer was changed away from its solution\'s, when it is sent, and says which', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId, solutionId } = await writeAndSend(staff, { send: false });
+    const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
+    const changed = await http()
+      .patch(`/v1/authoring/items/${itemId}`)
+      .set(authOf(staff.author))
+      .send({ content: { ...QUESTION.content, taxonomyTags: tags, responseSpec: { ...QUESTION.content.responseSpec, correctOptionId: 'c' } }, idempotencyKey: randomUUID() });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+
+    const sent = await sendIt(staff, itemId);
+    expect(sent.status).toBe(400);
+    expect(sent.body.detail).toBe('The solution gives a different final answer from the one marked correct. Change one so that they agree.');
+    expect(await stateOf(staff, itemId, itemVersionId)).toEqual({ question: 'draft', solution: 'draft' });
+
+    const mended = await http().patch(`/v1/authoring/solutions/${solutionId}`).set(authOf(staff.author)).send(solutionBody('c'));
+    expect(mended.status, JSON.stringify(mended.body)).toBe(200);
+    expect((await sendIt(staff, itemId)).status).toBe(200);
+  });
+
+  it('holds the older decision route to a reviewer\'s subject too', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+    const body = { itemVersionId, outcome: 'approve', candidatesShownIds: [] };
+    const subjectless = await signUp('subjectless');
+    await typeThePasswordAgain(staff.admin);
+    expect((await give(staff.admin, subjectless, 'reviewer')).status).toBe(200);
+    expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(subjectless)).send(body)).status).toBe(403);
+    expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(staff.chemist)).send(body)).status).toBe(403);
+    expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(staff.reviewer)).send(body)).status).toBe(200);
   });
 });

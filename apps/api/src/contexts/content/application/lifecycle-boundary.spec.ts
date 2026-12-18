@@ -84,7 +84,7 @@ const author: PrincipalRef = { kind: 'human', id: AUTHOR_ID, roleContext: ['auth
 const reviewer: PrincipalRef = {
   kind: 'human',
   id: '00000000-0000-4000-8a00-000000000002',
-  roleContext: ['reviewer'],
+  roleContext: ['reviewer', 'subject:physics'],
 };
 const contentOps: PrincipalRef = {
   kind: 'human',
@@ -148,6 +148,7 @@ function itemIn(state: LifecycleState, version = itemVersion()): Item {
       lifecycleState: state,
       versions: [version],
       aggregateVersion: 1,
+      authoringSubject: 'physics',
       ...(needsPublished ? { currentPublishedVersionId: version.versionId } : {}),
     }),
   );
@@ -345,6 +346,9 @@ class StubAssignments implements ReviewAssignmentRepository {
     throw new Error('not exercised in this file');
   }
   async findById(): Promise<never> {
+    throw new Error('not exercised in this file');
+  }
+  async findLiveClaimBy(): Promise<never> {
     throw new Error('not exercised in this file');
   }
 }
@@ -607,7 +611,8 @@ describe('a decision the record will not accept stops the transition', () => {
       { itemId: item.itemId, itemVersionId: editedVersion.versionId, outcome: 'approve', candidatesShownIds: [] },
       as(editor),
     );
-    expect(expectError(refused).code).toBe('SELF_REVIEW_PROHIBITED');
+    // refused at the door: a reviewer who edited a question is not one who may open it to judge it
+    expect(expectError(refused).code).toBe('NOT_THE_DRAFT_OWNER');
   });
 
   it('reports an item version the item does not hold', async () => {
@@ -789,7 +794,8 @@ describe('an illegal transition is refused wherever it is attempted', () => {
     const bench = deps({ items: new StubItems(() => ok(item)) });
     const refused = await new RecordItemReviewDecisionHandler(bench).handle(
       { itemId: item.itemId, itemVersionId: item.versions[0]!.versionId, outcome: 'approve', candidatesShownIds: [] },
-      as(reviewer),
+      // Content Operations may open a question in any state; a reviewer may not open one that is not in review, which is the door in front of this rule
+      as(contentOps),
     );
     expect(expectError(refused).code).toBe('TRANSITION_ILLEGAL');
   });

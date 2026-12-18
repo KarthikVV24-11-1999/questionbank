@@ -80,7 +80,7 @@ describe('authenticating a bearer token against the session table', () => {
   });
 });
 
-describe('subjects on the principal (Track S)', () => {
+describe('subjects on the principal', () => {
   it('reach the policies as `subject:` entries beside the roles, from their own column', async () => {
     const answer = await rig({ roles: ['learner', 'author'], subjects: ['physics', 'chemistry'] }).authenticator.authenticate('Bearer abc');
     expect(answer).toMatchObject({ ok: true, principal: { roleContext: ['learner', 'author', 'subject:physics', 'subject:chemistry'] } });

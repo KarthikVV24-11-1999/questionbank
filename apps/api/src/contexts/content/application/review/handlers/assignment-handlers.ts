@@ -127,6 +127,11 @@ export class ClaimNextForReviewHandler extends AssignmentHandler {
     const scoped = authorizeSubjectScope(command.subject, context);
     if (!scoped.ok) return err(scoped.error);
 
+    // A reviewer who closed the tab still holds what they claimed; asking again gives it back rather than saying there is nothing to claim.
+    const held = await this.deps.assignments.findLiveClaimBy(context.principal.id, command.subject, this.deps.clock.now().toISOString());
+    if (!held.ok) return err(fromContent(held.error));
+    if (held.value !== undefined) return ok(held.value);
+
     const now = this.deps.clock.now();
     const claimed = await this.deps.assignments.claimNext({
       subject: command.subject,

@@ -278,6 +278,9 @@ export interface ReviewAssignmentRepository {
 
   findById(assignmentId: string): Promise<Result<ReviewAssignment, RepositoryError>>;
 
+  /** The claim this reviewer still holds in this subject, if any: what they are shown again when they ask for the next question and already have one. */
+  findLiveClaimBy(reviewerId: string, subject: string, now: string): Promise<Result<ReviewAssignment | undefined, RepositoryError>>;
+
   /**
    * Whether a **live** claim exists for this item version, as of `now` — an
    * expired lease is not begun work (FR-TCH-08 rule 2, M4-30).

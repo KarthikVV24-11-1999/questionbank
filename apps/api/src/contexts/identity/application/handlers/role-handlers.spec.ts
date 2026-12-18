@@ -174,7 +174,7 @@ describe('the first administrator', () => {
   });
 });
 
-describe('a subject is given the way a role is, and is not a role (Track S)', () => {
+describe('a subject is given the way a role is, and is not a role', () => {
   const asAdmin = context(ROLES.admin);
 
   it('is an administrator\'s alone, and asks for the password typed again, and is refused before the store is asked', async () => {

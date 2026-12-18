@@ -166,7 +166,7 @@ export class AuthoringController {
     await runOperation(this.deps, response, headers, 'ListMyDrafts', 200, authorIdSchema, { authorId });
   }
 
-  /** A question and its solution as one thing (Track S): read back, listed, and moved together. */
+  /** A question and its solution as one thing: read back, listed, and moved together. */
   @Get('/v1/authoring/items/:itemId/versions/:itemVersionId/solution')
   async getSolutionForQuestion(
     @Param('itemId') itemId: string,

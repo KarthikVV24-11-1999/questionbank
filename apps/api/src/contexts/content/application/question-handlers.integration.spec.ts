@@ -273,6 +273,17 @@ describe('deciding on a question is one decision on the question and its solutio
     expect((await reload(item)).lifecycleState).toBe('in_review');
   });
 
+  it('will not approve a question whose solution gives another answer than the one marked correct, but may still ask for changes to it', async () => {
+    const item = await inReview();
+    const stored = await solutionOf(item);
+    const other = { ...stored, versions: [{ ...stored.versions[0]!, finalAnswerAssertion: { kind: 'OPTION', optionId: 'c' } }] } as Solution;
+    const d = deps({ solutions: breaking(solutions, 'findForItemVersion', async () => ok(other)) });
+    const refused = expectError(await decide(item, {}, physicsReviewer, d));
+    expect([refused.kind, refused.code]).toEqual(['Validation', 'SOLUTION_DISAGREES_WITH_KEY']);
+    expect((await reload(item)).lifecycleState).toBe('in_review');
+    expectValue(await decide(item, { outcome: 'request_changes', justification: 'The answer and the solution differ.', reasonCode: 'FACTUALLY_INCORRECT' }, physicsReviewer, d));
+  });
+
   it('records which question a duplicate duplicates, and who edited the version when a reviewer had already', async () => {
     const original = await approvedQuestion();
     const item = await inReview();

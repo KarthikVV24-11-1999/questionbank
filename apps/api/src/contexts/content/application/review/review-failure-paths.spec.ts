@@ -212,9 +212,13 @@ describe('ClaimNextForReview keeps the claim when the advisory fingerprint canno
   function claimHandler(over: {
     items?: Partial<ItemRepository>;
     fingerprints?: FingerprintRepository;
+    held?: () => Result<ReviewAssignment | undefined, RepositoryError>;
   }): ClaimNextForReviewHandler {
     return new ClaimNextForReviewHandler({
       assignments: {
+        async findLiveClaimBy() {
+          return (over.held ?? (() => ok(undefined)))();
+        },
         async claimNext() {
           return ok(ASSIGNMENT);
         },
@@ -232,6 +236,13 @@ describe('ClaimNextForReview keeps the claim when the advisory fingerprint canno
       audit: { async record() {} },
     });
   }
+
+  it('gives back the claim the reviewer already holds instead of claiming another, and reports a lookup that fails', async () => {
+    const held = await claimHandler({ held: () => ok({ ...ASSIGNMENT, assignmentId: 'held-1' }) }).handle({ subject: 'physics' }, as(REVIEWER_A));
+    expect(expectValue(held).assignmentId).toBe('held-1');
+    const broken = await claimHandler({ held: () => err(REJECTED) }).handle({ subject: 'physics' }, as(REVIEWER_A));
+    expect(expectError(broken).code).toBe(REJECTED.code);
+  });
 
   it('returns the claim when the item behind it cannot be read', async () => {
     const result = await claimHandler({}).handle({ subject: 'physics' }, as(REVIEWER_A));

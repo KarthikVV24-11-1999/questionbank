@@ -321,7 +321,7 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new GetValidationFindingsHandler(bag),
     new ListMediaAssetsHandler(bag),
     new ListSubmittedForReviewHandler(bag),
-    // A question and its solution as one thing (Track S)
+    // A question and its solution as one thing
     new SubmitQuestionForReviewHandler(bag),
     new DecideOnQuestionHandler(bag),
     new PublishQuestionHandler(bag),

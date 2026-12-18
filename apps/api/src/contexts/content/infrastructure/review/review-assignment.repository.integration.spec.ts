@@ -874,6 +874,28 @@ describe('extendLease — pushes the lease forward without a state transition (M
   });
 });
 
+describe('findLiveClaimBy — what a reviewer who asks again is given back', () => {
+  it('is the claim they hold in that subject, and nothing for another subject, another reviewer, an expired lease or a released claim', async () => {
+    const subject = `held-${freshUuid()}`;
+    await seedInReviewItemVersion({ subject });
+    const claimed = expectValue(await repository.claimNext(claimCriteria({ subject })));
+    const now = new Date().toISOString();
+
+    expect(expectValue(await repository.findLiveClaimBy(REVIEWER.id, subject, now))?.assignmentId).toBe(claimed.assignmentId);
+    expect(expectValue(await repository.findLiveClaimBy(REVIEWER.id, `other-${freshUuid()}`, now))).toBeUndefined();
+    expect(expectValue(await repository.findLiveClaimBy(freshUuid(), subject, now))).toBeUndefined();
+    expect(expectValue(await repository.findLiveClaimBy(REVIEWER.id, subject, new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()))).toBeUndefined();
+
+    expectValue(await repository.release(claimed.assignmentId, now, claimed.aggregateVersion));
+    expect(expectValue(await repository.findLiveClaimBy(REVIEWER.id, subject, now))).toBeUndefined();
+  });
+
+  it('reports a store that cannot be asked', async () => {
+    const broken = new PostgresReviewAssignmentRepository({ query: async () => { throw new Error('the store is down'); } } as never);
+    expect(expectError(await broken.findLiveClaimBy(REVIEWER.id, 'physics', new Date().toISOString())).code).toBe('PERSISTENCE_REJECTED');
+  });
+});
+
 describe('hasLiveClaim — the withdrawal read, inside a shared transaction (M4-30)', () => {
   it('is false with no claim at all', async () => {
     const { itemVersionId } = await seedInReviewItemVersion({ subject: `live-${freshUuid()}` });

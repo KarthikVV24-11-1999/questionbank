@@ -1,6 +1,6 @@
 -- +migrate Up
 
--- The subjects an author or a reviewer writes and reviews in, kept apart from the roles (Track S).
+-- The subjects an author or a reviewer writes and reviews in, kept apart from the roles.
 --
 -- A subject used to be a second kind of role, `subject:physics`, which the role command refused as a word that is not a role and the sign-in dropped as one the application
 -- does not know. So nobody could be given one, and an author with no subject could write nothing. A subject is a different fact from a role: it narrows what an authoring

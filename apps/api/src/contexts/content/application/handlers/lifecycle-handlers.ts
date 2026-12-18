@@ -41,7 +41,8 @@ import type {
 import type { LifecycleTransition } from '../../domain/item-lifecycle.js';
 import { isKeyAcceptedByExecutor } from '../answer-key-projection.js';
 import { solutionAgreesWithKey } from '../final-answer-agreement.js';
-import { applicationError, authorize, authorizeDraftAccess, policy, type ApplicationError } from '../authorization.js';
+import { applicationError, authorize, authorizeDraftAccess, authorizeQuestionAccess, policy, type ApplicationError } from '../authorization.js';
+import { accessFactsOf } from '../queries/authoring-queries.js';
 import type { Handler } from '../handler-registry.js';
 import type {
   ApplicationContext,
@@ -273,6 +274,16 @@ export class WithdrawItemFromReviewHandler
     const withdrawn = transitionItem(item, { transition: 'withdraw' });
     if (!withdrawn.ok) return err(fromContent(withdrawn.error));
 
+    // A question sent with its solution is taken back with it: left in review, the solution could neither be edited nor sent again, and the question could never go back.
+    const solution = await this.deps.solutions.findForItemVersion(versionId);
+    if (!solution.ok && solution.error.kind !== 'NotFound') return err(fromContent(solution.error));
+    let solutionWithdrawn: Solution | undefined;
+    if (solution.ok) {
+      // only a solution that is in review can be taken back; one that is not has nothing to withdraw
+      const moved = transitionSolution(solution.value, { transition: 'withdraw' });
+      if (moved.ok) solutionWithdrawn = moved.value;
+    }
+
     // FR-TCH-08 rule 2 (M4-30). Withdrawing work a reviewer has already
     // started on spends their time twice; withdrawing before they pick it
     // up costs nobody anything. `hasLiveClaim` reads inside this same
@@ -285,6 +296,10 @@ export class WithdrawItemFromReviewHandler
       if (!live.ok) return live;
       if (live.value) return ok({ refused: true });
 
+      if (solutionWithdrawn !== undefined) {
+        const savedSolution = await this.deps.solutions.save(solutionWithdrawn, [], tx);
+        if (!savedSolution.ok) return savedSolution;
+      }
       const saved = await this.deps.items.save(withdrawn.value, [], tx);
       if (!saved.ok) return saved;
       return ok({ refused: false, item: saved.value });
@@ -334,7 +349,6 @@ export class WithdrawItemFromReviewHandler
  * ever matters, the successor is pinning the rate actually in force onto the
  * decision row at write time.
  */
-// D137: this route does not hold a reviewer to their subject; `DecideOnQuestion` does.
 export class RecordItemReviewDecisionHandler
   extends AuditedHandler
   implements Handler<RecordItemReviewDecision, Item>
@@ -364,6 +378,10 @@ export class RecordItemReviewDecisionHandler
         ),
       );
     }
+
+    // D137: whether this person may see the question at all comes before anything is said about it: a reviewer is held to their subject and to questions that are in review.
+    const access = authorizeQuestionAccess(accessFactsOf(item), context);
+    if (!access.ok) return err(access.error);
 
     // The cheap refusal first (M4-28): self-review (INV-12, via M4-04's one
     // shared function — the second of its three call sites), the reason code

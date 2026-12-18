@@ -4,7 +4,8 @@ import { checkPublishable } from '../../domain/publication-preconditions.js';
 import { createReviewDecision, toReviewerSignature, type ReviewOutcome } from '../../domain/review-decision.js';
 import { assertDecisionEvidenceComplete } from '../../domain/review/decision-evidence.js';
 import { exactHash, fingerprintFactsOf, normalizedText, skeletonHash } from '../../domain/review/fingerprint.js';
-import { transitionSolution } from '../../domain/solution.js';
+import { transitionSolution, type SolutionVersion } from '../../domain/solution.js';
+import type { ItemVersion } from '../../domain/item-version.js';
 import { primaryTagOf } from '../../domain/taxonomy-tag.js';
 import type { ItemPublished, SolutionPublished } from '../../domain/events/content-events.js';
 import { isKeyAcceptedByExecutor } from '../answer-key-projection.js';
@@ -31,6 +32,13 @@ export const SUBMIT_QUESTION_FOR_REVIEW_POLICY = policy('SubmitQuestionForReview
 export const DECIDE_ON_QUESTION_POLICY = policy('DecideOnQuestion', [ROLES.reviewer, ROLES.contentOps]);
 /** Publication changes what students see, so it asks for the password typed again (ADR-0067). */
 export const PUBLISH_QUESTION_POLICY = policy('PublishQuestion', [ROLES.contentOps], true);
+
+/** The solution's last word must be the answer the question marks correct: a reviewer should not be the first to find they differ, and nor should publication. */
+function disagreement(solutionVersion: SolutionVersion, version: ItemVersion): ApplicationError | undefined {
+  return solutionAgreesWithKey(solutionVersion, version.responseSpec)
+    ? undefined
+    : applicationError('Validation', 'SOLUTION_DISAGREES_WITH_KEY', 'The solution gives a different final answer from the one marked correct. Change one so that they agree.', 'solution.finalAnswerAssertion');
+}
 
 export interface SubmitQuestionForReview {
   readonly itemId: string;
@@ -79,6 +87,9 @@ export class SubmitQuestionForReviewHandler extends AuditedHandler implements Ha
       if (solution.error.kind !== 'NotFound') return err(fromContent(solution.error));
       return err(applicationError('Validation', 'SOLUTION_REQUIRED', 'A question needs its worked solution before it goes for review.', 'solution'));
     }
+
+    const disagrees = disagreement(solution.value.versions[solution.value.versions.length - 1]!, version);
+    if (disagrees !== undefined) return err(disagrees);
 
     const submittedItem = transitionItem(item, { transition: 'submit_for_review' });
     if (!submittedItem.ok) return err(fromContent(submittedItem.error));
@@ -157,6 +168,11 @@ export class DecideOnQuestionHandler extends AuditedHandler implements Handler<D
     const solutionVersion = solution.value.versions[solution.value.versions.length - 1]!;
     if (solutionVersion.authoredBy.id === context.principal.id) {
       return err(applicationError('RuleViolation', 'REVIEWER_IS_AUTHOR', 'the reviewer is the author of this solution; self-review is prohibited (INV-12)', 'reviewer'));
+    }
+
+    if (command.outcome === 'approve') {
+      const disagrees = disagreement(solutionVersion, version);
+      if (disagrees !== undefined) return err(disagrees);
     }
 
     const decidedAt = this.deps.clock.now().toISOString();
