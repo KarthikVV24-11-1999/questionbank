@@ -21,7 +21,7 @@ export type NextAction =
   | { readonly kind: 'nothing' };
 
 export interface NextActionSources {
-  readonly learning: LearningApi;
+  readonly learning: Pick<LearningApi, 'getReviewPlan' | 'suggestRemediation' | 'getConceptMap' | 'getReport'>;
   /** Which taxonomy to ask the remediation route about; absent, "weakest" cannot be asked and is skipped. */
   readonly taxonomyVersionId: string | null;
   /** Whether the learner has declared what they have studied: without it a diagnostic has nothing to be taken across. */

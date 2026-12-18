@@ -44,6 +44,35 @@ describe('the sitting is chrome-less (§7, M6-46)', () => {
     expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
   });
 
+  it('does not change a mock\'s screen at all (Track P, P-2): the same controls, enabled, answered or not, and no check, no lock, no explanation, no Next', async () => {
+    const rig = sitting();
+    render(<LearnApp session={rig.session} form={form} />);
+    const inventory = () => ({
+      buttons: screen.getAllByRole('button').map((button) => `${button.textContent}${(button as HTMLButtonElement).disabled ? ' (disabled)' : ''}`),
+      radios: screen.getAllByRole('radio').map((radio) => `${(radio as HTMLInputElement).disabled ? 'disabled' : 'enabled'}:${(radio as HTMLInputElement).checked}`),
+      details: document.querySelectorAll('details').length,
+      regions: screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
+    });
+    const before = inventory();
+    expect(before.regions).toEqual(['Question 1']);
+    expect(before.details).toBe(0);
+    await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
+    await rig.records.settle();
+    await act(async () => {
+      await rig.session.pump();
+    });
+    const after = inventory();
+    expect(after.buttons).toEqual(before.buttons.map((name) => (name === 'Clear my answer (disabled)' ? 'Clear my answer' : name)));
+    expect(after.radios).toEqual(['enabled:false', 'enabled:true', 'enabled:false', 'enabled:false']);
+    expect(after.buttons.filter((name) => /check|show me|next question|^finish$/iu.test(name))).toEqual([]);
+    expect(after.regions).toEqual(['Question 1']);
+    expect(after.details).toBe(0);
+    expect(screen.queryByText(/correct answer|common trap|explanation|worked solution/iu)).toBeNull();
+    // a mock is never checked: the session holds no check and no lock
+    expect(rig.session.getSnapshot().checks).toEqual({});
+    expect(rig.session.getSnapshot().locked).toEqual([]);
+  });
+
   it('opens on the first question, by visiting it — an event in the log like any other', async () => {
     const rig = sitting();
     const { session } = rig;
@@ -239,7 +268,7 @@ describe('submitting', () => {
   });
 
   it('shows the submission in progress while the answers are still being sent, and the result once it lands', async () => {
-    const { session, transport } = sitting();
+    const { session, transport, clock } = sitting();
     render(<LearnApp session={session} form={form} />);
     transport.online = false;
     await userEvent.click(screen.getByRole('button', { name: /submit paper/iu }));
@@ -255,9 +284,89 @@ describe('submitting', () => {
       status: 'scored',
       score: { scoreRecordId: 's', attemptId: 'att-1', generation: 1, totalRaw: '10', totalMaxAvailable: '12', computedAt: 't', sectionScores: [], itemOutcomes: [{ slotId: slotIds[0], correctness: 'correct', marksAwarded: '4', marksAvailable: '4', ruleAppliedId: 'correct' }] },
     };
-    await userEvent.click(screen.getByRole('button', { name: /check again/iu }));
+    expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
+    clock.advance(1_000);
+    await act(() => session.pump());
     expect(screen.getByRole('heading', { name: '10 out of 12' })).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: /marks by question/iu })).getByText(/correct: 4 of 4/iu)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
+  });
+});
+
+describe('the result appears by itself (Track P, P-3)', () => {
+  const submitted = async () => {
+    const rig = sitting();
+    render(<LearnApp session={rig.session} form={form} />);
+    await userEvent.click(screen.getByRole('button', { name: /submit paper/iu }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, submit/iu }));
+    await act(() => rig.session.syncNow());
+    expect(screen.getByRole('heading', { name: 'Submitted' })).toBeInTheDocument();
+    return rig;
+  };
+  const pumpAt = async (rig: Awaited<ReturnType<typeof submitted>>, ms: number) => {
+    rig.clock.advance(ms);
+    await act(() => rig.session.pump());
+  };
+
+  it('asks for the result from the pump with a gap that grows, and no more often than the gap allows', async () => {
+    const rig = await submitted();
+    rig.transport.resultAsks = 0;
+    await pumpAt(rig, 0);
+    expect(rig.transport.resultAsks).toBe(1);
+    await pumpAt(rig, 500);
+    expect(rig.transport.resultAsks).toBe(1); // inside the first gap
+    await pumpAt(rig, 600);
+    expect(rig.transport.resultAsks).toBe(2); // after one second
+    await pumpAt(rig, 1_500);
+    expect(rig.transport.resultAsks).toBe(2); // the gap is two seconds now
+    await pumpAt(rig, 600);
+    expect(rig.transport.resultAsks).toBe(3);
+    // gaps 1, 2, 4, 8, 8, ...: the sixth ask is 8 seconds after the fifth, never more often
+    let asks = rig.transport.resultAsks;
+    const gaps: number[] = [];
+    let since = 0;
+    for (let t = 0; t < 40_000 && gaps.length < 4; t += 500) {
+      await pumpAt(rig, 500);
+      since += 500;
+      if (rig.transport.resultAsks > asks) {
+        gaps.push(since);
+        asks = rig.transport.resultAsks;
+        since = 0;
+      }
+    }
+    expect(gaps[0]).toBeGreaterThanOrEqual(2_000);
+    expect(gaps[1]).toBeGreaterThanOrEqual(4_000);
+    expect(gaps[2]).toBeGreaterThanOrEqual(8_000);
+    expect(gaps[3]).toBeLessThanOrEqual(8_500);
+    expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
+  });
+
+  it('after about a minute without a result stops asking, says why, and offers the button, which asks again at once and begins the wait again', async () => {
+    const rig = await submitted();
+    for (let t = 0; t < 61_000; t += 1_000) await pumpAt(rig, 1_000);
+    expect(screen.getByRole('status')).toHaveTextContent(/taking longer than it should/iu);
+    expect(screen.getByRole('button', { name: /check again/iu })).toBeInTheDocument();
+    const asked = rig.transport.resultAsks;
+    await pumpAt(rig, 20_000);
+    expect(rig.transport.resultAsks).toBe(asked); // it has stopped
+    rig.transport.resultAnswer = {
+      attemptId: 'att-1',
+      status: 'scored',
+      score: { scoreRecordId: 's', attemptId: 'att-1', generation: 1, totalRaw: '8', totalMaxAvailable: '12', computedAt: 't', sectionScores: [], itemOutcomes: [] },
+    };
+    await userEvent.click(screen.getByRole('button', { name: /check again/iu }));
+    expect(rig.transport.resultAsks).toBe(asked + 1);
+    expect(screen.getByRole('heading', { name: '8 out of 12' })).toBeInTheDocument();
+  });
+
+  it('begins the wait again when the button is pressed and the result is still not there: it asks by itself again, for another minute', async () => {
+    const rig = await submitted();
+    for (let t = 0; t < 61_000; t += 1_000) await pumpAt(rig, 1_000);
+    await userEvent.click(screen.getByRole('button', { name: /check again/iu }));
+    expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
+    const asked = rig.transport.resultAsks;
+    for (let t = 0; t < 20_000; t += 1_000) await pumpAt(rig, 1_000);
+    expect(rig.transport.resultAsks).toBeGreaterThan(asked);
   });
 });
 

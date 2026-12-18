@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { ContentRenderer } from '@questionbank/content-renderer';
+import type { SlotCheckDto } from '../api/schemas.js';
 import type { SittableSlot } from '../package/types.js';
 import { TOKENS } from '../tokens.js';
 
@@ -17,9 +18,21 @@ export interface QuestionPaneProps {
   readonly answer: Answer;
   readonly onAnswer: (answer: string | readonly string[]) => void;
   readonly onClear: () => void;
+  /** The question is checked: its controls are locked, because a checked answer is final (ADR-0066). */
+  readonly locked?: boolean;
+  /** The right answer, once the question is checked and the server has said it; marked beside the learner's own, in words as well as colour. Never given for a paper. */
+  readonly correct?: SlotCheckDto['correct'];
 }
 
-export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear }: QuestionPaneProps): JSX.Element {
+/** How an option stands once its question is checked: in words first, so that colour is never the only way to tell. */
+function markOf(chosen: boolean, right: boolean): string | null {
+  if (chosen && right) return 'Your answer, and correct';
+  if (right) return 'The correct answer';
+  if (chosen) return 'Your answer';
+  return null;
+}
+
+export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked = false, correct }: QuestionPaneProps): JSX.Element {
   const item = slot.item;
   const chosen = new Set(Array.isArray(answer) ? answer.map(String) : answer === null ? [] : [String(answer)]);
   const options = [...(item.options ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -40,11 +53,14 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear }: Ques
           <legend>{item.itemType === 'MULTIPLE_CORRECT_MCQ' ? 'Choose every option that is correct' : 'Choose one option'}</legend>
           {options.map((option) => {
             const single = item.itemType === 'SINGLE_CORRECT_MCQ';
+            const mark = correct?.kind === 'options' ? markOf(chosen.has(option.optionId), correct.optionIds.includes(option.optionId)) : null;
+            const right = correct?.kind === 'options' && correct.optionIds.includes(option.optionId);
             return (
-              <label key={option.optionId} style={{ display: 'block', padding: TOKENS.spaceSmall }}>
+              <label key={option.optionId} style={{ display: 'block', padding: TOKENS.spaceSmall, ...(mark === null ? {} : { border: `2px solid ${right ? TOKENS.accent : TOKENS.feedbackWarning}` }) }}>
                 <input
                   type={single ? 'radio' : 'checkbox'}
                   name={`q-${slot.slotId}`}
+                  disabled={locked}
                   checked={chosen.has(option.optionId)}
                   onChange={() => {
                     if (single) onAnswer(option.optionId);
@@ -58,6 +74,7 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear }: Ques
                   }}
                 />{' '}
                 <ContentRenderer body={body(option.body)} surface="offline" />
+                {mark === null ? null : <strong style={{ display: 'block' }}>{mark}</strong>}
               </label>
             );
           })}
@@ -71,16 +88,36 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear }: Ques
             type="text"
             inputMode="decimal"
             value={answer === null || Array.isArray(answer) ? '' : String(answer)}
+            disabled={locked}
             onChange={(event) => (event.target.value.trim().length === 0 ? onClear() : onAnswer(event.target.value))}
           />
         </label>
       ) : null}
 
       {item.itemType === 'MATCHING' ? (
-        <MatchingControls slot={slot} chosen={[...chosen]} onAnswer={onAnswer} onClear={onClear} />
+        <MatchingControls slot={slot} chosen={[...chosen]} onAnswer={onAnswer} onClear={onClear} locked={locked} />
       ) : null}
 
-      <button type="button" onClick={onClear} disabled={answer === null}>
+      {correct?.kind === 'value' ? (
+        <p>
+          <strong>The correct answer:</strong> {correct.value}
+          {correct.unit === undefined ? '' : ` ${correct.unit}`}
+        </p>
+      ) : null}
+      {correct?.kind === 'matches' ? (
+        <div>
+          <strong>The correct matches:</strong>
+          <ul>
+            {correct.matches.map((pair) => (
+              <li key={pair.left}>
+                {pair.left} goes with {pair.right}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <button type="button" onClick={onClear} disabled={answer === null || locked}>
         Clear my answer
       </button>
     </section>
@@ -88,7 +125,7 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear }: Ques
 }
 
 /** Matching is answered as a list of `left:right` pairs, which is how scoring reads it. */
-function MatchingControls({ slot, chosen, onAnswer, onClear }: { readonly slot: SittableSlot; readonly chosen: readonly string[]; readonly onAnswer: QuestionPaneProps['onAnswer']; readonly onClear: () => void }): JSX.Element {
+function MatchingControls({ slot, chosen, onAnswer, onClear, locked }: { readonly slot: SittableSlot; readonly chosen: readonly string[]; readonly onAnswer: QuestionPaneProps['onAnswer']; readonly onClear: () => void; readonly locked: boolean }): JSX.Element {
   const left = slot.item.matchingLeft ?? [];
   const right = slot.item.matchingRight ?? [];
   const pairs = new Map(chosen.map((pair) => pair.split(':') as [string, string]));
@@ -98,6 +135,7 @@ function MatchingControls({ slot, chosen, onAnswer, onClear }: { readonly slot: 
         <label key={member.memberId} style={{ display: 'block' }}>
           <ContentRenderer body={body(member.body)} surface="offline" />
           <select
+            disabled={locked}
             value={pairs.get(member.memberId) ?? ''}
             onChange={(event) => {
               const next = new Map(pairs);

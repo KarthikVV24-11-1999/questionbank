@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ResponseEvent } from '@questionbank/attempt-engine';
+import { slotCheckSchema } from '../api/schemas.js';
 import type { KeyValueStore } from './ports.js';
 
 /**
@@ -44,6 +45,8 @@ const recordSchema = z
     events: z.array(eventSchema),
     acknowledgedIds: z.array(z.string()),
     rejectedIds: z.array(z.string()),
+    /** The questions of a practice run the learner has checked, and what the server said of each (ADR-0066): kept with the attempt so a reload does not unlock one. Absent from a record written before checking existed. */
+    checks: z.array(slotCheckSchema).optional(),
   })
   .strict();
 

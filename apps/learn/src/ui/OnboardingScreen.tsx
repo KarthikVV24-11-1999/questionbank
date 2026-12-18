@@ -1,10 +1,14 @@
 import type { FormEvent, JSX } from 'react';
+import type { AssessmentApi } from '../api/assessment-api.js';
 import type { ProfileApi } from '../api/learning-api.js';
 import type { ExamChoicesDto, LearnerProfileDto, OnboardingStep, ProfileChange, ScopeOptionsDto } from '../api/learning-schemas.js';
 import { mergeChange, sendDraft, withDraft, type DraftStore, type Standing } from '../onboarding/draft.js';
 import { sentDraft, stepCompleted } from '../onboarding/onboarding-events.js';
 import { TOKENS } from '../tokens.js';
+import { pinsOf } from '../home/exam-pins.js';
+import { DIAGNOSTIC_LENGTH } from '../practice/start-practice.js';
 import { ChapterPicker } from './ChapterPicker.js';
+import { DiagnosticButton } from './DiagnosticButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote, useSubmit } from './use-remote.js';
 
@@ -39,7 +43,7 @@ const CLASSES: ReadonlyArray<readonly ['class_11' | 'class_12' | 'repeater', str
 const SAVED_HERE = 'Saved on this device. It will be sent when you are back online.';
 
 /** `edit: 'coverage'` opens the chapters again for a learner who has already given them. A scope the syllabus has moved on from (`needs_review`) opens them without being asked. */
-export function OnboardingScreen({ profiles, drafts, edit = null, context, onOpen }: { readonly profiles: ProfileApi; readonly drafts: DraftStore; readonly edit?: 'coverage' | null; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
+export function OnboardingScreen({ profiles, drafts, assessment, edit = null, mailSent = false, context, onOpen }: { readonly profiles: ProfileApi; readonly drafts: DraftStore; readonly assessment: Pick<AssessmentApi, 'createDiagnosticAttempt' | 'startAttempt'>; readonly edit?: 'coverage' | null; readonly mailSent?: boolean; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
   const loaded = useRemote<Loaded>(async () => {
     const openedAtMs = context.analytics.nowMs();
     // Anything waiting is sent before the screen is drawn, so that what is shown is what the server holds.
@@ -80,9 +84,10 @@ export function OnboardingScreen({ profiles, drafts, edit = null, context, onOpe
     <main aria-label="About you" style={{ padding: TOKENS.spaceMedium }}>
       <h1>About you</h1>
       <p>A few questions so we can start you in the right place. You can skip all of them and use everything.</p>
+      {mailSent ? <p role="note">We have sent a link to confirm your email address. It can wait; nothing here needs it.</p> : null}
       {loaded.status === 'loading' ? <p role="status">One moment…</p> : null}
       {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
-      {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} /> : null}
+      {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
       {save.failure === null ? null : <p role="alert">{save.failure}</p>}
       <p>
         <a href={home} onClick={(event) => (event.preventDefault(), skip.go(undefined))}>
@@ -93,7 +98,7 @@ export function OnboardingScreen({ profiles, drafts, edit = null, context, onOpe
   );
 }
 
-function Step({ loaded, coverageHref, save, busy }: { readonly loaded: Loaded; readonly coverageHref: string; readonly save: (step: OnboardingStep, form: FormData, read: (form: FormData) => ProfileChange) => void; readonly busy: boolean }): JSX.Element {
+function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }: { readonly loaded: Loaded; readonly coverageHref: string; readonly save: (step: OnboardingStep, form: FormData, read: (form: FormData) => ProfileChange) => void; readonly busy: boolean; readonly assessment: Pick<AssessmentApi, 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
   const { standing } = loaded;
   const waiting = loaded.draft !== null && Object.keys(loaded.draft).length > 0;
   const submit = (step: OnboardingStep, read: (form: FormData) => ProfileChange) => (event: FormEvent<HTMLFormElement>) => {
@@ -194,9 +199,13 @@ function Step({ loaded, coverageHref, save, busy }: { readonly loaded: Loaded; r
   }
 
   return (
-    <section aria-label="All set">
-      <p role="status">You are all set.</p>
+    <section aria-label="Start with a check">
+      <h2>Let's see where you stand</h2>
+      <p role="status">
+        This is a check of {DIAGNOSTIC_LENGTH} questions across the chapters you have studied. There is no timer, and nothing in it counts against you: it only shows us, and then you, which topics need work.
+      </p>
       {waitingNote}
+      <DiagnosticButton exam={pinsOf(loaded.profile)} assessment={assessment} context={context} onOpen={onOpen} />
       <p>
         <a href={coverageHref}>Change what you have studied</a>
       </p>

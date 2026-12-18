@@ -93,3 +93,25 @@ export const slotCheckSchema = z.object({
 });
 export type SlotCheckDto = z.infer<typeof slotCheckSchema>;
 export type Verdict = SlotCheckDto['outcome'];
+
+/**
+ * A question's solution as the server serves it once the question is checked (FRS 277, ADR-0066): sections in reading order, the authored bodies left as the content renderer takes them.
+ * `why_wrong` comes first when there is one, then the method, then other approaches; `full` depth adds the first and the last.
+ */
+export const slotSolutionSchema = z.object({
+  attemptId: z.string(),
+  slotId: z.string(),
+  itemVersionId: z.string(),
+  solutionVersionId: z.string(),
+  depth: z.enum(['basic', 'full']),
+  sections: z.array(
+    z.object({
+      kind: z.enum(['why_wrong', 'method', 'alternate']),
+      label: z.string().optional(),
+      applicabilityNote: z.string().optional(),
+      analyses: z.array(z.object({ optionId: z.string(), explanation: z.unknown() })).optional(),
+      steps: z.array(z.object({ ordinal: z.number().int(), body: z.unknown(), conceptRefs: z.array(z.string()) })).optional(),
+    }),
+  ),
+});
+export type SlotSolutionDto = z.infer<typeof slotSolutionSchema>;

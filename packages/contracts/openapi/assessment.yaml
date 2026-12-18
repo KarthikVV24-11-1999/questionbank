@@ -475,11 +475,11 @@ paths:
     get:
       operationId: getSlotSolution
       x-handler: GetSlotSolution
-      summary: The worked solution for one question, once you have answered it or skipped it
+      summary: The worked solution for one question, once you have checked it
       description: |
         **The first learner surface that carries a solution, and it carries one only behind the effort gate** (FRS 277). A slot's
-        solution opens when that slot has an answer or a skip on record, never because another slot does; for a mock it also waits for
-        submission. Before that the answer is `412` with reason `SOLUTION_NOT_RELEASED`, which is the same whether or not the question
+        solution opens when that slot's answer has been checked (`POST .../check`, ADR-0066), never because another slot is; for a mock it
+        opens at submission and not before. Before that the answer is `412` with reason `SOLUTION_NOT_RELEASED`, which is the same whether or not the question
         has a solution. Someone else's attempt, or a slot that is not in it, is `404`.
 
         The sections come in reading order: why the tempting wrong answers are wrong, then the method, then any other approach. The

@@ -16,7 +16,7 @@ export interface ScreenContext {
 export type Screen =
   | { readonly practice: string }
   | { readonly report: string }
-  | { readonly onboarding: true | 'coverage' }
+  | { readonly onboarding: true | 'coverage'; readonly mailSent?: true }
   | { readonly map: true }
   | { readonly topic: string; readonly from?: number }
   | Record<string, never>;
@@ -26,7 +26,11 @@ export function screenHref(screen: Screen): string {
   const params = new URLSearchParams();
   if ('practice' in screen) params.set('practice', screen.practice);
   if ('report' in screen) params.set('report', screen.report);
-  if ('onboarding' in screen) params.set('onboarding', screen.onboarding === true ? '1' : screen.onboarding);
+  if ('onboarding' in screen) {
+    params.set('onboarding', screen.onboarding === true ? '1' : screen.onboarding);
+    // said once, on the first screen after an account is made: a confirmation link was sent and can wait
+    if (screen.mailSent === true) params.set('mail', '1');
+  }
   if ('map' in screen) params.set('map', '1');
   if ('topic' in screen) {
     params.set('topic', screen.topic);

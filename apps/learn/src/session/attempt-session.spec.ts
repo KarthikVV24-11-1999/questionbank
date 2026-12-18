@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attemptDto, attemptWithLogDto, aRig, stored, type MemoryRecords } from '../testing/fakes.js';
 import type { SessionRecord } from './persistence.js';
-import { AttemptSession } from './attempt-session.js';
+import { AttemptSession, OFFLINE_CHECK } from './attempt-session.js';
 
 const START = {
   formId: 'form-1',
@@ -576,5 +576,114 @@ describe('resuming with no server to ask (D67)', () => {
     first.clock.advance(3 * 3_600_000);
     await session.pump(); // the local timer is out; the server is asked and says time remains
     expect((await stored(first, 'att-1'))!.serverOffsetMs).toBe(Date.parse('2026-10-21T10:30:00.000Z') - Date.parse('2026-10-21T10:00:00.000Z'));
+  });
+});
+
+describe('checking a question of a practice run (Track P, ADR-0066)', () => {
+  const answered = async () => {
+    const rig = begin();
+    rig.session.goTo('q1');
+    rig.session.select('q1', 'c');
+    await rig.session.saved();
+    return rig;
+  };
+
+  it('sends every answer first, then asks for the check, locks the question and keeps the check with the record', async () => {
+    const rig = await answered();
+    rig.transport.verdicts.set('q1', 'incorrect');
+    const told = await rig.session.check('q1');
+    expect(told).toMatchObject({ slotId: 'q1', outcome: 'incorrect', answer: 'c', correct: { kind: 'options', optionIds: ['b'] } });
+    expect(rig.transport.sends.flat().length).toBeGreaterThan(0);
+    expect(rig.session.getSnapshot().checks['q1']).toEqual(told);
+    await rig.session.saved();
+    expect((await stored(rig, 'att-1'))!.checks).toEqual([told]);
+  });
+
+  it('takes no further answer, clearing or skip for a checked question, and still takes a visit and a flag', async () => {
+    const rig = await answered();
+    await rig.session.check('q1');
+    const before = rig.session.getSnapshot().projection.slots.find((slot) => slot.slot === 'q1')!.answerChanges;
+    rig.session.select('q1', 'a');
+    rig.session.clear('q1');
+    rig.session.skip('q1');
+    expect(rig.session.getSnapshot().projection.slots.find((slot) => slot.slot === 'q1')).toMatchObject({ answer: 'c', answerChanges: before });
+    rig.session.flag('q1', true);
+    expect(rig.session.isFlagged('q1')).toBe(true);
+  });
+
+  it('is not asked twice: a checked question gives back what it was told', async () => {
+    const rig = await answered();
+    const first = await rig.session.check('q1');
+    const calls = rig.transport.checked.size;
+    expect(await rig.session.check('q1')).toBe(first);
+    expect(rig.transport.checked.size).toBe(calls);
+  });
+
+  it('with the answer not yet sent, says it is saved and locks nothing: nothing is asked of the server', async () => {
+    const rig = await answered();
+    rig.transport.online = false;
+    await expect(rig.session.check('q1')).rejects.toThrow(OFFLINE_CHECK);
+    expect(rig.session.getSnapshot().checks).toEqual({});
+    rig.session.select('q1', 'a');
+    expect(rig.session.getSnapshot().projection.slots.find((slot) => slot.slot === 'q1')?.answer).toBe('a');
+  });
+
+  it('does not ask the server to judge an answer it was not given: it is never checked while sends are not getting through, though the check itself would be', async () => {
+    const rig = await answered();
+    rig.transport.acknowledgeNothing = true;
+    await expect(rig.session.check('q1')).rejects.toThrow(OFFLINE_CHECK);
+    expect(rig.transport.checked.size).toBe(0);
+    expect(rig.session.getSnapshot().checks).toEqual({});
+  });
+
+  it('says the same when the server cannot be reached for the check itself, or is failing, and gives the server\'s own words when it refuses', async () => {
+    const rig = await answered();
+    rig.transport.checkFailures.push(new TypeError('Failed to fetch'));
+    await expect(rig.session.check('q1')).rejects.toThrow(OFFLINE_CHECK);
+    rig.transport.checkFailures.push(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await expect(rig.session.check('q1')).rejects.toThrow(OFFLINE_CHECK);
+    rig.transport.checkFailures.push(Object.assign(new Error('the run is a mock'), { problem: { status: 422 } }));
+    await expect(rig.session.check('q1')).rejects.toThrow('the run is a mock');
+    rig.transport.checkFailures.push('not an error' as unknown as Error);
+    await expect(rig.session.check('q1')).rejects.toThrow('This question could not be checked.');
+    expect(rig.session.getSnapshot().checks).toEqual({});
+  });
+
+  it('refuses to check once the run is finished', async () => {
+    const rig = await answered();
+    await rig.session.submit('manual');
+    await expect(rig.session.check('q1')).rejects.toThrow('This run is finished');
+  });
+
+  it('knows a question the server says was checked elsewhere is final, fetches the check when it can, and until then keeps it locked', async () => {
+    const first = await answered();
+    await first.session.check('q1');
+    await first.session.saved();
+    const record = (await stored(first, 'att-1'))!;
+    const bare = { ...record, checks: undefined } as unknown as SessionRecord;
+    const reloaded = aRig();
+    reloaded.transport.checked.set('q1', record.checks![0]!);
+    reloaded.transport.online = false;
+    const resumed = AttemptSession.resume({ record: bare, server: attemptWithLogDto({ checkedSlotIds: ['q1'] }) }, reloaded.ports);
+    expect(resumed.getSnapshot().locked).toEqual(['q1']);
+    resumed.select('q1', 'a');
+    expect(resumed.getSnapshot().projection.slots.find((slot) => slot.slot === 'q1')?.answer).toBe('c');
+    await resumed.pump();
+    expect(resumed.getSnapshot().locked).toEqual(['q1']);
+    reloaded.transport.online = true;
+    await resumed.pump();
+    expect(resumed.getSnapshot()).toMatchObject({ locked: [], checks: { q1: record.checks![0] } });
+  });
+
+  it('resumes a record with its checks, locked, and with no server to ask', async () => {
+    const first = await answered();
+    const told = await first.session.check('q1');
+    await first.session.saved();
+    const record = (await stored(first, 'att-1'))!;
+    const reloaded = aRig();
+    const resumed = AttemptSession.resume({ record: { ...record, serverOffsetMs: 0 }, server: null }, reloaded.ports);
+    expect(resumed.getSnapshot().checks['q1']).toEqual(told);
+    resumed.clear('q1');
+    expect(resumed.getSnapshot().projection.slots.find((slot) => slot.slot === 'q1')?.answer).toBe('c');
   });
 });

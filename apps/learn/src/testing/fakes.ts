@@ -2,7 +2,7 @@ import type { AssessmentApi, DiagnosticRequest, PracticeRequest } from '../api/a
 import type { LearningApi } from '../api/learning-api.js';
 import type { ConceptEvidenceDto, ConceptMapDto, DiagnosticReportDto, NamedConceptDto, PaceAnalyticsDto, ReviewPlanDto } from '../api/learning-schemas.js';
 import { TOPICS } from './learning-fixtures.js';
-import type { AttemptDto, AttemptWithLogDto, ResultDto, SlotCheckDto, Verdict } from '../api/schemas.js';
+import type { AttemptDto, AttemptWithLogDto, ResultDto, SlotCheckDto, SlotSolutionDto, Verdict } from '../api/schemas.js';
 import type { PackageResponse, SigningKey } from '../package/load.js';
 import { assembleRecord, saveRecord, type EventRow, type RecordChange, type RecordStore, type SessionRecord, type StoredAttempt } from '../session/persistence.js';
 import type { AttemptTransport, KeyValueStore, MonotonicClock, SessionPorts, WallClock } from '../session/ports.js';
@@ -156,9 +156,39 @@ export class FakeTransport implements AttemptTransport {
     return attemptDto({ state: 'submitted', submission: { reason, submittedAt: '2026-10-21T11:30:00.000Z', pastDeadline: false } });
   }
 
+  /** How often the result was asked for, and at what readings of the monotonic clock a test records. */
+  resultAsks = 0;
   async getResult(): Promise<ResultDto> {
+    this.resultAsks += 1;
     if (this.resultAnswer instanceof Error) throw this.resultAnswer;
     return this.resultAnswer;
+  }
+
+  /** What the server says of a slot it is asked to check, by slot; a slot not named is `correct`, with the right answer `b`. */
+  readonly verdicts = new Map<string, Verdict>();
+  readonly rightAnswers = new Map<string, SlotCheckDto['correct']>();
+  /** The slots checked, in order, and what each was told: a second check returns what the first did, as the server does. */
+  readonly checked = new Map<string, SlotCheckDto>();
+  /** What the server held of the slot when it was checked: set by a test that sends nothing but wants an answer judged. */
+  readonly checkFailures: Error[] = [];
+  async checkSlot(attemptId: string, slotId: string): Promise<SlotCheckDto> {
+    if (!this.online) throw new TypeError('network unreachable');
+    const failure = this.checkFailures.shift();
+    if (failure !== undefined) throw failure;
+    const prior = this.checked.get(slotId);
+    if (prior !== undefined) return prior;
+    const events = [...this.stored.values()] as { slot: string; kind: string; answer?: SlotCheckDto['answer'] }[];
+    const last = events.filter((event) => event.slot === slotId && ['select', 'change', 'clear'].includes(event.kind)).at(-1);
+    const answer = last === undefined || last.kind === 'clear' ? null : (last.answer ?? null);
+    const told: SlotCheckDto = {
+      attemptId,
+      slotId,
+      outcome: answer === null ? 'unattempted' : (this.verdicts.get(slotId) ?? 'correct'),
+      answer,
+      correct: this.rightAnswers.get(slotId) ?? { kind: 'options', optionIds: ['b'] },
+    };
+    this.checked.set(slotId, told);
+    return told;
   }
 }
 
@@ -248,6 +278,20 @@ export class FakeApi implements AssessmentApi {
   }
   /** What the fake server holds as each slot's answer, for the check to echo. */
   readonly answers = new Map<string, string | number | (string | number)[] | null>();
+  /** What the fake server serves as each slot's solution, by slot and depth; a slot or depth not named is refused with the error in `solutionFailure`, if set, or is a 404. */
+  readonly solutions = new Map<string, Partial<Record<'basic' | 'full', SlotSolutionDto>>>();
+  readonly solutionAsked: string[] = [];
+  /** When set, a solution at this depth is refused with this failure (a 402 for `full`, say), whatever is held. */
+  readonly solutionFailures: Partial<Record<'basic' | 'full', Error>> = {};
+  async getSlotSolution(attemptId: string, slotId: string, depth: 'basic' | 'full'): Promise<SlotSolutionDto> {
+    this.calls.push('getSlotSolution');
+    this.solutionAsked.push(`${slotId}:${depth}`);
+    const failure = this.solutionFailures[depth];
+    if (failure !== undefined) throw failure;
+    const held = this.solutions.get(slotId)?.[depth];
+    if (held === undefined) throw Object.assign(new Error('there is no solution for this question'), { status: 404 });
+    return held;
+  }
   readonly grown: { attemptId: string; count: number }[] = [];
   /** When set, adding questions fails with this. */
   growFailure: Error | null = null;

@@ -94,7 +94,8 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByLabel('Email address').fill(address);
       await page.getByLabel('Choose a password').fill(PASSWORD);
       await page.getByRole('button', { name: 'Create account' }).click();
-      await heading('Check your mail');
+      // signed in by creating it, so the next thing is the exam question and not a request to go to mail (Track P)
+      await page.getByRole('form', { name: 'Your exam' }).waitFor({ timeout: WAIT });
     });
     const message = await timed('read the link from the message', () => messageFor(address));
     const link = /Or open (\S+)/u.exec(message)?.[1];
@@ -122,7 +123,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByRole('form', { name: 'What you have studied' }).waitFor({ timeout: WAIT });
       await page.getByRole('checkbox', { name: 'Physics', exact: true }).check();
       await page.getByRole('button', { name: 'Continue' }).click();
-      await page.getByRole('region', { name: 'All set' }).waitFor({ timeout: WAIT });
+      await page.getByRole('region', { name: 'Start with a check' }).waitFor({ timeout: WAIT });
     });
     await timed('sign out', async () => {
       await page.goto(`${BASE}/`);

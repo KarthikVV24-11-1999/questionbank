@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bootPractice } from '../bootstrap.js';
-import { aRig, attemptWithLogDto, FakeApi } from '../testing/fakes.js';
+import { aRig, attemptWithLogDto, FakeApi, FakeLearningApi } from '../testing/fakes.js';
 import { aRunDocument, aSigner, encode, slotIds } from '../testing/signed-package.js';
 import { PracticeScreen } from './PracticeScreen.js';
 import { expectNoDomainVocabulary } from '../testing/vocabulary.js';
@@ -11,6 +11,7 @@ import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
 import { createVerdictReporter } from '../practice/verdict-events.js';
 import { QUESTIONS_ADDED } from './PracticeScreen.js';
 import { GaveUpWaiting } from '../api/within-time.js';
+import { concept, pace, plan, scheduled, TAXONOMY } from '../testing/learning-fixtures.js';
 
 afterEach(cleanup);
 
@@ -22,8 +23,14 @@ const signedRun = () => {
 };
 const RUN = attemptWithLogDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, state: 'in_progress', slotCount: 3, selectionStrategy: 'filtered' });
 
-function sit(over: { api?: FakeApi } = {}) {
+function sit(over: { api?: FakeApi; learning?: FakeLearningApi; disk?: ReturnType<typeof aRig>['records'] } = {}) {
   const rig = aRig();
+  // a page opened over a disk another page wrote: what a reload finds
+  if (over.disk !== undefined) {
+    for (const [id, meta] of over.disk.attempts) rig.records.attempts.set(id, meta);
+    for (const [id, rows] of over.disk.rows) rig.records.rows.set(id, new Map(rows));
+    rig.records.activeId = over.disk.activeId;
+  }
   const events = analyticsRig();
   const opened = vi.fn();
   let booted: Awaited<ReturnType<typeof bootPractice>> | null = null;
@@ -32,6 +39,7 @@ function sit(over: { api?: FakeApi } = {}) {
     api.practicePackageResponse = signedRun();
     api.stored = RUN;
   }
+  const learning = over.learning ?? new FakeLearningApi();
   const ticks: Array<() => void> = [];
   let online: () => void = () => undefined;
   const view = render(
@@ -40,12 +48,13 @@ function sit(over: { api?: FakeApi } = {}) {
       every={(_ms, fn) => (ticks.push(fn), () => undefined)}
       onOnline={(fn) => ((online = fn), () => undefined)}
       assessment={api}
+      learning={learning}
       attemptId="run-1"
       told={createVerdictReporter(events.analytics, 'run-1')}
       onOpen={opened}
     />,
   );
-  return { view, rig, api, events, opened, session: () => (booted as Extract<NonNullable<typeof booted>, { kind: 'ready' }>).session, pump: () => act(async () => void (await Promise.all(ticks.map((tick) => tick())))), comeBack: () => act(async () => online()) };
+  return { view, rig, api, learning, events, opened, session: () => (booted as Extract<NonNullable<typeof booted>, { kind: 'ready' }>).session, pump: () => act(async () => void (await Promise.all(ticks.map((tick) => tick())))), comeBack: () => act(async () => online()) };
 }
 
 describe('the practice run is sat (M8-24, D87)', () => {
@@ -136,228 +145,449 @@ describe('the practice run is sat (M8-24, D87)', () => {
   });
 });
 
-describe('the learner is told how an answer came out, and can add questions (M8-33, closes D111)', () => {
-  const answerFirst = async (kit: ReturnType<typeof sit>, option = /option b/iu) => {
+const text = (value: string) => ({
+  schemaVersion: 1,
+  blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value, marks: [] }] }],
+});
+/** The solution the server serves for the first question, with an analysis for option c (the trap), one for option d, a method and another approach. */
+const aSolution = (depth: 'basic' | 'full', slot: string = slotIds[0]!) => ({
+  attemptId: 'run-1',
+  slotId: slot,
+  itemVersionId: 'v',
+  solutionVersionId: 's',
+  depth,
+  sections: [
+    ...(depth === 'full'
+      ? [
+          {
+            kind: 'why_wrong' as const,
+            analyses: [
+              {
+                optionId: 'c',
+                explanation: text('TRAP-C: it is tempting to add where you should multiply.'),
+              },
+              {
+                optionId: 'd',
+                explanation: text('TRAP-D: the units were dropped.'),
+              },
+            ],
+          },
+        ]
+      : []),
+    {
+      kind: 'method' as const,
+      steps: [
+        {
+          ordinal: 1,
+          body: text('METHOD-STEP: multiply the two.'),
+          conceptRefs: [],
+        },
+      ],
+    },
+    ...(depth === 'full'
+      ? [
+          {
+            kind: 'alternate' as const,
+            label: 'By symmetry',
+            steps: [
+              {
+                ordinal: 1,
+                body: text('ALTERNATE-STEP: use symmetry.'),
+                conceptRefs: [],
+              },
+            ],
+          },
+        ]
+      : []),
+  ],
+});
+
+describe('a learner checks an answer, and is then shown what it needs (Track P, P-2; ADR-0066)', () => {
+  const answerFirst = async (kit: ReturnType<typeof sit>, option = /option c/iu) => {
     await userEvent.click(await screen.findByRole('radio', { name: option }));
     await kit.rig.records.settle();
   };
-
-  it('says right or wrong, the one word the server gave, once the answer has been sent, and nothing about marks or the key', async () => {
-    const kit = sit();
-    kit.api.verdicts.set(slotIds[0]!, 'correct');
-    await answerFirst(kit);
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const check = async (kit: ReturnType<typeof sit>) => {
+    await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
     await kit.pump();
-    expect(await screen.findByText('Right')).toBeInTheDocument();
-    expect(kit.api.feedbackAsked).toEqual([`run-1:${slotIds[0]}`]);
-    expect(screen.queryByText(/mark|\+4|correct answer|solution/iu)).toBeNull();
-    cleanup();
+  };
 
-    const wrong = sit();
-    wrong.api.verdicts.set(slotIds[0]!, 'incorrect');
-    await answerFirst(wrong);
-    await wrong.pump();
-    expect(await screen.findByText('Wrong')).toBeInTheDocument();
-  });
-
-  it('does not ask about an answer the server has not got: it says the answer is saved on this device, and asks when it has been sent', async () => {
+  it('says nothing when an answer is chosen or changed, and asks the server nothing: no word, no call', async () => {
     const kit = sit();
     await answerFirst(kit);
-    expect(await screen.findByText('Your answer is saved on this device. It is marked once it has been sent.')).toBeInTheDocument();
-    expect(kit.api.feedbackAsked).toEqual([]);
     await kit.pump();
-    expect(await screen.findByText('Right')).toBeInTheDocument();
-    expect(kit.api.feedbackAsked).toHaveLength(1);
-  });
-
-  it('with the network refused, says the answer is saved and will be marked, never a verdict, and the run stays usable', async () => {
-    const kit = sit();
-    kit.rig.transport.online = false;
-    kit.api.feedbackFailure = new TypeError('Failed to fetch');
-    await answerFirst(kit);
-    await kit.pump();
-    expect(screen.queryByText('Right')).toBeNull();
-    expect(screen.queryByText('Wrong')).toBeNull();
-    expect(screen.queryByText('Checking your answer…')).toBeNull();
-    expect(screen.getByRole('note')).toHaveTextContent('saved');
-    // and the learner can go on: another question, another answer, and the end
-    await userEvent.click(screen.getByRole('button', { name: /^Question 2/u }));
-    await userEvent.click(await screen.findByRole('radio', { name: /option c/iu }));
+    await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
     await kit.rig.records.settle();
-    expect(await screen.findByRole('button', { name: 'Finish run' })).toBeEnabled();
-  });
-
-  it('with the verdict refused after the answer was sent, says the same, in the same words, and does not wait', async () => {
-    const kit = sit();
-    kit.api.feedbackFailure = new TypeError('Failed to fetch');
-    await answerFirst(kit);
     await kit.pump();
-    expect(await screen.findByText('Your answer is saved. It is marked when you are back online, and in your result when you finish.')).toBeInTheDocument();
-    expect(screen.queryByText('Checking your answer…')).toBeNull();
+    expect(screen.queryByText(/that is right|common trap|correct answer|your answer,/iu)).toBeNull();
+    expect(kit.rig.transport.checked.size).toBe(0);
+    expect(kit.api.solutionAsked).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Check answer' })).toBeEnabled();
     expect(screen.getByRole('radio', { name: /option b/iu })).toBeEnabled();
   });
 
-  it('says an answer the server could not judge is marked when the run is scored, and says nothing for an answer that was cleared', async () => {
+  it('sends every answer first, then checks: the server is asked only once it holds what it will judge', async () => {
     const kit = sit();
-    kit.api.verdicts.set(slotIds[0]!, 'indeterminate');
+    kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
     await answerFirst(kit);
-    await kit.pump();
-    expect(await screen.findByText('This one is marked when the run is scored.')).toBeInTheDocument();
+    expect(kit.rig.transport.stored.size).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    expect(await screen.findByText("That's a common trap.")).toBeInTheDocument();
+    expect([...kit.rig.transport.stored.values()].some((event) => (event as { answer?: string }).answer === 'c')).toBe(true);
+    expect([...kit.rig.transport.checked.keys()]).toEqual([slotIds[0]]);
+  });
+
+  it("locks the controls once checked, marks the correct answer and the learner's own in words, and shows why the chosen option is tempting first", async () => {
+    const kit = sit();
+    kit.api.solutions.set(slotIds[0]!, {
+      full: aSolution('full'),
+      basic: aSolution('basic'),
+    });
+    kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
+    await answerFirst(kit);
+    await check(kit);
+    await screen.findByText(/TRAP-C/u);
+    for (const option of ['a', 'b', 'c', 'd'])
+      expect(
+        screen.getByRole('radio', {
+          name: new RegExp(`option ${option}`, 'iu'),
+        }),
+      ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear my answer' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /option b/iu }).closest('label')).toHaveTextContent('The correct answer');
+    expect(screen.getByRole('radio', { name: /option c/iu }).closest('label')).toHaveTextContent('Your answer');
+    expect(screen.getByRole('radio', { name: /option a/iu }).closest('label')).not.toHaveTextContent(/your answer|correct answer/iu);
+    // order: the trap for the chosen option, then the method, then the rest folded away
+    const page = document.body.textContent ?? '';
+    expect(page.indexOf('TRAP-C')).toBeLessThan(page.indexOf('METHOD-STEP'));
+    const folded = screen.getByText('Other options and other approaches').closest('details')!;
+    expect(folded).not.toHaveAttribute('open');
+    expect(folded).toHaveTextContent('TRAP-D');
+    expect(folded).toHaveTextContent('ALTERNATE-STEP');
+    expect(folded).not.toHaveTextContent('TRAP-C');
+    expect(screen.getByRole('button', { name: 'Next question' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finish run' })).toBeNull();
+    expect(kit.api.solutionAsked).toEqual([`${slotIds[0]}:full`]);
+  });
+
+  it('starts at the method when the solution has nothing on the option the learner chose', async () => {
+    const kit = sit();
+    kit.api.solutions.set(slotIds[0]!, { full: aSolution('full') });
+    await answerFirst(kit, /option a/iu);
+    await check(kit);
+    await screen.findByText(/METHOD-STEP/u);
+    expect(screen.queryByText('Why the option you chose is tempting')).toBeNull();
+    // the analyses of the options they did not choose are there, folded away, and not before the method
+    const page = document.body.textContent ?? '';
+    expect(page.indexOf('METHOD-STEP')).toBeLessThan(page.indexOf('TRAP-C'));
+    expect(screen.getByText('Other options and other approaches').closest('details')).toHaveTextContent('TRAP-C');
+  });
+
+  it('falls back to the basic depth when the full one is refused, and says plainly when there is no solution at all', async () => {
+    const kit = sit();
+    kit.api.solutions.set(slotIds[0]!, { basic: aSolution('basic') });
+    kit.api.solutionFailures.full = Object.assign(new Error('a paid plan'), {
+      problem: { status: 402 },
+    });
+    await answerFirst(kit);
+    await check(kit);
+    await screen.findByText(/METHOD-STEP/u);
+    expect(kit.api.solutionAsked).toEqual([`${slotIds[0]}:full`, `${slotIds[0]}:basic`]);
     cleanup();
 
-    const none = sit();
-    none.api.verdicts.set(slotIds[0]!, 'unattempted');
-    await answerFirst(none);
-    await none.pump();
-    await vi.waitFor(() => expect(none.api.feedbackAsked).toHaveLength(1));
-    expect(screen.queryByText('Right')).toBeNull();
-    expect(screen.queryByText('Wrong')).toBeNull();
-    expect(screen.queryByText('This one is marked when the run is scored.')).toBeNull();
-    expect(screen.queryByRole('note')).toBeNull();
+    const bare = sit();
+    await answerFirst(bare);
+    await check(bare);
+    expect(await screen.findByText('There is no worked solution for this question yet.')).toBeInTheDocument();
   });
 
-  it('says nothing, and asks nothing, about an answer that was cleared', async () => {
+  it('says in words, and that opening the question again asks again, when the solution cannot be fetched; the check stands', async () => {
     const kit = sit();
+    kit.api.solutionFailures.full = new TypeError('Failed to fetch');
     await answerFirst(kit);
-    await kit.pump();
-    await screen.findByText('Right');
-    act(() => kit.session().clear(slotIds[0]!));
-    await kit.pump();
-    expect(screen.queryByText('Right')).toBeNull();
-    expect(screen.queryByRole('note')).toBeNull();
-    expect(kit.api.feedbackAsked).toHaveLength(1);
+    await check(kit);
+    expect(await screen.findByText(/We could not load the explanation just now/u)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /option c/iu })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next question' })).toBeEnabled();
   });
 
-  it('asks again when the answer changes and not when the learner comes back to the question', async () => {
+  it('with no connection, says the answer is saved and can be checked when the connection is back, locks nothing, and checks when it is', async () => {
     const kit = sit();
     await answerFirst(kit);
-    await kit.pump();
-    await screen.findByText('Right');
-    await userEvent.click(screen.getByRole('button', { name: /^Question 2/u }));
-    await userEvent.click(screen.getByRole('button', { name: /^Question 1/u }));
-    await kit.pump();
-    await screen.findByText('Right');
-    expect(kit.api.feedbackAsked).toHaveLength(2);
-    kit.api.verdicts.set(slotIds[0]!, 'incorrect');
-    await userEvent.click(screen.getByRole('radio', { name: /option c/iu }));
+    kit.rig.transport.online = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    expect(await screen.findByRole('note')).toHaveTextContent('Your answer is saved on this device. It can be checked when your connection is back.');
+    expect(screen.getByRole('radio', { name: /option b/iu })).toBeEnabled();
+    expect(kit.rig.transport.checked.size).toBe(0);
+    kit.rig.transport.online = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    expect(await screen.findByRole('button', { name: 'Next question' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /option b/iu })).toBeDisabled();
+  });
+
+  it('offers "Show me the answer" for a question with nothing answered, which is the explicit skip', async () => {
+    const kit = sit();
+    await screen.findByRole('region', { name: 'Question 1' });
+    expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show me the answer' }));
+    expect(await screen.findByText('You asked to see the answer without giving one.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /option b/iu }).closest('label')).toHaveTextContent('The correct answer');
+  });
+
+  it('says an answer the server could not judge is marked when the run is scored', async () => {
+    const kit = sit();
+    kit.rig.transport.verdicts.set(slotIds[0]!, 'indeterminate');
+    await answerFirst(kit);
+    await check(kit);
+    expect(await screen.findByText('This one is marked when the run is scored.')).toBeInTheDocument();
+  });
+
+  it('keeps the check with the attempt on the device: a reload, with no server to ask, finds the question checked and locked', async () => {
+    const kit = sit();
+    kit.api.solutions.set(slotIds[0]!, { full: aSolution('full') });
+    kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
+    await answerFirst(kit);
+    await check(kit);
+    await screen.findByText(/TRAP-C/u);
     await kit.rig.records.settle();
-    await kit.pump();
-    await screen.findByText('Wrong');
-    expect(kit.api.feedbackAsked.length).toBeGreaterThanOrEqual(3);
+    expect(kit.rig.records.peek('run-1')?.checks).toEqual([
+      expect.objectContaining({
+        slotId: slotIds[0],
+        outcome: 'incorrect',
+        correct: { kind: 'options', optionIds: ['b'] },
+      }),
+    ]);
+    cleanup();
+
+    // a second page over the same disk, the server out of reach
+    const gone = new FakeApi(signedRun(), key);
+    gone.practicePackageResponse = signedRun();
+    gone.attemptFailure = new TypeError('Failed to fetch');
+    sit({ api: gone, disk: kit.rig.records });
+    expect(await screen.findByRole('radio', { name: /option c/iu })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /option b/iu }).closest('label')).toHaveTextContent('The correct answer');
   });
 
-  it('shows a learner nothing in our vocabulary while it tells them, and has no accessibility violation', async () => {
+  it('takes no further answer for a checked question: the session makes no event for it, whatever is asked', async () => {
     const kit = sit();
     await answerFirst(kit);
-    await kit.pump();
-    await screen.findByText('Right');
+    await check(kit);
+    await screen.findByRole('button', { name: 'Next question' });
+    await kit.rig.records.settle();
+    const before = [...(kit.rig.records.rows.get('run-1')?.values() ?? [])].length;
+    act(() => {
+      kit.session().select(slotIds[0]!, 'a');
+      kit.session().clear(slotIds[0]!);
+      kit.session().skip(slotIds[0]!);
+    });
+    await kit.rig.records.settle();
+    expect([...(kit.rig.records.rows.get('run-1')?.values() ?? [])].length).toBe(before);
+    expect(
+      kit
+        .session()
+        .getSnapshot()
+        .projection.slots.find((entry) => entry.slot === slotIds[0])?.answer,
+    ).toBe('c');
+  });
+
+  it('goes on to the next question, and on the last offers Finish, which ends the run', async () => {
+    const kit = sit();
+    await answerFirst(kit);
+    await check(kit);
+    await userEvent.click(await screen.findByRole('button', { name: 'Next question' }));
+    expect(await screen.findByRole('region', { name: 'Question 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show me the answer' })).toBeInTheDocument();
+    for (const [index, n] of [
+      [1, 2],
+      [2, 3],
+    ] as const) {
+      await userEvent.click(await screen.findByRole('radio', { name: /option b/iu }));
+      await kit.rig.records.settle();
+      await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+      await screen.findByRole('radio', { name: /option b/iu }).then((radio) => expect(radio).toBeDisabled());
+      if (index === 1) await userEvent.click(await screen.findByRole('button', { name: 'Next question' }));
+      expect(n).toBeGreaterThan(1);
+    }
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish' }));
+    await vi.waitFor(() => expect(kit.rig.transport.submissions).toEqual([{ reason: 'manual', key: 'submission:run-1' }]));
+  });
+
+  it('keeps the palette and the flag while a question is checked', async () => {
+    const kit = sit();
+    await answerFirst(kit);
+    await check(kit);
+    await screen.findByRole('button', { name: 'Next question' });
+    expect(screen.getByRole('button', { name: /^Question 2/u })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Flag for review' })).toBeEnabled();
+  });
+
+  it('shows a learner nothing in our vocabulary once it is checked, and has no accessibility violation', async () => {
+    const kit = sit();
+    kit.api.solutions.set(slotIds[0]!, { full: aSolution('full') });
+    kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
+    await answerFirst(kit);
+    await check(kit);
+    await screen.findByText(/TRAP-C/u);
     expectNoDomainVocabulary(kit.view.container);
     expect((await axe.run(document.body)).violations.map((violation) => violation.id)).toEqual([]);
   });
 
   describe('what it says happened (M8-34, D112)', () => {
-    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-    it('says an item was answered when the learner is told how it came out, with the outcome and what the session knows of the answer', async () => {
+    it('says an item was answered when the learner checks it, with the outcome and what the session knows of the answer, once', async () => {
       const kit = sit();
-      kit.api.verdicts.set(slotIds[0]!, 'incorrect');
+      kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
       await answerFirst(kit);
-      await kit.pump();
-      await screen.findByText('Wrong');
+      await check(kit);
+      await screen.findByText("That's a common trap.");
       await settle();
       expect(kit.events.sent.map((event) => event.event_name)).toEqual(['practice.item_answered']);
-      expect(kit.events.sent[0]).toMatchObject({ payload: { outcome: 'incorrect', answer_changes: 0, was_flagged: false }, context: { attempt_id: 'run-1' } });
+      expect(kit.events.sent[0]).toMatchObject({
+        payload: {
+          outcome: 'incorrect',
+          answer_changes: 0,
+          was_flagged: false,
+        },
+        context: { attempt_id: 'run-1' },
+      });
       expect(typeof kit.events.sent[0]!.payload['time_on_item_ms']).toBe('number');
       expectConforming(kit.events.sent);
     });
 
-    it('says it once for an answer, though the learner comes back to the question and is told again', async () => {
+    it('says nothing for an answer the server could not judge, and nothing for one not checked', async () => {
       const kit = sit();
+      kit.rig.transport.verdicts.set(slotIds[0]!, 'indeterminate');
       await answerFirst(kit);
-      await kit.pump();
-      await screen.findByText('Right');
-      await userEvent.click(screen.getByRole('button', { name: /^Question 2/u }));
-      await userEvent.click(screen.getByRole('button', { name: /^Question 1/u }));
-      await kit.pump();
-      await screen.findByText('Right');
-      await settle();
-      expect(kit.events.sent.filter((event) => event.event_name === 'practice.item_answered')).toHaveLength(1);
-    });
-
-    it('says nothing for an answer it could not be told the outcome of: it does not invent one', async () => {
-      const kit = sit();
-      kit.api.feedbackFailure = new TypeError('Failed to fetch');
-      await answerFirst(kit);
-      await kit.pump();
-      await screen.findByText(/It is marked when you are back online/u);
       await settle();
       expect(kit.events.sent).toEqual([]);
-    });
-
-    it('says nothing for an answer the server could not judge', async () => {
-      const kit = sit();
-      kit.api.verdicts.set(slotIds[0]!, 'indeterminate');
-      await answerFirst(kit);
-      await kit.pump();
+      await check(kit);
       await screen.findByText('This one is marked when the run is scored.');
       await settle();
       expect(kit.events.sent).toEqual([]);
     });
   });
+});
 
-  describe('adding questions to the run', () => {
-    it('asks the server for more, then brings the run up again, which fetches the package it now has', async () => {
-      const kit = sit();
-      await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
-      await vi.waitFor(() => expect(kit.opened).toHaveBeenCalledWith('?practice=run-1'));
-      expect(kit.api.grown).toEqual([{ attemptId: 'run-1', count: 5 }]);
-      expect(QUESTIONS_ADDED).toBe(5);
-    });
+describe('the end of a practice run (Track P, P-3)', () => {
+  const scored = (correctness: [string, string, string]) => ({
+    attemptId: 'run-1',
+    status: 'scored' as const,
+    score: {
+      scoreRecordId: 's',
+      attemptId: 'run-1',
+      generation: 1,
+      totalRaw: '0',
+      totalMaxAvailable: '0',
+      computedAt: 't',
+      sectionScores: [],
+      itemOutcomes: slotIds.map((slotId, i) => ({ slotId, correctness: correctness[i]!, marksAwarded: '0', marksAvailable: '0', ruleAppliedId: 'r' })),
+    },
+  });
+  const finish = async (kit: ReturnType<typeof sit>) => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
+    await vi.waitFor(() => expect(kit.rig.transport.submissions).toHaveLength(1));
+    await kit.pump();
+  };
 
-    it('offers no way to add questions to the diagnostic, which is a fixed length, nor to a run whose strategy the server did not say', async () => {
-      for (const selectionStrategy of ['breadth', null]) {
-        const api = new FakeApi(signedRun(), key);
-        api.practicePackageResponse = signedRun();
-        api.stored = { ...RUN, selectionStrategy };
-        const kit = sit({ api });
-        expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Add more questions' }), String(selectionStrategy)).toBeNull();
-        kit.view.unmount();
-      }
-    });
+  it('shows how many were right, each question with its topic and how it went, the one thing to do next, and the way to where they stand, with no button to press', async () => {
+    const learning = new FakeLearningApi();
+    learning.paces.set('run-1', pace({ attemptId: 'run-1', slots: [{ slotRef: slotIds[0]!, conceptIdentityId: concept(1), outcome: 'correct', pace: 'fast', atLeastMs: 1, atMostMs: 2 }, { slotRef: slotIds[1]!, conceptIdentityId: concept(2), outcome: 'incorrect', pace: 'slow', atLeastMs: 1, atMostMs: 2 }], concepts: [{ conceptIdentityId: concept(1), taxonomyVersionId: TAXONOMY, slowCorrect: 0, slowWrong: 0, fastCorrect: 1, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }, { conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, slowCorrect: 1, slowWrong: 0, fastCorrect: 0, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }] }));
+    learning.plan = plan({ due: [scheduled(2)] });
+    const kit = sit({ learning });
+    kit.rig.transport.resultAnswer = scored(['correct', 'incorrect', 'unattempted']);
+    await finish(kit);
+    await kit.pump();
+    expect(await screen.findByRole('heading', { name: '1 of 3 right' })).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'How each question went' });
+    expect(list).toHaveTextContent('Question 1 · Kinematics: right');
+    expect(list).toHaveTextContent('Question 2 · Ray optics: wrong');
+    expect(list).toHaveTextContent('Question 3: not answered');
+    expect(screen.getByLabelText('What to do next')).toHaveTextContent('Next: practise Ray optics.');
+    expect(screen.getByRole('link', { name: 'See where you stand' })).toHaveAttribute('href', '?map=1');
+    expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
+    expect(screen.queryByText(/out of/u)).toBeNull();
+    expectNoDomainVocabulary(kit.view.container);
+    expect((await axe.run(document.body)).violations.map((violation) => violation.id)).toEqual([]);
+  });
 
-    it('says in words when it cannot, because there is no connection, and the run is as it was and goes on', async () => {
-      const kit = sit();
-      kit.api.growFailure = new TypeError('Failed to fetch');
-      await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('More questions need a connection. Your run is as it was.');
-      expect(kit.opened).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Add more questions' })).toBeEnabled();
-      await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
-      await kit.rig.records.settle();
-    });
+  it('shows the count and the words alone when Learning cannot be read: a failure makes the screen vaguer and not wrong', async () => {
+    const learning = new FakeLearningApi();
+    learning.plan = new TypeError('Failed to fetch');
+    const kit = sit({ learning });
+    kit.rig.transport.resultAnswer = scored(['correct', 'correct', 'incorrect']);
+    await finish(kit);
+    await kit.pump();
+    expect(await screen.findByRole('heading', { name: '2 of 3 right' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'How each question went' })).toHaveTextContent('Question 1: right');
+    expect(screen.queryByLabelText('What to do next')).toBeNull();
+    expect(screen.getByRole('link', { name: 'See where you stand' })).toBeInTheDocument();
+  });
 
-    it('says the same when the server was given up on as slow, which is the connection\'s doing too', async () => {
-      const kit = sit();
-      kit.api.growFailure = new GaveUpWaiting();
-      await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('More questions need a connection. Your run is as it was.');
-    });
+  it('says nothing about where they stand: that is the map\'s to say, and it says "too early" until it can', async () => {
+    const kit = sit();
+    kit.rig.transport.resultAnswer = scored(['correct', 'correct', 'correct']);
+    await finish(kit);
+    await kit.pump();
+    await screen.findByRole('heading', { name: '3 of 3 right' });
+    expect(screen.queryByText(/weak|strong|developing|mastery|percent|%/iu)).toBeNull();
+  });
 
-    it('gives the server\'s own words when it refused, and does not ask the learner to find a connection', async () => {
-      const kit = sit();
-      kit.api.growFailure = Object.assign(new Error('there are no more questions to add'), { problem: { status: 422 } });
-      await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('there are no more questions to add');
-      expect(kit.opened).not.toHaveBeenCalled();
-    });
+});
 
-    it('is not offered once the run is over', async () => {
-      const kit = sit();
-      await userEvent.click(await screen.findByRole('button', { name: 'Finish run' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
-      await screen.findByRole('link', { name: 'Back to what to do next' });
-      expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
-    });
+describe('adding questions to the run', () => {
+  it('asks the server for more, then brings the run up again, which fetches the package it now has', async () => {
+    const kit = sit();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
+    await vi.waitFor(() => expect(kit.opened).toHaveBeenCalledWith('?practice=run-1'));
+    expect(kit.api.grown).toEqual([{ attemptId: 'run-1', count: 5 }]);
+    expect(QUESTIONS_ADDED).toBe(5);
+  });
+
+  it('offers no way to add questions to the diagnostic, which is a fixed length, nor to a run whose strategy the server did not say', async () => {
+    for (const selectionStrategy of ['breadth', null]) {
+      const api = new FakeApi(signedRun(), key);
+      api.practicePackageResponse = signedRun();
+      api.stored = { ...RUN, selectionStrategy };
+      const kit = sit({ api });
+      expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add more questions' }), String(selectionStrategy)).toBeNull();
+      kit.view.unmount();
+    }
+  });
+
+  it('says in words when it cannot, because there is no connection, and the run is as it was and goes on', async () => {
+    const kit = sit();
+    kit.api.growFailure = new TypeError('Failed to fetch');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More questions need a connection. Your run is as it was.');
+    expect(kit.opened).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Add more questions' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
+    await kit.rig.records.settle();
+  });
+
+  it('says the same when the server was given up on as slow, which is the connection\'s doing too', async () => {
+    const kit = sit();
+    kit.api.growFailure = new GaveUpWaiting();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More questions need a connection. Your run is as it was.');
+  });
+
+  it('gives the server\'s own words when it refused, and does not ask the learner to find a connection', async () => {
+    const kit = sit();
+    kit.api.growFailure = Object.assign(new Error('there are no more questions to add'), { problem: { status: 422 } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add more questions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('there are no more questions to add');
+    expect(kit.opened).not.toHaveBeenCalled();
+  });
+
+  it('is not offered once the run is over', async () => {
+    const kit = sit();
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
+    await screen.findByRole('link', { name: 'Back to what to do next' });
+    expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
   });
 });

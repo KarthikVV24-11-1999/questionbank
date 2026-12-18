@@ -1,5 +1,5 @@
 import type { SyncPolicy } from '@questionbank/attempt-engine';
-import type { AttemptDto, AttemptWithLogDto, ResultDto } from '../api/schemas.js';
+import type { AttemptDto, AttemptWithLogDto, ResultDto, SlotCheckDto } from '../api/schemas.js';
 import type { RecordStore, SessionRecord } from './persistence.js';
 
 /**
@@ -27,6 +27,8 @@ export interface AttemptTransport {
   sendEvents(attemptId: string, deviceRef: string, events: readonly unknown[]): Promise<{ readonly acknowledged: readonly string[]; readonly rejected: readonly string[] }>;
   submit(attemptId: string, reason: 'manual' | 'expiry' | 'recovered', idempotencyKey: string): Promise<AttemptDto>;
   getResult(attemptId: string): Promise<ResultDto>;
+  /** Checks a slot of a practice run, which makes its answer final; sending it again returns the same answer (ADR-0066). */
+  checkSlot(attemptId: string, slotId: string): Promise<SlotCheckDto>;
 }
 
 /** `localStorage`, as the analytics buffer and the device's own small facts use it. Not the response log: that is `RecordStore`. */

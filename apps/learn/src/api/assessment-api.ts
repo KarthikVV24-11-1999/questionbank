@@ -1,6 +1,6 @@
 import { createClient, type ApiClient } from '@questionbank/contracts/client';
 import { diagnosticRunBody, practiceRunBody } from '@questionbank/contracts/practice-request';
-import { attemptSchema, attemptWithLogSchema, createdAttemptSchema, ingestReportSchema, resultSchema, signingKeySchema, slotCheckSchema, type AttemptDto, type ResultDto, type SlotCheckDto } from './schemas.js';
+import { attemptSchema, attemptWithLogSchema, createdAttemptSchema, ingestReportSchema, resultSchema, signingKeySchema, slotCheckSchema, slotSolutionSchema, type AttemptDto, type ResultDto, type SlotCheckDto, type SlotSolutionDto } from './schemas.js';
 import type { AttemptTransport } from '../session/ports.js';
 import type { PackageResponse, SigningKey } from '../package/load.js';
 
@@ -17,6 +17,8 @@ export interface AssessmentApi extends AttemptTransport {
   createDiagnosticAttempt(request: DiagnosticRequest, idempotencyKey: string): Promise<AttemptDto>;
   /** Checks one slot of a practice run, which makes its answer final: the word, the answer judged and the right answer (Track P, ADR-0066). Sending it again returns the same answer. */
   checkSlot(attemptId: string, slotId: string): Promise<SlotCheckDto>;
+  /** The solution of a checked question, at the depth asked for (`full` may be refused with 402 where the plan does not hold it). A question not yet checked is 412; one with no solution is 404. */
+  getSlotSolution(attemptId: string, slotId: string, depth: 'basic' | 'full'): Promise<SlotSolutionDto>;
   /** Adds questions to a practice run in progress (M8-33); the run's package changes, and the caller fetches the new one. */
   growPracticeAttempt(attemptId: string, count: number): Promise<AttemptDto>;
   getPackage(formId: string): Promise<PackageResponse>;
@@ -62,6 +64,8 @@ export function createAssessmentApi(client: ApiClient): AssessmentApi {
         })
       ).attempt,
     checkSlot: (attemptId, slotId) => client.request({ method: 'POST', path: attempt(attemptId, `/slots/${encodeURIComponent(slotId)}/check`), responseSchema: slotCheckSchema }),
+    getSlotSolution: (attemptId, slotId, depth) =>
+      client.request({ path: attempt(attemptId, `/slots/${encodeURIComponent(slotId)}/solution`), query: { depth }, responseSchema: slotSolutionSchema }),
     growPracticeAttempt: (attemptId, count) => client.request({ method: 'POST', path: attempt(attemptId, '/practice-items'), body: { count }, responseSchema: attemptSchema }),
     startAttempt: (attemptId) => client.request({ method: 'POST', path: attempt(attemptId, '/start'), responseSchema: attemptSchema }),
     getAttempt: (attemptId) => client.request({ path: attempt(attemptId), responseSchema: attemptWithLogSchema }),

@@ -1,15 +1,21 @@
 import type { AnswerFacts } from '../practice/verdict-events.js';
-import type { Verdict } from '../api/schemas.js';
+import type { SlotSolutionDto, Verdict } from '../api/schemas.js';
+import type { PracticeReview } from '../practice/review.js';
 
 /**
- * What the sitting of a practice run is given beyond a paper's (M8-33): the server's word on an answer, the telling of it to analytics, and the means of adding questions to the run. A paper is given none of
- * them, which is what makes it a paper: its answers are not judged while it is open.
+ * What the sitting of a practice run is given beyond a paper's (M8-33, Track P): the solution of a question once it is checked, the telling of the outcome to analytics, and the means of adding
+ * questions to the run. A paper is given none of them, which is what makes it a paper: its answers are not judged while it is open, and its screen is not changed by any of this.
  */
 export interface PracticeLinks {
-  /** The server's verdict on the answer the slot now holds. Rejects when it cannot be had. */
-  readonly feedback: (slotId: string) => Promise<Verdict>;
-  /** The learner has been told a verdict for an answer: once for each answer, whoever asks how often. */
+  /**
+   * The solution of a question that has been checked, at the depth the plan allows: `full` first, `basic` if it is refused. `null` when the question has none, which the screen says plainly.
+   * Rejects when it cannot be had.
+   */
+  readonly solution: (slotId: string) => Promise<SlotSolutionDto | null>;
+  /** The learner has been told how a checked answer came out: once for each answer, whoever asks how often. */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
+  /** What the end of the run says besides the count: the topic of each question and the one thing to do next (P-3). Never rejects: what cannot be read is left out. */
+  readonly review: () => Promise<PracticeReview>;
   /** Adds questions to the run and brings the screen up on the run as it now is, with the package it now has, verified as the first was. Rejects with words for the learner. Absent for a run that is not added to (the diagnostic is a fixed length). */
   readonly grow?: () => Promise<void>;
 }

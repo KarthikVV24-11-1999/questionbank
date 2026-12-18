@@ -97,10 +97,15 @@ export function RegisterScreen({ identity, waitFor, onOpen }: { readonly identit
       const email = text(form, 'email');
       const password = text(form, 'password');
       await identity.register(email, password);
-      // signed in with what was just chosen, so the next screen can ask for the message again; an address that already had an account is told the same and simply is not signed in
-      await identity.login(email, password).catch(() => undefined);
+      // signed in with what was just chosen; an address that already had an account is told the same as a new one and simply is not signed in
+      return identity.login(email, password).then(
+        () => true,
+        () => false,
+      );
     },
-    () => onOpen(authHref('sent')),
+    // Someone signed in goes straight on to choosing their exam, with one quiet line that the link was sent and can wait (Track P, P-4): the first thing they meet is the product, not a request to
+    // leave it for their mail. Someone who is not signed in has nothing to carry on with, and is told to check their mail, as before.
+    (signedIn) => onOpen(signedIn ? screenHref({ onboarding: true, mailSent: true }) : authHref('sent')),
   );
   return (
     <main aria-label="Create an account" style={page}>

@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
 import type { AssessmentApi } from '../api/assessment-api.js';
+import type { ProfileApi } from '../api/learning-api.js';
+import { loadReview, type ReviewReads } from '../practice/review.js';
 import type { Verdict } from '../api/schemas.js';
 import type { BootResult } from '../bootstrap.js';
 import { unreachable } from '../bootstrap.js';
@@ -15,15 +17,18 @@ import { Root } from './Root.js';
  * What differs is stated, not hidden. A run has no clock, so none is shown and none submits it. It can be put down and picked up (the link above the question), which a paper cannot. It
  * is finished through the attempt routes like a paper, and its result is read the same way and says `pending` until it has been scored.
  *
- * **It tells the learner how an answer came out, and can be added to** (M8-33, closes D111; DEC-M8-20 in docs/IMPLEMENTATION-DECISIONS.md). The verdict is the one word the server serves for an answer it holds; with no
- * connection there is none, and the screen says the answer is saved and will be marked. Adding questions asks the server for more, then brings the run up again, which fetches the package the run now has and verifies it as the first was.
+ * **It checks an answer when the learner asks, and can be added to** (M8-33, closes D111; DEC-M8-20 in docs/IMPLEMENTATION-DECISIONS.md; Track P, ADR-0066). Choosing an answer says nothing; checking one makes it final, and then the
+ * screen shows the right answer, the learner's own, and the solution this file fetches. With no connection a check waits and the answer stays saved. Adding questions asks the server for more, then brings the run up again, which fetches the package the run now has and verifies it as the first was.
  */
 export interface PracticeScreenProps {
   readonly boot: () => Promise<BootResult>;
   readonly every: (ms: number, fn: () => void) => () => void;
   readonly onOnline: (fn: () => void) => () => void;
   readonly onUpdateWanted?: () => void;
-  readonly assessment: Pick<AssessmentApi, 'checkSlot' | 'growPracticeAttempt'>;
+  readonly assessment: Pick<AssessmentApi, 'getSlotSolution' | 'growPracticeAttempt'>;
+  /** What the end of the run reads from Learning: the topic of each question, and what to do next. */
+  readonly learning: ReviewReads;
+  readonly profiles?: Pick<ProfileApi, 'getProfile'>;
   readonly attemptId: string;
   /** The telling of a verdict to analytics, made once for the page (`practice/verdict-events.ts`). */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
@@ -31,13 +36,34 @@ export interface PracticeScreenProps {
   readonly onOpen: (href: string) => void;
 }
 
+/** The HTTP status a client error carries, from the client's own error or a plain one. */
+const statusOf = (error: unknown): number | null => {
+  const carrier = error as { status?: unknown; problem?: { status?: unknown } };
+  const status = carrier.status ?? carrier.problem?.status;
+  return typeof status === 'number' ? status : null;
+};
+
 /** How many questions one tap adds. */
 export const QUESTIONS_ADDED = 5;
 
-export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
+export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
   const practice = {
-    feedback: async (slotId: string) => (await assessment.checkSlot(attemptId, slotId)).outcome,
+    solution: async (slotId: string) => {
+      try {
+        // the full depth says why the option the learner chose is tempting; where the plan does not hold it the server refuses with 402 and the basic depth, which is never withheld, is what is shown
+        try {
+          return await assessment.getSlotSolution(attemptId, slotId, 'full');
+        } catch (error) {
+          if (statusOf(error) !== 402) throw error;
+          return await assessment.getSlotSolution(attemptId, slotId, 'basic');
+        }
+      } catch (error) {
+        if (statusOf(error) === 404) return null;
+        throw error;
+      }
+    },
     told,
+    review: () => loadReview(learning, profiles, attemptId),
     grow: async (): Promise<void> => {
       try {
         await assessment.growPracticeAttempt(attemptId, QUESTIONS_ADDED);

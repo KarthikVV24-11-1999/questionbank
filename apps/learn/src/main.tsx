@@ -124,11 +124,11 @@ const screenContext: ScreenContext = {
   analytics,
 };
 const open = (href: string): void => window.location.assign(href);
-/** How long the screen waits for the server's word on an answer before it says the answer is saved and will be marked: a run is sat with a poor connection, and a verdict is never worth a wait. */
+/** How long the screen waits for the server's solution before it says so: a run is sat with a poor connection, and an explanation is never worth a wait. */
 const VERDICT_WAIT_MS = 6_000;
-/** The two calls a practice run makes while it is open, each given up on if the server is slow. */
+/** The two calls the screen of a practice run makes while it is open, each given up on if the server is slow. */
 const runApi = {
-  checkSlot: (attemptId: string, slotId: string) => withinTime(api.checkSlot(attemptId, slotId), VERDICT_WAIT_MS, waitFor),
+  getSlotSolution: (attemptId: string, slotId: string, depth: 'basic' | 'full') => withinTime(api.getSlotSolution(attemptId, slotId, depth), VERDICT_WAIT_MS, waitFor),
   growPracticeAttempt: (attemptId: string, count: number) => withinTime(api.growPracticeAttempt(attemptId, count), VERDICT_WAIT_MS * 2, waitFor),
 };
 /** Made once for the page, so a question visited twice is told once. */
@@ -190,6 +190,8 @@ function App(): JSX.Element {
         }}
         onUpdateWanted={() => void registration?.update()}
         assessment={runApi}
+        learning={learning}
+        profiles={profiles}
         attemptId={practiceOf}
         told={verdictsTold as NonNullable<typeof verdictsTold>}
         onOpen={open}
@@ -198,7 +200,7 @@ function App(): JSX.Element {
   }
   if (topicOf !== null) return <TopicScreen learning={learning} conceptIdentityId={topicOf} from={Number.parseInt(params.get('from') ?? '0', 10) || 0} context={screenContext} />;
   if (params.get('map') !== null) return <ConceptMapScreen learning={learning} context={screenContext} />;
-  if (onboarding !== null) return <OnboardingScreen profiles={profiles} drafts={drafts} edit={onboarding === 'coverage' ? 'coverage' : null} context={screenContext} onOpen={open} />;
+  if (onboarding !== null) return <OnboardingScreen profiles={profiles} drafts={drafts} assessment={api} edit={onboarding === 'coverage' ? 'coverage' : null} mailSent={params.get('mail') === '1'} context={screenContext} onOpen={open} />;
   return <HomeScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} />;
 }
 

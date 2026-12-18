@@ -1,15 +1,17 @@
 import { useEffect, useState, type JSX } from 'react';
+import type { SlotCheckDto } from '../api/schemas.js';
 import type { AttemptSession } from '../session/attempt-session.js';
 import type { Paper, SittableSlot } from '../package/types.js';
 import { TOKENS } from '../tokens.js';
 import { Palette } from './Palette.js';
 import type { PracticeLinks } from './practice-links.js';
 import { QuestionPane } from './QuestionPane.js';
+import { PracticeResult } from './PracticeResult.js';
 import { ResultPane } from './ResultPane.js';
 import { SyncIndicator } from './SyncIndicator.js';
 import { TimerBadge } from './TimerBadge.js';
 import { useSession } from './use-session.js';
-import { Verdict } from './Verdict.js';
+import { AfterCheck } from './AfterCheck.js';
 import { useAction } from './use-remote.js';
 
 /**
@@ -24,7 +26,7 @@ export interface LearnAppProps {
   readonly form: Paper;
   /** Where a practice run is put down: given, the screen offers the way off it and back (a paper has none, and the only way off it is to submit). */
   readonly leaveHref?: string;
-  /** Given for a practice run, whose answers are judged while it is open and which can be added to; a paper has none of it. */
+  /** Given for a practice run, whose questions are checked one at a time and which can be added to; a paper has none of it, and its screen is the same with or without this file's practice parts. */
   readonly practice?: PracticeLinks;
   /** Called on a timer by the host to say time has passed; the app only asks for it. */
   readonly onPump?: () => void;
@@ -45,19 +47,32 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
   }, []);
 
   if (snapshot.phase === 'submitted') {
+    const back =
+      leaveHref === undefined ? null : (
+        <p style={{ padding: TOKENS.spaceMedium }}>
+          <a href={leaveHref}>Back to what to do next</a>
+        </p>
+      );
+    // a practice run's scored result is its own screen (P-3); a paper's result, and any result still on its way, is the one a paper has always had
+    if (practice !== undefined && snapshot.result?.status === 'scored') {
+      return (
+        <main aria-label="Your run">
+          <PracticeResult result={snapshot.result} slots={slots} practice={practice} />
+          {back}
+        </main>
+      );
+    }
     return (
       <>
-        <ResultPane result={snapshot.result} onRefresh={() => void session.refreshResult()} />
-        {leaveHref === undefined ? null : (
-          <p style={{ padding: TOKENS.spaceMedium }}>
-            <a href={leaveHref}>Back to what to do next</a>
-          </p>
-        )}
+        <ResultPane result={snapshot.result} stopped={snapshot.resultStopped} onRefresh={() => void session.refreshResult()} />
+        {back}
       </>
     );
   }
 
   const current = slots.find((slot) => slot.slotId === snapshot.currentSlot) ?? null;
+  const checked = current === null ? undefined : snapshot.checks[current.slotId];
+  const next = current === null ? null : (slots[slots.findIndex((slot) => slot.slotId === current.slotId) + 1] ?? null);
   const submitting = snapshot.phase === 'submitting';
 
   return (
@@ -86,9 +101,34 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
               answer={answers.get(current.slotId)?.answer ?? null}
               onAnswer={(answer) => session.select(current.slotId, answer)}
               onClear={() => session.clear(current.slotId)}
+              {...(practice !== undefined && (checked !== undefined || snapshot.locked.includes(current.slotId)) ? { locked: true } : {})}
+              {...(practice !== undefined && checked !== undefined ? { correct: checked.correct } : {})}
             />
           )}
-          {practice === undefined || current === null ? null : <Judged practice={practice} slotId={current.slotId} answered={answers.get(current.slotId)} saved={snapshot.pending === 0 && snapshot.unsaved === 0} />}
+          {practice === undefined || current === null ? null : checked === undefined ? (
+            snapshot.locked.includes(current.slotId) ? (
+              <p role="note">This question was checked on another device. Its answer is final, and the rest loads when you are back online.</p>
+            ) : (
+              <CheckControl
+                key={current.slotId}
+                answered={answers.get(current.slotId)?.answer != null}
+                check={() => session.check(current.slotId)}
+                onTold={(told) => {
+                  const answered = answers.get(current.slotId);
+                  practice.told(current.slotId, JSON.stringify(answered?.answer ?? null), told.outcome, { timeOnItemMs: answered?.timeOnItemMs ?? 0, answerChanges: answered?.answerChanges ?? 0, flagged: answered?.flagged ?? false });
+                }}
+              />
+            )
+          ) : (
+            <>
+              <AfterCheck key={current.slotId} slot={current} check={checked} practice={practice} />
+              <NextControl
+                last={next === null}
+                unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length}
+                onNext={() => (next === null ? void session.submit('manual') : session.goTo(next.slotId))}
+              />
+            </>
+          )}
           <div style={{ padding: TOKENS.spaceSmall }}>
             {current === null ? null : (
               <button type="button" onClick={() => session.flag(current.slotId, !session.isFlagged(current.slotId))}>
@@ -106,7 +146,7 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
             onGo={(slotId) => session.goTo(slotId)}
           />
           {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
-          <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} />
+          {practice !== undefined && checked !== undefined ? null : <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} />}
         </main>
       )}
     </div>
@@ -139,30 +179,31 @@ function SubmitControl({ label, onSubmit, unanswered }: { readonly label: string
 }
 
 /**
- * The verdict on the answer in front of the learner, when there is an answer and the server has it. An answer still on this device (not yet sent, or not yet on the disk) has nothing to be judged by, so it is not
- * asked about and the screen says it is saved; asking early would be answered "unattempted", which is a wrong word for an answer that was given. The verdict is asked for again when the answer changes, and not
- * otherwise: a changed answer is an event not yet sent, which unmounts this until it has been, and then the verdict is asked for afresh. Nothing here remembers the old one.
+ * The one button that commits an answer in a practice run (Track P, P-2). Choosing an answer says nothing; this does. An answered question is "Check answer"; one with nothing answered is the
+ * explicit skip FRS 277 asks for, "Show me the answer". It sends every answer first, and with no connection says the answer is saved and can be checked when the connection is back.
+ * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's.
  */
-function Judged({
-  practice,
-  slotId,
-  answered,
-  saved,
-}: {
-  readonly practice: PracticeLinks;
-  readonly slotId: string;
-  readonly answered: { readonly answer: unknown; readonly timeOnItemMs: number; readonly answerChanges: number; readonly flagged: boolean } | undefined;
-  readonly saved: boolean;
-}): JSX.Element | null {
-  if (answered === undefined || answered.answer == null) return null;
-  if (!saved) return <p role="note">Your answer is saved on this device. It is marked once it has been sent.</p>;
-  const answerKey = JSON.stringify(answered.answer);
+function CheckControl({ answered, check, onTold }: { readonly answered: boolean; readonly check: () => Promise<SlotCheckDto>; readonly onTold: (told: SlotCheckDto) => void }): JSX.Element {
+  const action = useAction(check, onTold);
   return (
-    <Verdict
-      key={slotId}
-      ask={() => practice.feedback(slotId)}
-      onTold={(verdict) => practice.told(slotId, answerKey, verdict, { timeOnItemMs: answered.timeOnItemMs, answerChanges: answered.answerChanges, flagged: answered.flagged })}
-    />
+    <div style={{ padding: TOKENS.spaceSmall }}>
+      <button type="button" onClick={action.go} disabled={action.busy}>
+        {action.busy ? 'Checking…' : answered ? 'Check answer' : 'Show me the answer'}
+      </button>
+      {action.failure === null ? null : <p role="note">{action.failure}</p>}
+    </div>
+  );
+}
+
+/** The main button once a question is checked: the next question, or on the last one the end of the run, which asks first if some questions were left unanswered. */
+function NextControl({ last, unanswered, onNext }: { readonly last: boolean; readonly unanswered: number; readonly onNext: () => void }): JSX.Element {
+  if (last && unanswered > 0) return <SubmitControl label="Finish" onSubmit={onNext} unanswered={unanswered} />;
+  return (
+    <div style={{ padding: TOKENS.spaceSmall }}>
+      <button type="button" onClick={onNext}>
+        {last ? 'Finish' : 'Next question'}
+      </button>
+    </div>
   );
 }
 

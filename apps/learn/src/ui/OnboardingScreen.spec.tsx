@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
+import { FakeApi } from '../testing/fakes.js';
+import { aRunDocument, aSigner, encode } from '../testing/signed-package.js';
 import { emptyProfile, FakeProfileApi, MemoryDrafts, NODE, refusal } from '../testing/profile-fakes.js';
 import { NO_DRAFTS } from '../onboarding/draft.js';
 import { OnboardingScreen } from './OnboardingScreen.js';
@@ -11,14 +13,21 @@ import type { ScreenContext } from './screen-context.js';
 
 afterEach(cleanup);
 
-function open(over: { profiles?: FakeProfileApi; drafts?: MemoryDrafts; rig?: ReturnType<typeof analyticsRig>; drafting?: typeof NO_DRAFTS; edit?: 'coverage' } = {}) {
+const aServer = () => {
+  const signer = aSigner();
+  const bytes = encode(aRunDocument());
+  return new FakeApi({ bytes, ...signer.sign(bytes), keyId: signer.keyId }, { keyId: signer.keyId, publicKey: signer.publicKey });
+};
+
+function open(over: { profiles?: FakeProfileApi; drafts?: MemoryDrafts; rig?: ReturnType<typeof analyticsRig>; drafting?: typeof NO_DRAFTS; edit?: 'coverage'; mailSent?: boolean; assessment?: FakeApi } = {}) {
   const profiles = over.profiles ?? new FakeProfileApi();
   const drafts = over.drafts ?? new MemoryDrafts();
   const rig = over.rig ?? analyticsRig();
   const onOpen = vi.fn();
   const context: ScreenContext = { lastAttemptId: null, pageKey: 'p', analytics: rig.analytics };
-  const view = render(<OnboardingScreen profiles={profiles} drafts={over.drafting ?? drafts} edit={over.edit ?? null} context={context} onOpen={onOpen} />);
-  return { profiles, drafts, rig, onOpen, view };
+  const assessment = over.assessment ?? aServer();
+  const view = render(<OnboardingScreen profiles={profiles} drafts={over.drafting ?? drafts} assessment={assessment} edit={over.edit ?? null} mailSent={over.mailSent ?? false} context={context} onOpen={onOpen} />);
+  return { profiles, drafts, rig, onOpen, view, assessment };
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -78,11 +87,38 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it('when all is asked, begins the check: what it is, ten questions, no timer, and a Start that makes the run and opens it, with the past score below and optional (Track P, P-4)', async () => {
+    const profiles = new FakeProfileApi();
+    profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: ['n1'], conceptCount: 12, conceptTotal: 40, coverageFraction: 0.3 }, onboarding: { steps: [], next: null, skipped: false } };
+    const { onOpen, assessment } = open({ profiles });
+    const section = await screen.findByRole('region', { name: 'Start with a check' });
+    expect(section).toHaveTextContent('10 questions');
+    expect(section).toHaveTextContent('There is no timer');
+    expect(section).not.toHaveTextContent('You are all set');
+    const start = within(section).getByRole('button', { name: 'Start' });
+    // the past score is below the start, and optional
+    expect(start.compareDocumentPosition(screen.getByRole('form', { name: 'A past score' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(start);
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.stringMatching(/^\?practice=/u)));
+    expect(assessment.calls).toContain('createDiagnosticAttempt');
+    expect(assessment.calls).toContain('startAttempt');
+  });
+
+  it('says once, quietly, that a confirmation link was sent and can wait, only when the person has just made an account', async () => {
+    open({ mailSent: true });
+    expect(await screen.findByRole('note')).toBeInTheDocument();
+    expect(screen.getByText('We have sent a link to confirm your email address. It can wait; nothing here needs it.')).toBeInTheDocument();
+    cleanup();
+    open();
+    await screen.findByRole('form', { name: 'Your exam' });
+    expect(screen.queryByText(/link to confirm your email/u)).toBeNull();
+  });
+
   it('when all is asked, says so, and offers a past score as optional', async () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: [NODE.optics], conceptCount: 1, conceptTotal: 4, coverageFraction: 0.25 }, onboarding: { steps: [], next: null, skipped: false } };
     const { onOpen } = open({ profiles });
-    expect(await screen.findByText('You are all set.')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Start with a check' })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Score'), '187');
     await userEvent.type(screen.getByLabelText('out of'), '300');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -312,7 +348,7 @@ describe('onboarding, the rest of what it says and shows', () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: EXAM, currentClass: 'class_12', scope: SCOPE, priorScore: { value: 100, outOf: 300 }, onboarding: { steps: [], next: null, skipped: false } };
     open({ profiles });
-    await screen.findByText('You are all set.');
+    await screen.findByRole('region', { name: 'Start with a check' });
     expect(screen.queryByRole('form', { name: 'A past score' })).toBeNull();
     cleanup();
 
@@ -321,7 +357,7 @@ describe('onboarding, the rest of what it says and shows', () => {
     const drafts = new MemoryDrafts();
     drafts.draft = { examCode: 'JEE_MAIN', targetYear: '2027', currentClass: 'class_12', scopeNodeIds: [NODE.mechanics], priorScore: { value: 1, outOf: 2 } };
     open({ profiles: offline, drafts });
-    await screen.findByText('You are all set.');
+    await screen.findByRole('region', { name: 'Start with a check' });
     expect(screen.queryByRole('form', { name: 'A past score' })).toBeNull();
   });
 
@@ -340,7 +376,7 @@ describe('onboarding, the rest of what it says and shows', () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: EXAM, currentClass: 'class_12', scope: SCOPE, onboarding: { steps: [], next: null, skipped: false } };
     open({ profiles });
-    await screen.findByText('You are all set.');
+    await screen.findByRole('region', { name: 'Start with a check' });
     expect(screen.queryByText(/The syllabus has been updated/u)).toBeNull();
     expect(screen.queryByRole('form', { name: 'What you have studied' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Change what you have studied' })).toHaveAttribute('href', '?onboarding=coverage');

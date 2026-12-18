@@ -25,7 +25,7 @@ import {
   type SyncQueue,
   type SyncStatus,
 } from '@questionbank/attempt-engine';
-import type { AttemptWithLogDto, ResultDto } from '../api/schemas.js';
+import type { AttemptWithLogDto, ResultDto, SlotCheckDto } from '../api/schemas.js';
 import type { SessionRecord } from './persistence.js';
 import { DEFAULT_DURABILITY_GRACE_MS, type SessionPorts } from './ports.js';
 import { RecordWriter } from './record-writer.js';
@@ -45,6 +45,18 @@ import { RecordWriter } from './record-writer.js';
  * port. `pump()` is how the outside world says "some time has passed": it advances the timer, submits at the deadline, and sends
  * what is due. Nothing in this class sets a timer of its own.
  */
+/**
+ * How long a submitted attempt's result is waited for, asking by itself with a growing gap (Track P, P-3), before the session stops and leaves it to the learner. Scoring is the server's and normally takes
+ * seconds; a minute without it is a fault or an outage, which a button and a sentence say better than a screen that is still asking.
+ */
+export const RESULT_GIVE_UP_MS = 60_000;
+/** The gap before the first ask and after it doubling, up to the longest. */
+const RESULT_FIRST_GAP_MS = 1_000;
+const RESULT_LONGEST_GAP_MS = 8_000;
+
+/** What a learner is told when a question cannot be checked yet because the answer has not reached the server. */
+export const OFFLINE_CHECK = 'Your answer is saved on this device. It can be checked when your connection is back.';
+
 export type Phase = 'in_progress' | 'submitting' | 'submitted';
 
 /**
@@ -82,6 +94,15 @@ export interface SessionSnapshot {
   readonly result: ResultDto | null;
   /** The last thing that stopped a submission going through, for a person to read; `null` once it does. */
   readonly submissionNote: string | null;
+  /**
+   * The questions of a practice run that have been checked, by slot, and what the server said of each (ADR-0066). A checked question's answer is final: the session takes no further answer for it,
+   * so what a screen locks is what is listed here. Empty for a paper, which is never checked.
+   */
+  readonly checks: Readonly<Record<string, SlotCheckDto>>;
+  /** Slots the server says were checked (on another device, say) whose check this device has not yet fetched: locked all the same. */
+  readonly locked: readonly string[];
+  /** True once a submitted attempt's result has not come after {@link RESULT_GIVE_UP_MS}: the session stops asking, and the screen says so and offers to ask again. */
+  readonly resultStopped: boolean;
 }
 
 export interface SessionStart {
@@ -142,6 +163,14 @@ export class AttemptSession {
   #unsaved = new Map<string, ResponseEvent>();
   #storageError: string | null = null;
   #waitedFor: number | null = null;
+  #checks = new Map<string, SlotCheckDto>();
+  /** Checked on the server, not yet read here: the answer is final and the screen is locked, and the check is fetched when the server can be reached. */
+  #unfetched = new Set<string>();
+  /** The monotonic moment the result began to be waited for, and the one before which it is not asked again; `null` until the first ask is due. */
+  #resultSince: number | null = null;
+  #resultNextAt = 0;
+  #resultGap = RESULT_FIRST_GAP_MS;
+  #resultStopped = false;
   readonly #writer: RecordWriter;
 
   private constructor(
@@ -228,6 +257,8 @@ export class AttemptSession {
     );
     session.#acknowledged = new Set([...(record?.acknowledgedIds ?? []), ...(server?.events ?? []).map((event) => event.eventId)]);
     session.#rejected = new Set(record?.rejectedIds ?? []);
+    for (const check of record?.checks ?? []) session.#checks.set(check.slotId, check);
+    for (const slotId of server?.checkedSlotIds ?? []) if (!session.#checks.has(slotId)) session.#unfetched.add(slotId);
     // what was read from the disk is on it: the writer writes only what differs from that, and these events may be sent at once
     if (record !== null) session.#writer.adopt(record);
     for (const event of current.log.events) {
@@ -285,6 +316,9 @@ export class AttemptSession {
       intervalCapMs: this.init.intervalCapMs,
       result: this.#result,
       submissionNote: this.#note,
+      checks: Object.freeze(Object.fromEntries(this.#checks)),
+      locked: Object.freeze([...this.#unfetched]),
+      resultStopped: this.#resultStopped,
     });
   }
 
@@ -321,17 +355,65 @@ export class AttemptSession {
 
   /** Records an answer: the first for a slot is a `select`, a later one a `change`, as the engine's projection defines them. */
   select(slot: string, answer: ResponseAnswer): void {
+    if (this.#final(slot)) return;
     const existing = this.getSnapshot().projection.slots.find((entry) => entry.slot === slot);
     this.#record(existing === undefined || existing.answer === null ? 'select' : 'change', slot, answer);
   }
 
   clear(slot: string): void {
+    if (this.#final(slot)) return;
     this.#record('clear', slot);
   }
 
   /** Gives up on a question: a `skip`, which carries no answer and releases the question's solution (FRS 277) without being a response. */
   skip(slot: string): void {
+    if (this.#final(slot)) return;
     this.#record('skip', slot);
+  }
+
+  /** Whether a slot's answer can no longer change: it was checked, here or where the server says (ADR-0066). The server refuses the event too; this is so none is made. */
+  #final(slot: string): boolean {
+    return this.#checks.has(slot) || this.#unfetched.has(slot);
+  }
+
+  /**
+   * Checks a question of a practice run (ADR-0066), which makes its answer final. **Every answer is sent first**: the server judges what its log holds, and an answer it has not been given
+   * is not judged. With no connection the answer stays saved and nothing is locked; the words say so and that it can be checked when the connection is back. A question already checked is not asked again.
+   */
+  async check(slot: string): Promise<SlotCheckDto> {
+    const held = this.#checks.get(slot);
+    if (held !== undefined) return held;
+    if (this.#phase !== 'in_progress') throw new Error('This run is finished, so a question cannot be checked.');
+    // a person asked: forget any back-off from an earlier failure and try now
+    this.#queue = resumeSync(this.#queue);
+    await this.#writer.idle();
+    await this.#send();
+    if (this.#unsaved.size > 0 || this.#queue.pending.length > 0) throw new Error(OFFLINE_CHECK);
+    let told: SlotCheckDto;
+    try {
+      told = await this.ports.transport.checkSlot(this.init.attemptId, slot);
+    } catch (error) {
+      const status = (error as { status?: unknown; problem?: { status?: unknown } }).status ?? (error as { problem?: { status?: unknown } }).problem?.status;
+      if (error instanceof TypeError || (typeof status === 'number' && status >= 500)) throw new Error(OFFLINE_CHECK);
+      throw error instanceof Error ? error : new Error('This question could not be checked.');
+    }
+    this.#checks.set(slot, told);
+    this.#unfetched.delete(slot);
+    this.#changed();
+    return told;
+  }
+
+  /** Reads the checks the server holds that this device does not: asked again at every pump until it has them, and then not at all. */
+  async #fetchChecks(): Promise<void> {
+    for (const slot of [...this.#unfetched]) {
+      try {
+        this.#checks.set(slot, await this.ports.transport.checkSlot(this.init.attemptId, slot));
+        this.#unfetched.delete(slot);
+        this.#changed();
+      } catch {
+        return; // out of reach: the slot stays locked, and the next pump asks again
+      }
+    }
   }
 
   flag(slot: string, on: boolean): void {
@@ -413,7 +495,11 @@ export class AttemptSession {
       return;
     }
     if (this.#phase === 'submitting') await this.#finishSubmission();
-    else await this.#sendWhatIsSaved();
+    else if (this.#phase === 'submitted') await this.#waitForResult();
+    else {
+      await this.#sendWhatIsSaved();
+      if (this.#phase === 'in_progress' && this.#unfetched.size > 0) await this.#fetchChecks();
+    }
   }
 
   /**
@@ -519,13 +605,37 @@ export class AttemptSession {
     }
   }
 
+  /** A person asked: the wait begins again, and the result is asked for at once. */
   async refreshResult(): Promise<void> {
     if (this.#phase !== 'submitted') return;
+    this.#resultSince = this.ports.clock.now();
+    this.#resultNextAt = 0;
+    this.#resultGap = RESULT_FIRST_GAP_MS;
+    this.#resultStopped = false;
+    await this.#waitForResult();
+  }
+
+  /**
+   * Asks for the result of a submitted attempt by itself, from the pump, with a gap that doubles up to a longest one, until it is scored. After {@link RESULT_GIVE_UP_MS} it stops and the snapshot says so,
+   * and does not ask again until a person does (`refreshResult`). A result that is there is not asked for again.
+   */
+  async #waitForResult(): Promise<void> {
+    if (this.#result?.status === 'scored' || this.#resultStopped) return;
+    const now = this.ports.clock.now();
+    this.#resultSince ??= now;
+    if (now - this.#resultSince >= RESULT_GIVE_UP_MS) {
+      this.#resultStopped = true;
+      this.#changed(false);
+      return;
+    }
+    if (now < this.#resultNextAt) return;
+    this.#resultNextAt = now + this.#resultGap;
+    this.#resultGap = Math.min(this.#resultGap * 2, RESULT_LONGEST_GAP_MS);
     try {
       this.#result = await this.ports.transport.getResult(this.init.attemptId);
-      this.#changed();
+      this.#changed(false);
     } catch {
-      // not ready, or not reachable: the screen says "pending" and asks again
+      // not ready, or not reachable: asked again after the gap
     }
   }
 
@@ -544,6 +654,7 @@ export class AttemptSession {
       events: this.#attempt.log.events,
       acknowledgedIds: [...this.#acknowledged],
       rejectedIds: [...this.#rejected],
+      ...(this.#checks.size === 0 ? {} : { checks: [...this.#checks.values()] }),
     };
   }
 

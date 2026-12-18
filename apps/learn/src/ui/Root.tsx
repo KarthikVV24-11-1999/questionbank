@@ -20,7 +20,7 @@ export interface RootProps {
   readonly onUpdateWanted?: () => void;
   /** Given for a practice run, which can be put down: where "back" goes. */
   readonly leaveHref?: string;
-  /** Given for a practice run: the server's word on an answer, and the means of adding questions. */
+  /** Given for a practice run: the solution of a checked question, and the means of adding questions. */
   readonly practice?: PracticeLinks;
 }
 
@@ -82,6 +82,6 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
 
 /** A run the server did not say could be added to is given no means of adding to it. */
 function withoutGrowing(practice: PracticeLinks): PracticeLinks {
-  const { feedback, told } = practice;
-  return { feedback, told };
+  const { solution, told, review } = practice;
+  return { solution, told, review };
 }

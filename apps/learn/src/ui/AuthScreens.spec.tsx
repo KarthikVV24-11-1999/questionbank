@@ -112,12 +112,13 @@ describe('creating an account', () => {
     return { identity, onOpen, view };
   }
 
-  it('registers, then signs the person in with the same password so the next screen can ask for the message again, then says to check mail', async () => {
+  it('registers, signs the person in with the same password, and goes straight on to choosing an exam, saying quietly that the link was sent (Track P, P-4)', async () => {
     const { identity, onOpen } = open();
     await fill('Email address', EMAIL);
     await fill('Choose a password', PASSWORD);
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith('?auth=sent'));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith('?onboarding=1&mail=1'));
+    expect(onOpen).not.toHaveBeenCalledWith('?auth=sent');
     expect(identity.calls).toEqual([`register ${EMAIL} ${PASSWORD}`, `login ${EMAIL} ${PASSWORD}`]);
   });
 
