@@ -23,7 +23,7 @@ export interface PracticeScreenProps {
   readonly every: (ms: number, fn: () => void) => () => void;
   readonly onOnline: (fn: () => void) => () => void;
   readonly onUpdateWanted?: () => void;
-  readonly assessment: Pick<AssessmentApi, 'getPracticeFeedback' | 'growPracticeAttempt'>;
+  readonly assessment: Pick<AssessmentApi, 'checkSlot' | 'growPracticeAttempt'>;
   readonly attemptId: string;
   /** The telling of a verdict to analytics, made once for the page (`practice/verdict-events.ts`). */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
@@ -36,7 +36,7 @@ export const QUESTIONS_ADDED = 5;
 
 export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
   const practice = {
-    feedback: (slotId: string) => assessment.getPracticeFeedback(attemptId, slotId),
+    feedback: async (slotId: string) => (await assessment.checkSlot(attemptId, slotId)).outcome,
     told,
     grow: async (): Promise<void> => {
       try {

@@ -19,7 +19,7 @@ import {
   GET_SLOT_SOLUTION_POLICY,
   CREATE_PRACTICE_ATTEMPT_POLICY,
   GROW_PRACTICE_ATTEMPT_POLICY,
-  GET_PRACTICE_FEEDBACK_POLICY,
+  CHECK_SLOT_POLICY,
   INGEST_RESPONSE_EVENTS_POLICY,
   SUBMIT_ATTEMPT_POLICY,
   GET_FORM_POLICY,
@@ -29,7 +29,7 @@ import {
 } from '../contexts/assessment/application/policies.js';
 import { BLUEPRINT_DIFFICULTY_BANDS, BLUEPRINT_ITEM_TYPES } from '../contexts/assessment/domain/blueprint.js';
 import { FORM_STATES } from '../contexts/assessment/domain/form-state.js';
-import { InMemoryAttempts, InMemoryContent, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubCorpus, StubJudge, StubPins, StubSolutions, StubScoreRecords, aSigner } from '../testing/assessment-fakes.js';
+import { InMemorySlotChecks, InMemoryAttempts, InMemoryContent, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubCorpus, StubJudge, StubPins, StubSolutions, StubScoreRecords, aSigner } from '../testing/assessment-fakes.js';
 import { ROLES } from '../platform/auth/roles.js';
 
 const read = (relative: string): string => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
@@ -51,8 +51,8 @@ const document = (name: string): OpenApi => parse(read(`../../../../packages/con
 
 const declaredHandlers = Object.values(SPEC.paths).flatMap((item) => Object.values(item).map((operation) => operation['x-handler'] as string));
 const OPERATOR_HANDLERS = ['AssembleDraftForm', 'GetForm', 'PublishForm', 'ScheduleForm'];
-const STUDENT_HANDLERS = ['GetFormPackage', 'GetPackageSigningKey', 'CreateAttempt', 'StartAttempt', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'IngestResponseEvents', 'SubmitAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'GetPracticeFeedback', 'GetPracticePackage'];
-const POLICIES = [CREATE_PRACTICE_ATTEMPT_POLICY, GROW_PRACTICE_ATTEMPT_POLICY, GET_PRACTICE_FEEDBACK_POLICY, GET_PRACTICE_PACKAGE_POLICY, GET_ATTEMPT_RESULT_POLICY, GET_SLOT_SOLUTION_POLICY, SUBMIT_EXPIRED_ATTEMPTS_POLICY, CREATE_ATTEMPT_POLICY, START_ATTEMPT_POLICY, GET_ATTEMPT_POLICY, INGEST_RESPONSE_EVENTS_POLICY, SUBMIT_ATTEMPT_POLICY, ASSEMBLE_DRAFT_FORM_POLICY, GET_FORM_PACKAGE_POLICY, GET_PACKAGE_SIGNING_KEY_POLICY, GET_FORM_POLICY, PUBLISH_FORM_POLICY, SCHEDULE_FORM_POLICY, SWEEP_WINDOWS_POLICY];
+const STUDENT_HANDLERS = ['GetFormPackage', 'GetPackageSigningKey', 'CreateAttempt', 'StartAttempt', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'IngestResponseEvents', 'SubmitAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'CheckSlot', 'GetPracticePackage'];
+const POLICIES = [CREATE_PRACTICE_ATTEMPT_POLICY, GROW_PRACTICE_ATTEMPT_POLICY, CHECK_SLOT_POLICY, GET_PRACTICE_PACKAGE_POLICY, GET_ATTEMPT_RESULT_POLICY, GET_SLOT_SOLUTION_POLICY, SUBMIT_EXPIRED_ATTEMPTS_POLICY, CREATE_ATTEMPT_POLICY, START_ATTEMPT_POLICY, GET_ATTEMPT_POLICY, INGEST_RESPONSE_EVENTS_POLICY, SUBMIT_ATTEMPT_POLICY, ASSEMBLE_DRAFT_FORM_POLICY, GET_FORM_PACKAGE_POLICY, GET_PACKAGE_SIGNING_KEY_POLICY, GET_FORM_POLICY, PUBLISH_FORM_POLICY, SCHEDULE_FORM_POLICY, SWEEP_WINDOWS_POLICY];
 const POLICY_BY_NAME = Object.fromEntries(POLICIES.map((entry) => [entry.name, entry]));
 
 /** The set difference both ways: what the document lists that it lacks, and what it has that the list lacks. */
@@ -100,6 +100,7 @@ describe('the scheduler\'s commands have no route (D36)', () => {
       forms: new InMemoryForms(),
       attempts: new InMemoryAttempts(),
       responses: new InMemoryResponses(),
+      checks: new InMemorySlotChecks(),
       content: new InMemoryContent(),
       corpus: new StubCorpus({ candidates: [], exposure: new Map(), nearDuplicates: new Map(), unevaluated: [] }),
       clock: { now: () => new Date() },

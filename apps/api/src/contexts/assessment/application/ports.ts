@@ -4,6 +4,7 @@ import type { JsonValue } from '../domain/form-package.js';
 import type { BlueprintItemType } from '../domain/blueprint.js';
 import type { Attempt } from '../domain/attempt.js';
 import type { PracticePolicy } from '../domain/delivery-policy.js';
+import type { CheckedSlot } from '../domain/checked-slot.js';
 import type { ReleasedSlot } from '../domain/solution-release.js';
 import type { Result } from '../domain/result.js';
 import type { ApplicationError, AuthorizationContext } from './authorization.js';
@@ -142,7 +143,18 @@ export interface LearnerScopeSource {
  */
 export interface ResponseJudge {
   judge(attempt: Attempt, slotId: string, answer: unknown, context: ApplicationContext): Promise<Result<string, ApplicationError>>;
+  /**
+   * What the question's right answer is, for a slot the learner has checked (Track P, ADR-0066). **It takes a `CheckedSlot`**, a type only the repository behind
+   * `assessment.slot_check` can make, and not a slot id: there is no way to ask for the answer of a question that is still open. Built field by field from the key.
+   */
+  correctAnswerOf(slot: CheckedSlot, context: ApplicationContext): Promise<Result<CorrectAnswer, ApplicationError>>;
 }
+
+/** The right answer, in the words a learner is shown it in: the options, the pairs, or a value with its unit. Nothing else of the key crosses (not the tolerance, not the accepted forms). */
+export type CorrectAnswer =
+  | { readonly kind: 'options'; readonly optionIds: readonly string[] }
+  | { readonly kind: 'matches'; readonly matches: readonly { readonly left: string; readonly right: string }[] }
+  | { readonly kind: 'value'; readonly value: string; readonly unit?: string };
 
 /** A piece of authored content (stem-free): the body of a step or an explanation, opaque to this context and handed on as it came. */
 export type SolutionBody = unknown;

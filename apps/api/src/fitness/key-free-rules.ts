@@ -28,7 +28,7 @@ export const KEY_FREE_SURFACES = [
   'practice-package',
   'form-routes',
   'attempt-responses',
-  'practice-feedback',
+  'practice-check',
   'solution-delivery',
   'result',
   'relay-payloads',

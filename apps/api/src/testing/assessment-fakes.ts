@@ -4,12 +4,13 @@ import { appendSlot, type Attempt, type AttemptSlot } from '../contexts/assessme
 import type { AssessmentEvent } from '../contexts/assessment/domain/events/assessment-events.js';
 import type { AttemptState } from '../contexts/assessment/domain/attempt-state.js';
 import { closeForm, openForm, publishForm, scheduleForm, type Form, type ScheduleWindow } from '../contexts/assessment/domain/form.js';
-import type { AttemptRepository, FormRepository, RepositoryError, ResponseLog, SolutionReleases } from '../contexts/assessment/domain/repository-ports.js';
+import type { AttemptRepository, FormRepository, RepositoryError, ResponseLog, SlotChecks, SolutionReleases } from '../contexts/assessment/domain/repository-ports.js';
 import type { ResponseEvent } from '../contexts/assessment/domain/response-event.js';
 import type { JsonValue } from '../contexts/assessment/domain/form-package.js';
 import { Ed25519PackageSigner } from '../contexts/assessment/infrastructure/package-signer.js';
 import { deriveDeliveryPolicy, type PracticePolicy } from '../contexts/assessment/domain/delivery-policy.js';
 import { makeReleasedSlot, type ReleasedSlot } from '../contexts/assessment/domain/solution-release.js';
+import { makeCheckedSlot, type CheckedSlot } from '../contexts/assessment/domain/checked-slot.js';
 import type { AttemptPins, AttemptPinSource, FormContentReader, FormCorpus, LoadedCorpus, PracticePins, PracticePinSource, SolutionContent, SolutionSource } from '../contexts/assessment/application/ports.js';
 import type { ApplicationError } from '../contexts/assessment/application/authorization.js';
 
@@ -172,6 +173,8 @@ export class InMemoryResponses implements ResponseLog {
   readonly answered = new Map<string, number>();
   readonly events = new Map<string, ResponseEvent>();
   failFor: string | null = null;
+  /** When set, an event that changes the answer of a checked slot is refused, as the database's trigger does. */
+  checks: InMemorySlotChecks | undefined;
 
   constructor(private readonly attempts?: InMemoryAttempts) {}
 
@@ -182,6 +185,9 @@ export class InMemoryResponses implements ResponseLog {
       return same ? ok(prior) : err(conflictError('CONFLICT', 'an event with this id was already recorded with different content', 'eventId'));
     }
     const state = this.attempts?.stored.get(event.attemptId)?.state ?? 'in_progress';
+    if (['select', 'change', 'clear', 'skip'].includes(event.kind) && this.checks?.isChecked(event.attemptId, event.slotId) === true) {
+      return err(conflictError('PERSISTENCE_REJECTED', 'assessment_slot_already_checked: the slot was checked, and a checked answer is final', 'assessment_slot_already_checked'));
+    }
     if (state !== 'in_progress' && state !== 'submitted') return err(conflictError('PERSISTENCE_REJECTED', `assessment_attempt_not_accepting_responses: attempt is ${state}`, 'assessment_attempt_not_accepting_responses'));
     const stored = Object.freeze({ ...event, afterSubmission: state === 'submitted' });
     this.events.set(event.eventId, stored);
@@ -282,6 +288,31 @@ export class StubScoreRecords {
 }
 
 /** A response judge that answers by the answer it is given: `"right"` is correct, anything else is incorrect. Records what it was asked. */
+/** The checks of a run, kept in memory and refusing as the table does: only an open practice run that pinned immediate feedback can be checked. */
+export class InMemorySlotChecks implements SlotChecks {
+  readonly #checked = new Map<string, string>();
+
+  constructor(private readonly attempts?: InMemoryAttempts) {}
+
+  isChecked(attemptId: string, slotId: string): boolean {
+    return this.#checked.has(`${attemptId}/${slotId}`);
+  }
+
+  async check(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>> {
+    const attempt = this.attempts?.stored.get(attemptId);
+    if (attempt !== undefined && (attempt.mode !== 'practice' || attempt.deliveryPolicy['feedbackMode'] !== 'immediate' || attempt.state !== 'in_progress')) {
+      return err(conflictError('PERSISTENCE_REJECTED', `assessment_slot_check_refused: attempt ${attemptId} is not an open practice run`, 'assessment_slot_check_refused'));
+    }
+    const version = attempt?.slots.find((slot) => slot.slotId === slotId)?.itemVersionId ?? '00000000-0000-4000-8000-000000000000';
+    this.#checked.set(`${attemptId}/${slotId}`, version);
+    return ok(makeCheckedSlot(attemptId, slotId, version));
+  }
+
+  async checkedSlotIds(attemptId: string): Promise<Result<readonly string[], RepositoryError>> {
+    return ok([...this.#checked.keys()].filter((key) => key.startsWith(`${attemptId}/`)).map((key) => key.slice(attemptId.length + 1)));
+  }
+}
+
 export class StubJudge {
   readonly asked: { slotId: string; answer: unknown }[] = [];
   failWith: ApplicationError | null = null;
@@ -290,6 +321,15 @@ export class StubJudge {
     this.asked.push({ slotId, answer });
     if (this.failWith !== null) return err(this.failWith);
     return ok(answer === 'right' ? 'correct' : 'incorrect');
+  }
+
+  /** The slots whose right answer was asked for, so a test can see that none was asked for before a check. */
+  readonly revealed: string[] = [];
+
+  async correctAnswerOf(slot: CheckedSlot): Promise<Result<{ kind: 'options'; optionIds: readonly string[] }, ApplicationError>> {
+    this.revealed.push(slot.slotId);
+    if (this.failWith !== null) return err(this.failWith);
+    return ok({ kind: 'options', optionIds: ['the-right-option'] });
   }
 }
 

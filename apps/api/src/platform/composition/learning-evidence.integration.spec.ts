@@ -100,7 +100,7 @@ let attemptCounter = 0;
  */
 async function sat(versions: string[], did: Did[]): Promise<{ attemptId: string; event: ScoredAttemptEvent; rescoreWith(keys: Map<number, typeof key>): ScoreAttempt }> {
   attemptCounter += 1;
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
   const slots = versions.map((itemVersionId, i) => ({ slotId: id(TAG.slot, i + 1), ordinal: i + 1, itemId: id(TAG.item, i + 1), itemVersionId, stimulusVersionId: null }));
   await storeActiveForm(database.pool, {
     blueprintConformance: { satisfied: true, sections: 1 },

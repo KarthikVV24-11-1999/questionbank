@@ -5,7 +5,7 @@ import type { ZodType } from 'zod';
 import type { ApplicationError } from '../application/authorization.js';
 import type { Handler, HandlerRegistry } from '../application/handler-registry.js';
 import type { ApplicationContext } from '../application/ports.js';
-import { assembleDraftFormSchema, attemptIdSchema, createAttemptSchema, createPracticeAttemptSchema, formIdSchema, growPracticeAttemptSchema, practiceFeedbackSchema, ingestEventsSchema, scheduleFormSchema, slotSolutionSchema, submitAttemptSchema } from './dto/assessment-schemas.js';
+import { assembleDraftFormSchema, attemptIdSchema, createAttemptSchema, createPracticeAttemptSchema, formIdSchema, growPracticeAttemptSchema, checkSlotSchema, ingestEventsSchema, scheduleFormSchema, slotSolutionSchema, submitAttemptSchema } from './dto/assessment-schemas.js';
 import type { RouteAdmission } from './admission.js';
 import { statusForKind, toProblemDetails, validationProblem } from './problem-details.js';
 
@@ -25,7 +25,7 @@ export interface AssessmentAdmission {
   readonly attempts: RouteAdmission;
 }
 const EVENT_ROUTES: ReadonlySet<string> = new Set(['IngestResponseEvents']);
-const ATTEMPT_ROUTES: ReadonlySet<string> = new Set(['CreateAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'GetPracticePackage', 'GetPracticeFeedback', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'StartAttempt', 'SubmitAttempt', 'GetFormPackage']);
+const ATTEMPT_ROUTES: ReadonlySet<string> = new Set(['CreateAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'GetPracticePackage', 'CheckSlot', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'StartAttempt', 'SubmitAttempt', 'GetFormPackage']);
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
@@ -131,14 +131,15 @@ export class AssessmentController {
     await this.run(response, headers, 'GetPracticePackage', 200, () => this.parse(attemptIdSchema, { attemptId }), (value) => this.sendPackage(response, value, PRACTICE_PACKAGE_MEDIA_TYPE));
   }
 
-  @Get('/v1/assessment/attempts/:attemptId/slots/:slotId/feedback')
-  async getPracticeFeedback(
+  /** Checks one question of a practice run: its answer becomes final, and the verdict and the right answer come back (Track P, ADR-0066). Sending it again returns the same answer. */
+  @Post('/v1/assessment/attempts/:attemptId/slots/:slotId/check')
+  async checkSlot(
     @Param('attemptId') attemptId: string,
     @Param('slotId') slotId: string,
     @Headers() headers: Record<string, string>,
     @Res() response: Response,
   ): Promise<void> {
-    await this.run(response, headers, 'GetPracticeFeedback', 200, () => this.parse(practiceFeedbackSchema, { attemptId, slotId }));
+    await this.run(response, headers, 'CheckSlot', 200, () => this.parse(checkSlotSchema, { attemptId, slotId }));
   }
 
   @Get('/v1/assessment/attempts/:attemptId')

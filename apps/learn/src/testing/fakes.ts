@@ -2,7 +2,7 @@ import type { AssessmentApi, DiagnosticRequest, PracticeRequest } from '../api/a
 import type { LearningApi } from '../api/learning-api.js';
 import type { ConceptEvidenceDto, ConceptMapDto, DiagnosticReportDto, NamedConceptDto, PaceAnalyticsDto, ReviewPlanDto } from '../api/learning-schemas.js';
 import { TOPICS } from './learning-fixtures.js';
-import type { AttemptDto, AttemptWithLogDto, ResultDto, Verdict } from '../api/schemas.js';
+import type { AttemptDto, AttemptWithLogDto, ResultDto, SlotCheckDto, Verdict } from '../api/schemas.js';
 import type { PackageResponse, SigningKey } from '../package/load.js';
 import { assembleRecord, saveRecord, type EventRow, type RecordChange, type RecordStore, type SessionRecord, type StoredAttempt } from '../session/persistence.js';
 import type { AttemptTransport, KeyValueStore, MonotonicClock, SessionPorts, WallClock } from '../session/ports.js';
@@ -115,7 +115,7 @@ export const attemptDto = (overrides: Partial<AttemptDto> = {}): AttemptDto => (
   ...overrides,
 });
 
-export const attemptWithLogDto = (overrides: Partial<AttemptWithLogDto> = {}): AttemptWithLogDto => ({ ...attemptDto(), events: [], ...overrides });
+export const attemptWithLogDto = (overrides: Partial<AttemptWithLogDto> = {}): AttemptWithLogDto => ({ ...attemptDto(), events: [], checkedSlotIds: [], ...overrides });
 
 /** The server, as far as the session can tell: online or not, holding what it was sent, refusing what a test says to refuse. */
 export class FakeTransport implements AttemptTransport {
@@ -228,12 +228,26 @@ export class FakeApi implements AssessmentApi {
   /** When set, the feedback route is out of reach with this failure. */
   feedbackFailure: Error | null = null;
   readonly feedbackAsked: string[] = [];
-  async getPracticeFeedback(attemptId: string, slotId: string): Promise<Verdict> {
-    this.calls.push('getPracticeFeedback');
+  /** The right answer the fake server serves for a slot, by slot; a slot not named is `{ kind: 'options', optionIds: ['b'] }`. */
+  readonly rightAnswers = new Map<string, SlotCheckDto['correct']>();
+  /** The slots checked and what each was told. */
+  readonly checked = new Map<string, SlotCheckDto>();
+  async checkSlot(attemptId: string, slotId: string): Promise<SlotCheckDto> {
+    this.calls.push('checkSlot');
     this.feedbackAsked.push(`${attemptId}:${slotId}`);
     if (this.feedbackFailure !== null) throw this.feedbackFailure;
-    return this.verdicts.get(slotId) ?? 'correct';
+    const given = {
+      attemptId,
+      slotId,
+      outcome: this.verdicts.get(slotId) ?? 'correct',
+      answer: this.answers.get(slotId) ?? null,
+      correct: this.rightAnswers.get(slotId) ?? { kind: 'options' as const, optionIds: ['b'] },
+    };
+    this.checked.set(slotId, given);
+    return given;
   }
+  /** What the fake server holds as each slot's answer, for the check to echo. */
+  readonly answers = new Map<string, string | number | (string | number)[] | null>();
   readonly grown: { attemptId: string; count: number }[] = [];
   /** When set, adding questions fails with this. */
   growFailure: Error | null = null;

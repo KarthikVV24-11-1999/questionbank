@@ -3,6 +3,7 @@ import type { AssessmentError } from './assessment-error.js';
 import type { AnchorPoolMember } from './anchor-pool.js';
 import type { Attempt, AttemptSlot } from './attempt.js';
 import type { AttemptState } from './attempt-state.js';
+import type { CheckedSlot } from './checked-slot.js';
 import type { ExposureEntry } from './exposure.js';
 import type { Form, FormError, ScheduleWindow } from './form.js';
 import type { ResponseEvent } from './response-event.js';
@@ -159,6 +160,19 @@ export interface ResponseLog {
  */
 export interface SolutionReleases {
   releasedSlot(attemptId: string, slotId: string): Promise<Result<ReleasedSlot | undefined, RepositoryError>>;
+}
+
+/**
+ * What makes an answer final (Track P, ADR-0066): one append-only row per attempt and slot, `assessment.slot_check`.
+ *
+ * `check` takes the attempt row FOR UPDATE, writes the row and commits, so that every event written before it is in the log the caller reads next and every event
+ * after it is refused by the database. It returns the `CheckedSlot` for a slot already checked as for one just checked, and writes nothing the second time. An attempt
+ * that is not in progress, or that did not pin immediate feedback, is refused (`CHECK_REFUSED`); that is the table's own rule, not only the caller's.
+ */
+export interface SlotChecks {
+  check(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>>;
+  /** The slots of an attempt that have been checked, so a reload or a second device knows. */
+  checkedSlotIds(attemptId: string): Promise<Result<readonly string[], RepositoryError>>;
 }
 
 export interface AnchorPoolRepository {

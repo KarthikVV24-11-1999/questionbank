@@ -42,7 +42,7 @@ export const loggedEventSchema = z.object({
 });
 
 /** The attempt as `GET` gives it: the view, and the log of what has been done in it. */
-export const attemptWithLogSchema = attemptSchema.extend({ events: z.array(loggedEventSchema) });
+export const attemptWithLogSchema = attemptSchema.extend({ events: z.array(loggedEventSchema), checkedSlotIds: z.array(z.string()) });
 export type AttemptWithLogDto = z.infer<typeof attemptWithLogSchema>;
 
 export const createdAttemptSchema = z.object({ attempt: attemptSchema, replayed: z.boolean() });
@@ -76,6 +76,20 @@ export type ResultDto = z.infer<typeof resultSchema>;
 
 export const signingKeySchema = z.object({ algorithm: z.literal('Ed25519'), keyId: z.string(), publicKey: z.string() });
 
-/** The one word a practice run is told of an answer it gave (ADR-0050): no key, no marks, no rule, no solution. */
-export const practiceFeedbackSchema = z.object({ attemptId: z.string(), slotId: z.string(), outcome: z.enum(['correct', 'incorrect', 'unattempted', 'indeterminate']) });
-export type Verdict = z.infer<typeof practiceFeedbackSchema>['outcome'];
+/**
+ * What checking an answer says (Track P, ADR-0066, amending ADR-0050): the word, the answer that was judged and the right answer, of a question that can no longer be changed.
+ * No marks, no rule, and no key: the right answer is built field by field by the server and reaches a learner by no other route.
+ */
+export const slotCheckSchema = z.object({
+  attemptId: z.string(),
+  slotId: z.string(),
+  outcome: z.enum(['correct', 'incorrect', 'unattempted', 'indeterminate']),
+  answer: z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])), z.null()]),
+  correct: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('options'), optionIds: z.array(z.string()) }),
+    z.object({ kind: z.literal('matches'), matches: z.array(z.object({ left: z.string(), right: z.string() })) }),
+    z.object({ kind: z.literal('value'), value: z.string(), unit: z.string().optional() }),
+  ]),
+});
+export type SlotCheckDto = z.infer<typeof slotCheckSchema>;
+export type Verdict = SlotCheckDto['outcome'];

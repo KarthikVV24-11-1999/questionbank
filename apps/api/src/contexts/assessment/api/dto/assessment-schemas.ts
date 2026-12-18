@@ -92,7 +92,7 @@ export const createPracticeAttemptSchema = z
 
 export const growPracticeAttemptSchema = z.object({ attemptId: uuid, count: z.number().int() }).strict();
 
-export const practiceFeedbackSchema = z.object({ attemptId: uuid, slotId: uuid }).strict();
+export const checkSlotSchema = z.object({ attemptId: uuid, slotId: uuid }).strict();
 
 export const attemptResultSchema = attemptIdSchema;
 

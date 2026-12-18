@@ -114,7 +114,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
   await database.revertMigrations();
   await database.close();
 });
@@ -148,11 +148,11 @@ describe('what a learner does changes what the product knows about them (M8-26; 
     const choices = ['b', 'b', 'b', 'b', 'a', 'a'];
     expect((await send(who, attemptId, answersFor(slotIds, choices, attemptId))).status).toBe(200);
 
-    // feedback on an answered slot works, and says only the verdict
-    const right = await http().get(`/v1/assessment/attempts/${attemptId}/slots/${slotIds[0]}/feedback`).set('Authorization', who.auth);
-    const wrong = await http().get(`/v1/assessment/attempts/${attemptId}/slots/${slotIds[5]}/feedback`).set('Authorization', who.auth);
+    // a check on an answered slot tells the verdict and the right answer, and makes the answer final
+    const right = await http().post(`/v1/assessment/attempts/${attemptId}/slots/${slotIds[0]}/check`).set('Authorization', who.auth);
+    const wrong = await http().post(`/v1/assessment/attempts/${attemptId}/slots/${slotIds[5]}/check`).set('Authorization', who.auth);
     expect([right.status, right.body.outcome, wrong.status, wrong.body.outcome]).toEqual([200, 'correct', 200, 'incorrect']);
-    expect(Object.keys(right.body).sort()).toEqual(['attemptId', 'outcome', 'slotId']);
+    expect(Object.keys(right.body).sort()).toEqual(['answer', 'attemptId', 'correct', 'outcome', 'slotId']);
 
     const submitted = await submit(who, attemptId);
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);

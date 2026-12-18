@@ -68,8 +68,8 @@ export interface GetSlotSolution {
   readonly depth: 'basic' | 'full';
 }
 
-/** The immediate feedback for one slot of the learner's own practice run. */
-export interface GetPracticeFeedback {
+/** Checking one slot of the learner's own practice run: the answer becomes final, and is told how it went with the right answer (Track P, ADR-0066). */
+export interface CheckSlot {
   readonly attemptId: string;
   readonly slotId: string;
 }

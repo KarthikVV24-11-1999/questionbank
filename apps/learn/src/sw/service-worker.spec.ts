@@ -174,7 +174,7 @@ describe('what it caches', () => {
     const worker = install();
     expect((await worker.offer('/v1/assessment/practice-attempts/run-1/package', { method: 'POST' })).handled).toBe(false);
     expect((await worker.offer('/v1/assessment/attempts/run-1/practice-items', { method: 'POST' })).handled).toBe(false);
-    expect((await worker.offer('/v1/assessment/attempts/run-1/slots/s1/feedback')).handled).toBe(false);
+    expect((await worker.offer('/v1/assessment/attempts/run-1/slots/s1/check')).handled).toBe(false);
   });
 
   it('does not hide a refusal behind a stale copy: a 4xx is the answer, and is not cached', async () => {

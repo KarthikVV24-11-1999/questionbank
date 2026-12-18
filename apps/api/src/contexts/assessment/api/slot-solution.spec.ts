@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS } from '../../../platform/config/config.js';
-import { InMemoryAttempts, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubPins, StubScoreRecords, StubSolutions } from '../../../testing/assessment-fakes.js';
+import { InMemorySlotChecks, InMemoryAttempts, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubPins, StubScoreRecords, StubSolutions } from '../../../testing/assessment-fakes.js';
 import { SESSION_REF, TAG, anActiveForm, id } from '../../../testing/assessment-fixtures.js';
 import { HandlerRegistry } from '../application/handler-registry.js';
 import { CreateAttemptHandler, StartAttemptHandler } from '../application/handlers/attempt-handlers.js';
@@ -59,6 +59,7 @@ async function rig(principal: PrincipalResolver['resolve'] extends (...a: never[
     forms,
     attempts,
     responses: new InMemoryResponses(attempts),
+    checks: new InMemorySlotChecks(attempts),
     pins: new StubPins(),
     intervalCapMs: DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS,
     scoreRecord: new StubScoreRecords(),

@@ -95,7 +95,7 @@ export class GetSlotSolutionHandler implements Handler<GetSlotSolution, SlotSolu
     if (!released.ok) return err(fromAssessment(released.error));
     if (released.value === undefined) {
       return err(
-        applicationError('PreconditionFailed', 'SOLUTION_NOT_RELEASED', 'a solution opens once you have answered the question or skipped it, and for a mock once it is submitted', 'slotId'),
+        applicationError('PreconditionFailed', 'SOLUTION_NOT_RELEASED', 'a solution opens once you have checked the question, and for a mock once it is submitted', 'slotId'),
       );
     }
 

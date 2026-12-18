@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { conflictError } from '../domain/assessment-error.js';
 import type { Attempt } from '../domain/attempt.js';
 import { err, ok } from '../domain/result.js';
-import { InMemoryAttempts, InMemoryForms, InMemoryResponses, StubPins, StubScoreRecords } from '../../../testing/assessment-fakes.js';
+import { InMemorySlotChecks, InMemoryAttempts, InMemoryForms, InMemoryResponses, StubPins, StubScoreRecords } from '../../../testing/assessment-fakes.js';
 import { SESSION_REF, TAG, anActiveForm, id } from '../../../testing/assessment-fixtures.js';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
 import {
@@ -36,6 +36,8 @@ function rig() {
   forms.stored.set(FORM.formId, FORM);
   const attempts = new InMemoryAttempts();
   const responses = new InMemoryResponses(attempts);
+  const checks = new InMemorySlotChecks(attempts);
+  responses.checks = checks;
   const pins = new StubPins();
   const clock = { at: '2026-10-21T09:00:00.000Z' };
   let n = 0;
@@ -44,6 +46,7 @@ function rig() {
     forms,
     attempts,
     responses,
+    checks,
     pins,
     intervalCapMs: DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS,
     scoreRecord: new StubScoreRecords(),

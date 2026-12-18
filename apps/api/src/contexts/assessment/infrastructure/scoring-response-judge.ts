@@ -7,10 +7,11 @@ import {
 } from '../../scoring/public/index.js';
 import { ROLES } from '../../../platform/auth/roles.js';
 import type { Attempt } from '../domain/attempt.js';
+import type { CheckedSlot } from '../domain/checked-slot.js';
 import { err, ok, type Result } from '../domain/result.js';
 import { applicationError, type ApplicationError } from '../application/authorization.js';
 import { toResponseSnapshot, type ScoringKeyReader, type ScoringSpecReader } from '../application/consumers/scoring-consumer.js';
-import type { ApplicationContext, ResponseJudge } from '../application/ports.js';
+import type { ApplicationContext, CorrectAnswer, ResponseJudge } from '../application/ports.js';
 
 /** Scoring's `JudgeSlots`, in the shape this adapter needs of it. */
 export interface SlotJudge {
@@ -90,5 +91,39 @@ export class ScoringResponseJudge implements ResponseJudge {
     if (!verdict.ok) return err(applicationError('PreconditionFailed', 'FEEDBACK_UNAVAILABLE', 'marking could not judge this response', 'slotId'));
     const judged = verdict.value.find((entry) => entry.slotRef === slotId);
     return judged === undefined ? err(applicationError('PreconditionFailed', 'FEEDBACK_UNAVAILABLE', 'marking returned no verdict for this slot', 'slotId')) : ok(judged.outcome);
+  }
+
+  /**
+   * The right answer of a checked slot, read from content's key for the version the slot pinned and **built field by field**: the options, the pairs, or the value
+   * with the unit it is written in. The tolerance, the accepted forms and the normalization stay with the key. Reaching this takes a `CheckedSlot`.
+   */
+  async correctAnswerOf(slot: CheckedSlot, context: ApplicationContext): Promise<Result<CorrectAnswer, ApplicationError>> {
+    const system: ApplicationContext = {
+      principal: { kind: 'system', id: JUDGE_PRINCIPAL_ID, roleContext: [ROLES.system] },
+      correlationId: context.correlationId,
+    };
+    const keys = await this.deps.keys.handle({ itemVersionIds: [slot.itemVersionId] }, system);
+    if (!keys.ok) return keys;
+    const key = keys.value.find((view) => view.itemVersionId === slot.itemVersionId);
+    if (key === undefined) return err(applicationError('PreconditionFailed', 'CHECK_UNAVAILABLE', 'the item has no key to show', 'slotId'));
+    const built = createAnswerKey(key.answerKey as AnswerKeyData);
+    if (!built.ok) return err(applicationError('PreconditionFailed', 'CHECK_UNAVAILABLE', built.error.message, 'slotId'));
+    const answer = built.value;
+    switch (answer.kind) {
+      case 'SINGLE_CORRECT':
+        return ok(Object.freeze({ kind: 'options' as const, optionIds: Object.freeze([answer.optionId]) }));
+      case 'MULTI_CORRECT':
+        return ok(Object.freeze({ kind: 'options' as const, optionIds: Object.freeze([...answer.correctOptionIds]) }));
+      case 'MATCHING':
+        return ok(Object.freeze({ kind: 'matches' as const, matches: Object.freeze(answer.pairs.map((pair) => Object.freeze({ left: pair.left, right: pair.right }))) }));
+      case 'NUMERIC':
+        return ok(
+          Object.freeze({
+            kind: 'value' as const,
+            value: answer.spec.expectedValue,
+            ...(answer.spec.unit === undefined ? {} : { unit: answer.spec.unit.canonical }),
+          }),
+        );
+    }
   }
 }

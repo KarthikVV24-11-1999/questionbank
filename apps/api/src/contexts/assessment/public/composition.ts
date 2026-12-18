@@ -19,6 +19,7 @@ import { PostgresExposureLedger } from '../infrastructure/exposure-ledger.reposi
 import { PostgresFormRepository } from '../infrastructure/form.repository.js';
 import { Ed25519PackageSigner } from '../infrastructure/package-signer.js';
 import { PostgresSolutionReleases } from '../infrastructure/solution-release.repository.js';
+import { PostgresSlotChecks } from '../infrastructure/slot-check.repository.js';
 import { ContentSolutionReader } from '../infrastructure/content-solution-reader.js';
 import { PostgresResponseLog } from '../infrastructure/response-log.repository.js';
 import { MockAttemptEventsConsumer } from '../application/consumers/mock-attempt-events-consumer.js';
@@ -94,6 +95,7 @@ function assemble(deps: AssessmentCompositionDeps) {
     attempts: new PostgresAttemptRepository(deps.pool),
     responses: new PostgresResponseLog(deps.pool),
     releases: new PostgresSolutionReleases(deps.pool),
+    checks: new PostgresSlotChecks(deps.pool),
     solutions: new ContentSolutionReader({ solution: deps.content.solution }),
     corpus: new ContentCorpus({
       catalogue: deps.content.listCatalogue,

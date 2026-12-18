@@ -153,11 +153,14 @@ export interface LoggedEventView {
  */
 export interface AttemptWithLogView extends AttemptView {
   readonly events: readonly LoggedEventView[];
+  /** The slots the learner has checked: their answers are final, and a reload or a second device must not unlock them (Track P). */
+  readonly checkedSlotIds: readonly string[];
 }
 
-export function toAttemptWithLogView(view: AttemptView, events: readonly ResponseEvent[]): AttemptWithLogView {
+export function toAttemptWithLogView(view: AttemptView, events: readonly ResponseEvent[], checkedSlotIds: readonly string[]): AttemptWithLogView {
   return Object.freeze({
     ...view,
+    checkedSlotIds: Object.freeze([...checkedSlotIds]),
     events: Object.freeze(
       events
         .filter((event) => !event.afterSubmission)

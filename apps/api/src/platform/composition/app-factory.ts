@@ -1,3 +1,4 @@
+import { BetaEntitlements } from './beta-entitlements.js';
 import {
   Inject,
   Injectable,
@@ -186,6 +187,7 @@ export async function createApplication(
     identifiers,
     audit,
     principals,
+    entitlements: new BetaEntitlements(),
     reviewPolicy: {
       warnAfterHours: config.reviewWarnAfterHours,
       escalateAfterHours: config.reviewEscalateAfterHours,

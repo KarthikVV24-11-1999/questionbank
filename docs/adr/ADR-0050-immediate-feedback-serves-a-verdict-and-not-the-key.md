@@ -1,6 +1,6 @@
 # ADR-0050 — Immediate feedback serves a verdict on the learner's answer, and not the key
 
-**Status** Accepted · M7 Track D, M7-29 · Extends [KEY-FREE.md](../KEY-FREE.md) with the `practice-feedback` surface
+**Status** Accepted, **amended by [ADR-0066](ADR-0066-checking-an-answer-makes-it-final-and-only-then-is-the-right-answer-served.md)** (Track P): what is served after an answer is now served only for a slot the learner has checked, and the `GET .../feedback` route this record describes is removed · M7 Track D, M7-29 · Extends [KEY-FREE.md](../KEY-FREE.md) with the `practice-feedback` surface (now `practice-check`)
 
 ## Context
 

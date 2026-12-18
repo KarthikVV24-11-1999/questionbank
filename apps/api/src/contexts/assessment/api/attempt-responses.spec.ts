@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS } from '../../../platform/config/config.js';
 import { KEY_BEARING_FIELDS } from '../../../fitness/content-rules.js';
-import { InMemoryAttempts, InMemoryForms, InMemoryResponses, StubCorpus, StubJudge, StubPins, StubScoreRecords } from '../../../testing/assessment-fakes.js';
+import { InMemorySlotChecks, InMemoryAttempts, InMemoryForms, InMemoryResponses, StubCorpus, StubJudge, StubPins, StubScoreRecords } from '../../../testing/assessment-fakes.js';
 import { SESSION_REF, TAG, anActiveForm, id } from '../../../testing/assessment-fixtures.js';
 import type { AssemblyCandidate } from '../domain/assembly.js';
 import { HandlerRegistry } from '../application/handler-registry.js';
@@ -14,7 +14,7 @@ import {
   StartAttemptHandler,
   SubmitAttemptHandler,
 } from '../application/handlers/attempt-handlers.js';
-import { GetPracticeFeedbackHandler } from '../application/handlers/practice-feedback-handler.js';
+import { CheckSlotHandler } from '../application/handlers/slot-check-handler.js';
 import { CreatePracticeAttemptHandler, GrowPracticeAttemptHandler } from '../application/handlers/practice-handlers.js';
 import { AssessmentController, type PrincipalResolver } from './assessment.controller.js';
 import { RouteAdmission } from './admission.js';
@@ -74,6 +74,7 @@ function rig() {
     forms,
     attempts,
     responses: new InMemoryResponses(attempts),
+    checks: new InMemorySlotChecks(attempts),
     pins: new StubPins(),
     practicePins: new StubPins(),
     corpus: new StubCorpus({ candidates: [101, 102, 103, 104].map(candidate), exposure: new Map(), nearDuplicates: new Map(), unevaluated: [] }),
@@ -93,7 +94,7 @@ function rig() {
     new GetAttemptResultHandler(deps),
     new CreatePracticeAttemptHandler(deps),
     new GrowPracticeAttemptHandler(deps),
-    new GetPracticeFeedbackHandler(deps),
+    new CheckSlotHandler(deps),
   ] as never);
   const principals: PrincipalResolver = { resolve: () => PRINCIPAL };
   return { controller: new AssessmentController(registry, principals, OPEN), scoreRecord, attempts };
@@ -139,8 +140,8 @@ describe('what the attempt routes write to a response', () => {
       { eventId: id(TAG.event, 11), slot: practiceSlot, sequence: 1, kind: 'select', answer: 'right', monotonicMs: 10 },
     ];
     await call((r) => controller.ingestEvents(runId, { deviceRef: 'phone', events: practiceEvents }, {}, r));
-    const feedback = await call((r) => controller.getPracticeFeedback(runId, practiceSlot, {}, r));
-    expect((feedback.body as { outcome: string }).outcome).toBe('correct');
+    const checked = await call((r) => controller.checkSlot(runId, practiceSlot, {}, r));
+    expect((checked.body as { outcome: string }).outcome).toBe('correct');
 
     // every one answered, and with a body: a scan of nothing proves nothing
     expect(bodies.map((b) => b.status)).toEqual([201, 200, 200, 200, 200, 200, 200, 200, 200, 200, 201, 200, 200, 200, 200]);

@@ -60,4 +60,4 @@ export const CREATE_PRACTICE_ATTEMPT_POLICY: AuthorizationPolicy = policy('Creat
 export const GROW_PRACTICE_ATTEMPT_POLICY: AuthorizationPolicy = policy('GrowPracticeAttempt', [ROLES.learner]);
 /** A learner's own solution, behind the effort gate. The handler checks the attempt is the caller's own and the gate has opened the slot. */
 export const GET_SLOT_SOLUTION_POLICY: AuthorizationPolicy = policy('GetSlotSolution', [ROLES.learner]);
-export const GET_PRACTICE_FEEDBACK_POLICY: AuthorizationPolicy = policy('GetPracticeFeedback', [ROLES.learner]);
+export const CHECK_SLOT_POLICY: AuthorizationPolicy = policy('CheckSlot', [ROLES.learner]);

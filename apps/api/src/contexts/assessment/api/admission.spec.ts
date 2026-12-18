@@ -71,7 +71,7 @@ describe('which routes are limited, and by which allowance', () => {
   function rig(events: string, attempts: string) {
     const { limiter, keys } = recording();
     const calls: string[] = [];
-    const names = ['IngestResponseEvents', 'GetPracticeFeedback', 'SubmitAttempt', 'GetPracticePackage', 'GetForm', 'GetPackageSigningKey'];
+    const names = ['IngestResponseEvents', 'CheckSlot', 'SubmitAttempt', 'GetPracticePackage', 'GetForm', 'GetPackageSigningKey'];
     const registry = HandlerRegistry.of(
       names.map((name) => ({ name, policy: policy(name, ['student']), handle: async () => (calls.push(name), { ok: true, value: { bytes: new Uint8Array(), digest: 'd', signature: 's', keyId: 'k', replayed: false } }) })) as never,
     );
@@ -92,9 +92,9 @@ describe('which routes are limited, and by which allowance', () => {
 
   it('limits what else a learner does with a run, each by the attempts allowance', async () => {
     const { controller, keys } = rig('source=9/10s;subject=9/10s', 'source=9/10s;subject=1/10s');
-    await controller.getPracticeFeedback(ID, ID, {}, reply().response);
+    await controller.checkSlot(ID, ID, {}, reply().response);
     const second = reply();
-    await controller.getPracticeFeedback(ID, ID, {}, second.response);
+    await controller.checkSlot(ID, ID, {}, second.response);
     expect(second.out.status).toBe(429);
     expect(keys.every((key) => key.startsWith('attempts:'))).toBe(true);
     const third = reply();
@@ -106,7 +106,7 @@ describe('which routes are limited, and by which allowance', () => {
     const { controller } = rig('source=9/10s;subject=1/10s', 'source=9/10s;subject=1/10s');
     await controller.ingestEvents(ID, { events: [] }, {}, reply().response);
     const other = reply();
-    await controller.getPracticeFeedback(ID, ID, {}, other.response);
+    await controller.checkSlot(ID, ID, {}, other.response);
     expect(other.out.status).not.toBe(429);
   });
 
@@ -134,7 +134,7 @@ describe('which routes are limited, and by which allowance', () => {
       ['CreatePracticeAttempt', (c, r) => c.createPracticeAttempt({}, {}, r)],
       ['GrowPracticeAttempt', (c, r) => c.growPracticeAttempt(ID, {}, {}, r)],
       ['GetPracticePackage', (c, r) => c.getPracticePackage(ID, {}, r)],
-      ['GetPracticeFeedback', (c, r) => c.getPracticeFeedback(ID, ID, {}, r)],
+      ['CheckSlot', (c, r) => c.checkSlot(ID, ID, {}, r)],
       ['GetAttempt', (c, r) => c.getAttempt(ID, {}, r)],
       ['GetAttemptResult', (c, r) => c.getAttemptResult(ID, {}, r)],
       ['GetSlotSolution', (c, r) => c.getSlotSolution(ID, ID, undefined, {}, r)],

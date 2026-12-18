@@ -128,7 +128,7 @@ const open = (href: string): void => window.location.assign(href);
 const VERDICT_WAIT_MS = 6_000;
 /** The two calls a practice run makes while it is open, each given up on if the server is slow. */
 const runApi = {
-  getPracticeFeedback: (attemptId: string, slotId: string) => withinTime(api.getPracticeFeedback(attemptId, slotId), VERDICT_WAIT_MS, waitFor),
+  checkSlot: (attemptId: string, slotId: string) => withinTime(api.checkSlot(attemptId, slotId), VERDICT_WAIT_MS, waitFor),
   growPracticeAttempt: (attemptId: string, count: number) => withinTime(api.growPracticeAttempt(attemptId, count), VERDICT_WAIT_MS * 2, waitFor),
 };
 /** Made once for the page, so a question visited twice is told once. */

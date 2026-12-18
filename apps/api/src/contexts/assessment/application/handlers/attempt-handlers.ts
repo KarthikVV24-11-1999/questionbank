@@ -1,6 +1,6 @@
 import { admitNewAttempt, isExpired, startAttempt, submitAttempt, type Attempt } from '../../domain/attempt.js';
 import { createAttemptFromForm } from '../../domain/form.js';
-import type { AttemptRepository, FormRepository, ResponseLog } from '../../domain/repository-ports.js';
+import type { AttemptRepository, FormRepository, ResponseLog, SlotChecks } from '../../domain/repository-ports.js';
 import type { AttemptSubmitted, PracticeAttemptSubmitted } from '../../domain/events/assessment-events.js';
 import { acceptResponseEvent, type ResponseEvent } from '../../domain/response-event.js';
 import { mergeIncoming } from '../../domain/response-log.js';
@@ -31,6 +31,8 @@ export interface AttemptDependencies {
   readonly forms: Pick<FormRepository, 'findById'>;
   readonly attempts: AttemptRepository;
   readonly responses: ResponseLog;
+  /** Which slots of a run have been checked, for the attempt read. */
+  readonly checks: Pick<SlotChecks, 'checkedSlotIds'>;
   readonly pins: AttemptPinSource;
   /** The one configured cap on a visit's time on item, pinned onto each attempt created (M6-37). */
   readonly intervalCapMs: number;
@@ -285,7 +287,9 @@ export class GetAttemptHandler implements Handler<GetAttempt, AttemptWithLogView
     if (!owned.ok) return owned;
     const events = await this.deps.responses.findByAttempt(owned.value.attemptId);
     if (!events.ok) return err(fromAssessment(events.error));
-    return ok(toAttemptWithLogView(toAttemptView(owned.value, this.deps.clock.now().toISOString()), events.value));
+    const checked = await this.deps.checks.checkedSlotIds(owned.value.attemptId);
+    if (!checked.ok) return err(fromAssessment(checked.error));
+    return ok(toAttemptWithLogView(toAttemptView(owned.value, this.deps.clock.now().toISOString()), events.value, checked.value));
   }
 }
 
@@ -373,6 +377,8 @@ export class IngestResponseEventsHandler implements Handler<IngestResponseEvents
         appended.set(event.eventId, { eventId: event.eventId, outcome: written.value.afterSubmission ? 'late' : 'accepted' });
       } else if (written.error.code === 'CONFLICT') {
         appended.set(event.eventId, { eventId: event.eventId, outcome: 'rejected', code: 'EVENT_ID_REUSED_WITH_DIFFERENT_CONTENT', message: written.error.message });
+      } else if (written.error.message.startsWith('assessment_slot_already_checked')) {
+        appended.set(event.eventId, { eventId: event.eventId, outcome: 'rejected', code: 'SLOT_ALREADY_CHECKED', message: 'this question was checked, and a checked answer is final' });
       } else if (written.error.message.startsWith('assessment_attempt_not_accepting_responses')) {
         appended.set(event.eventId, { eventId: event.eventId, outcome: 'rejected', code: 'ATTEMPT_NOT_ACCEPTING_RESPONSES', message: 'the attempt stopped taking responses while this batch was in flight' });
       } else {

@@ -23,13 +23,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // A practice attempt and its ledger row cannot be reverted past (the down scripts refuse rather than drop them), so none is left behind.
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
   await database.revertMigrations();
   await database.close();
 });
 
 beforeEach(async () => {
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form CASCADE');
   await storeActiveForm(database.pool);
 });
 

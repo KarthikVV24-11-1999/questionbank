@@ -5,6 +5,7 @@ import type { Handler } from '../application/handler-registry.js';
 import {
   InMemoryEntitlements,
   type AuditRecorder,
+  type Entitlements,
   type Clock,
   type IdentifierFactory,
   type IdempotencyStore,
@@ -137,6 +138,11 @@ export interface ContentCompositionDeps {
   readonly audit: AuditRecorder;
   readonly principals: PrincipalResolver;
   /**
+   * Who may have the paid solution depth. Absent, nothing is granted (`InMemoryEntitlements`); the app's composition root passes the beta's adapter (DEC-M8-40), which plans
+   * will later replace. Optional so a module wired without one still refuses the paid depth.
+   */
+  readonly entitlements?: Entitlements;
+  /**
    * The raw numbers, not a constructed `ReviewPolicy` (M4-26). `createReviewPolicy`
    * lives in `domain/review/review-policy.ts`; `platform/composition/` may
    * import only `contexts/*\/public/composition.js` (F1's extension, DEC-M0-5
@@ -191,7 +197,7 @@ function assemble(deps: ContentCompositionDeps) {
   const taxonomy = new PostgresVersionTaxonomy(deps.pool);
   const standing = new PostgresItemStanding(deps.pool);
   const transactions = new PostgresTransactionRunner(deps.pool);
-  const entitlements = new InMemoryEntitlements();
+  const entitlements = deps.entitlements ?? new InMemoryEntitlements();
   const renderer = new RenderValidatorAdapter();
 
   // config.ts already validated every field individually and the

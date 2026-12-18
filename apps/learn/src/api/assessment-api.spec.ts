@@ -6,7 +6,7 @@ import { diagnosticRunBody, practiceRunBody } from '@questionbank/contracts/prac
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { createAssessmentApi } from './assessment-api.js';
-import { attemptSchema, attemptWithLogSchema, ingestReportSchema, loggedEventSchema, signingKeySchema } from './schemas.js';
+import { attemptSchema, attemptWithLogSchema, ingestReportSchema, loggedEventSchema, signingKeySchema, slotCheckSchema } from './schemas.js';
 import { attemptDto, attemptWithLogDto } from '../testing/fakes.js';
 
 interface Call {
@@ -67,15 +67,23 @@ describe('the learner app\'s conversation with the server', () => {
     expect(calls[0]!.headers['Idempotency-Key']).toBe('page:diagnostic');
   });
 
-  it('asks the server how one answer came out and hands on the word, and only the word', async () => {
-    const { api, calls } = rig(() => json({ attemptId: 'a/b', slotId: 's1', outcome: 'incorrect' }));
-    expect(await api.getPracticeFeedback('a/b', 's1')).toBe('incorrect');
-    expect(calls[0]).toMatchObject({ url: 'http://api.test/v1/assessment/attempts/a%2Fb/slots/s1/feedback' });
+  it('checks one answer on the slot\'s own route and hands on the word, the answer judged and the right answer', async () => {
+    const body = { attemptId: 'a/b', slotId: 's1', outcome: 'incorrect', answer: 'a', correct: { kind: 'options', optionIds: ['b'] } };
+    const { api, calls } = rig(() => json(body));
+    expect(await api.checkSlot('a/b', 's1')).toEqual(body);
+    expect(calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/v1/assessment/attempts/a%2Fb/slots/s1/check' });
+  });
+
+  it('reads the three shapes a right answer takes, and refuses one it does not know', async () => {
+    const make = (correct: unknown) => rig(() => json({ attemptId: 'a', slotId: 's1', outcome: 'correct', answer: null, correct }));
+    expect((await make({ kind: 'matches', matches: [{ left: 'A', right: '2' }] }).api.checkSlot('a', 's1')).correct).toEqual({ kind: 'matches', matches: [{ left: 'A', right: '2' }] });
+    expect((await make({ kind: 'value', value: '9.8', unit: 'm/s^2' }).api.checkSlot('a', 's1')).correct).toEqual({ kind: 'value', value: '9.8', unit: 'm/s^2' });
+    await expect(make({ kind: 'essay', text: 'x' }).api.checkSlot('a', 's1')).rejects.toThrow('schema validation');
   });
 
   it('refuses a word that is not one of the four, rather than show a guess', async () => {
-    const { api } = rig(() => json({ attemptId: 'a', slotId: 's1', outcome: 'partially_right' }));
-    await expect(api.getPracticeFeedback('a', 's1')).rejects.toThrow('schema validation');
+    const { api } = rig(() => json({ attemptId: 'a', slotId: 's1', outcome: 'partially_right', answer: null, correct: { kind: 'options', optionIds: [] } }));
+    await expect(api.checkSlot('a', 's1')).rejects.toThrow('schema validation');
   });
 
   it('adds questions to a run with the count, on the run\'s own route', async () => {
@@ -140,13 +148,20 @@ describe('the mirrored schemas are held to the document', () => {
     expect([...(attempt.required ?? [])].sort()).toEqual(keysOf(attemptSchema));
   });
 
+  it('SlotCheck: the document\'s check carries the fields the client reads, and the right answer in the three shapes the client knows', () => {
+    const check = doc.components.schemas['SlotCheck'] as unknown as { required: string[]; properties: Record<string, { oneOf?: { properties: { kind: { enum: string[] } } }[] }> };
+    expect([...check.required].sort()).toEqual(keysOf(slotCheckSchema));
+    expect(Object.keys(check.properties).sort()).toEqual(keysOf(slotCheckSchema));
+    expect(check.properties['correct']!.oneOf!.map((shape) => shape.properties.kind.enum[0]).sort()).toEqual(['matches', 'options', 'value']);
+  });
+
   it('AttemptWithLog: the document\'s event carries the fields the client reads, the answer alone optional', () => {
     const log = doc.components.schemas['AttemptWithLog'] as unknown as { allOf: [unknown, { required: string[]; properties: { events: { items: { required: string[]; properties: Record<string, unknown> } } } }] };
-    expect(log.allOf[1].required).toEqual(['events']);
+    expect([...log.allOf[1].required].sort()).toEqual(['checkedSlotIds', 'events']);
     const item = log.allOf[1].properties.events.items;
     expect(Object.keys(item.properties).sort()).toEqual(keysOf(loggedEventSchema));
     expect([...item.required].sort()).toEqual(keysOf(loggedEventSchema).filter((key) => key !== 'answer'));
-    expect(keysOf(attemptWithLogSchema)).toEqual([...keysOf(attemptSchema), 'events'].sort());
+    expect(keysOf(attemptWithLogSchema)).toEqual([...keysOf(attemptSchema), 'checkedSlotIds', 'events'].sort());
   });
 
   it('IngestReport and the signing key carry the fields the client reads', () => {

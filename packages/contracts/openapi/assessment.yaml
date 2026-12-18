@@ -42,7 +42,7 @@ x-assessment-routes:
   - /v1/assessment/practice-attempts/{attemptId}/package
   - /v1/assessment/attempts/{attemptId}
   - /v1/assessment/attempts/{attemptId}/practice-items
-  - /v1/assessment/attempts/{attemptId}/slots/{slotId}/feedback
+  - /v1/assessment/attempts/{attemptId}/slots/{slotId}/check
   - /v1/assessment/attempts/{attemptId}/start
   - /v1/assessment/attempts/{attemptId}/result
   - /v1/assessment/attempts/{attemptId}/slots/{slotId}/solution
@@ -384,14 +384,16 @@ paths:
         '412': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
 
-  /v1/assessment/attempts/{attemptId}/slots/{slotId}/feedback:
-    get:
-      operationId: getPracticeFeedback
-      x-handler: GetPracticeFeedback
-      summary: What the learner is told of one answer while a practice run is open
+  /v1/assessment/attempts/{attemptId}/slots/{slotId}/check:
+    post:
+      operationId: checkSlot
+      x-handler: CheckSlot
+      summary: Check one answer of a practice run, which makes it final
       description: |
-        A verdict on the learner's own recorded answer and nothing else: not the marks, not the rule, not the correct option and not the solution (ADR-0050).
-        A mock gives none (`422 FEEDBACK_NOT_IMMEDIATE`). Another learner's run is not found.
+        The learner's own practice run, in progress, with immediate feedback pinned. It writes one append-only row, and from then on the database refuses every `select`, `change`, `clear` and
+        `skip` for that slot (`SLOT_ALREADY_CHECKED` in an ingest report); `visit`, `leave`, `flag` and `unflag` are still taken. It answers with the verdict, the answer that was judged and the
+        right answer, which no other route serves (ADR-0066, amending ADR-0050). Checking with nothing answered gives `unattempted`: it is the explicit skip. Sending it again returns the same
+        answer and writes nothing. A mock is refused (`422 FEEDBACK_NOT_IMMEDIATE`), an attempt that is not in progress is refused (`412 ATTEMPT_NOT_IN_PROGRESS`), and another learner's run is not found.
       tags: [attempts]
       parameters:
         - $ref: '#/components/parameters/AttemptId'
@@ -402,12 +404,12 @@ paths:
         - $ref: '#/components/parameters/CorrelationId'
       responses:
         '200':
-          description: The verdict.
+          description: The verdict and the right answer, of a question that can no longer be changed.
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PracticeFeedback' }
+              schema: { $ref: '#/components/schemas/SlotCheck' }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -680,8 +682,12 @@ components:
       allOf:
         - $ref: '#/components/schemas/Attempt'
         - type: object
-          required: [events]
+          required: [events, checkedSlotIds]
           properties:
+            checkedSlotIds:
+              type: array
+              description: The slots of a practice run the learner has checked. Their answers are final; a reload or a second device must not unlock them (ADR-0066).
+              items: { type: string, format: uuid }
             events:
               type: array
               description: In the server's order, the client sequence and then the event id. The fields of the device's own event; nothing the server added.
@@ -785,13 +791,46 @@ components:
       properties:
         count: { type: integer, minimum: 1 }
 
-    PracticeFeedback:
+    SlotCheck:
       type: object
-      required: [attemptId, slotId, outcome]
+      required: [attemptId, slotId, outcome, answer, correct]
       properties:
         attemptId: { type: string, format: uuid }
         slotId: { type: string, format: uuid }
         outcome: { type: string, enum: [correct, incorrect, unattempted, indeterminate] }
+        answer:
+          description: The answer that was judged, as the learner gave it; null when nothing was answered. It is final.
+          oneOf:
+            - { type: 'null' }
+            - { type: string }
+            - { type: number }
+            - { type: array, items: { oneOf: [{ type: string }, { type: number }] } }
+        correct:
+          description: The right answer, in the words a learner is shown it in. Reachable only for a slot that has been checked.
+          oneOf:
+            - type: object
+              required: [kind, optionIds]
+              properties:
+                kind: { type: string, enum: [options] }
+                optionIds: { type: array, items: { type: string } }
+            - type: object
+              required: [kind, matches]
+              properties:
+                kind: { type: string, enum: [matches] }
+                matches:
+                  type: array
+                  items:
+                    type: object
+                    required: [left, right]
+                    properties:
+                      left: { type: string }
+                      right: { type: string }
+            - type: object
+              required: [kind, value]
+              properties:
+                kind: { type: string, enum: [value] }
+                value: { type: string }
+                unit: { type: string }
 
     CreatedAttempt:
       type: object

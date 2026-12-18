@@ -61,7 +61,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
   await database.revertMigrations();
   await database.close();
 });

@@ -1,7 +1,7 @@
 import { DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS } from '../../../platform/config/config.js';
 import { describe, expect, it } from 'vitest';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
-import { InMemoryAttempts, InMemoryContent, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubCorpus, StubJudge, StubPins, StubSolutions, StubScoreRecords, aSigner } from '../../../testing/assessment-fakes.js';
+import { InMemorySlotChecks, InMemoryAttempts, InMemoryContent, InMemoryForms, InMemoryResponses, InMemorySolutionReleases, StubCorpus, StubJudge, StubPins, StubSolutions, StubScoreRecords, aSigner } from '../../../testing/assessment-fakes.js';
 import { TAG, aDraftForm, aPublishedForm, anActiveForm, anAttempt, id, WINDOW, WITHIN_WINDOW } from '../../../testing/assessment-fixtures.js';
 import type { AssemblyCandidate } from '../domain/assembly.js';
 import { abandonAttempt, startAttempt } from '../domain/attempt.js';
@@ -25,12 +25,14 @@ function rig(overrides: { clock?: Date; corpus?: LoadedCorpus | ReturnType<typeo
   const forms = new InMemoryForms();
   const attempts = new InMemoryAttempts();
   const responses = new InMemoryResponses();
+  const checks = new InMemorySlotChecks();
   const recorded: AuditRecord[] = [];
   let n = 0;
   const deps = {
     forms,
     attempts,
     responses,
+    checks,
     corpus: new StubCorpus(overrides.corpus ?? pool()),
     content: new InMemoryContent(),
     clock: { now: () => overrides.clock ?? NOW },
@@ -366,12 +368,12 @@ describe('SweepWindows — the operation a scheduler will call (D36)', () => {
 describe('the composed registry', () => {
   it('registers exactly the nineteen handlers, each with a policy, and admits system to exactly six of them', () => {
     const registry = composeAssessmentHandlers(rig().deps);
-    expect([...registry.names].sort()).toEqual(['AssembleDraftForm', 'CreateAttempt', 'CreatePracticeAttempt', 'GetAttempt', 'GetAttemptResult', 'GetForm', 'GetFormPackage', 'GetPackageSigningKey', 'GetPracticeFeedback', 'GetPracticePackage', 'GetSlotSolution', 'GrowPracticeAttempt', 'IngestResponseEvents', 'PublishForm', 'ScheduleForm', 'StartAttempt', 'SubmitAttempt', 'SubmitExpiredAttempts', 'SweepWindows']);
+    expect([...registry.names].sort()).toEqual(['AssembleDraftForm', 'CheckSlot', 'CreateAttempt', 'CreatePracticeAttempt', 'GetAttempt', 'GetAttemptResult', 'GetForm', 'GetFormPackage', 'GetPackageSigningKey', 'GetPracticePackage', 'GetSlotSolution', 'GrowPracticeAttempt', 'IngestResponseEvents', 'PublishForm', 'ScheduleForm', 'StartAttempt', 'SubmitAttempt', 'SubmitExpiredAttempts', 'SweepWindows']);
     const admitting = (role: string) => registry.names.filter((name) => registry.get(name)?.policy.allowedRoles.includes(role)).sort();
     expect(admitting('system')).toEqual(['AssembleDraftForm', 'GetForm', 'GetFormPackage', 'GetPackageSigningKey', 'SubmitExpiredAttempts', 'SweepWindows']);
     expect(admitting('content_ops')).toEqual(['AssembleDraftForm', 'GetForm', 'GetFormPackage', 'GetPackageSigningKey', 'PublishForm', 'ScheduleForm']);
     // a student reaches the package of a form that is open, the key that verifies it, and their own attempt's lifecycle
-    expect(admitting('learner')).toEqual(['CreateAttempt', 'CreatePracticeAttempt', 'GetAttempt', 'GetAttemptResult', 'GetFormPackage', 'GetPackageSigningKey', 'GetPracticeFeedback', 'GetPracticePackage', 'GetSlotSolution', 'GrowPracticeAttempt', 'IngestResponseEvents', 'StartAttempt', 'SubmitAttempt']);
+    expect(admitting('learner')).toEqual(['CheckSlot', 'CreateAttempt', 'CreatePracticeAttempt', 'GetAttempt', 'GetAttemptResult', 'GetFormPackage', 'GetPackageSigningKey', 'GetPracticePackage', 'GetSlotSolution', 'GrowPracticeAttempt', 'IngestResponseEvents', 'StartAttempt', 'SubmitAttempt']);
     for (const role of ['guest', 'author', 'reviewer', 'generation_pipeline']) expect(admitting(role), role).toEqual([]);
   });
 

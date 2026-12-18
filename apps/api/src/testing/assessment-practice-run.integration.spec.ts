@@ -6,6 +6,7 @@ import type { AssemblyCandidate } from '../contexts/assessment/domain/assembly.j
 import { PostgresAttemptRepository } from '../contexts/assessment/infrastructure/attempt.repository.js';
 import { PostgresExposureLedger } from '../contexts/assessment/infrastructure/exposure-ledger.repository.js';
 import { PostgresResponseLog } from '../contexts/assessment/infrastructure/response-log.repository.js';
+import { PostgresSlotChecks } from '../contexts/assessment/infrastructure/slot-check.repository.js';
 import type { ApplicationContext } from '../contexts/assessment/application/ports.js';
 import { StubCorpus, StubPins } from './assessment-fakes.js';
 import { TAG, id } from './assessment-fixtures.js';
@@ -34,7 +35,7 @@ afterAll(async () => {
   await database.close();
 });
 async function clean(): Promise<void> {
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form_session, assessment.form CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form_session, assessment.form CASCADE');
 }
 beforeEach(clean);
 
@@ -43,6 +44,7 @@ function deps(now: string, candidates: AssemblyCandidate[]) {
   return {
     attempts: new PostgresAttemptRepository(database.pool),
     responses: new PostgresResponseLog(database.pool),
+    checks: new PostgresSlotChecks(database.pool),
     corpus: new StubCorpus({ candidates, exposure: new Map(), nearDuplicates: new Map(), unevaluated: [] }),
     practicePins: new StubPins(),
     intervalCapMs: DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS,

@@ -156,7 +156,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
   // the practice runs the routes made are exposure the migrations cannot be reverted over (M7-53)
-  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form_session, assessment.form CASCADE');
+  await database.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.anchor_pool_member, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt, assessment.form_slot, assessment.form_section, assessment.form_session, assessment.form CASCADE');
   await database.revertMigrations();
   await database.close();
 });
@@ -578,25 +578,45 @@ describe('a practice run has routes (M7-53, D78)', () => {
 
     const { rows } = await database.pool.query<{ slot_id: string }>('SELECT slot_id FROM assessment.attempt_slot WHERE attempt_id = $1 ORDER BY ordinal', [runId]);
     const slot = rows[0]!.slot_id;
-    const feedback = (by: Student) => http().get(`/v1/assessment/attempts/${runId}/slots/${slot}/feedback`).set('Authorization', by.auth);
-    expect((await feedback(who)).body).toEqual({ attemptId: runId, slotId: slot, outcome: 'unattempted' });
-    expect((await http().get(`/v1/assessment/attempts/${runId}/slots/not-a-slot/feedback`).set('Authorization', who.auth)).status).toBe(400);
+    const check = (by: Student) => http().post(`/v1/assessment/attempts/${runId}/slots/${slot}/check`).set('Authorization', by.auth);
+    expect((await http().post(`/v1/assessment/attempts/${runId}/slots/not-a-slot/check`).set('Authorization', who.auth)).status).toBe(400);
     expect((await send(who, runId, [{ eventId: eventId(), attemptId: runId, slot, sequence: 1, monotonicMs: 100, kind: 'select', answer: 'b' }])).status).toBe(200);
-    expect((await feedback(who)).body.outcome).toBe('correct');
+    // answered is not checked: the solution is shut, and the run says nothing is checked
+    expect((await http().get(`/v1/assessment/attempts/${runId}/slots/${slot}/solution`).set('Authorization', who.auth)).body.reason).toBe('SOLUTION_NOT_RELEASED');
+    expect((await http().get(`/v1/assessment/attempts/${runId}`).set('Authorization', who.auth)).body.checkedSlotIds).toEqual([]);
+    const checked = await check(who);
+    expect(checked.status, JSON.stringify(checked.body)).toBe(200);
+    expect(checked.body).toMatchObject({ attemptId: runId, slotId: slot, outcome: 'correct', answer: 'b', correct: { kind: 'options', optionIds: ['b'] } });
+    expect(Object.keys(checked.body).sort()).toEqual(['answer', 'attemptId', 'correct', 'outcome', 'slotId']);
+    // a second check is the same answer, and it is written once
+    expect((await check(who)).body).toEqual(checked.body);
+    expect((await database.pool.query('SELECT count(*)::int AS n FROM assessment.slot_check WHERE attempt_id = $1', [runId])).rows[0]!.n).toBe(1);
+    // and it is final: a change is refused with the named code, a visit is taken, and the run lists the slot
+    const late = await send(who, runId, [
+      { eventId: eventId(), attemptId: runId, slot, sequence: 2, monotonicMs: 200, kind: 'change', answer: 'a' },
+      { eventId: eventId(), attemptId: runId, slot, sequence: 3, monotonicMs: 300, kind: 'visit' },
+    ]);
+    expect(late.body.results.map((result: { outcome: string; code?: string }) => [result.outcome, result.code ?? null])).toEqual([['rejected', 'SLOT_ALREADY_CHECKED'], ['accepted', null]]);
+    expect((await http().get(`/v1/assessment/attempts/${runId}`).set('Authorization', who.auth)).body.checkedSlotIds).toEqual([slot]);
+    expect((await http().get(`/v1/assessment/attempts/${runId}/slots/${slot}/solution`).set('Authorization', who.auth)).status).toBe(200);
+    // the beta grants the full depth to every learner (DEC-M8-40), so the app as wired serves it
+    expect((await http().get(`/v1/assessment/attempts/${runId}/slots/${slot}/solution?depth=full`).set('Authorization', who.auth)).status).toBe(200);
 
     // someone else's run is not found, for each of the three routes, and a body naming a different learner changes nothing
     const other = student();
-    expect((await feedback(other)).status).toBe(404);
+    expect((await check(other)).status).toBe(404);
     expect((await http().post(`/v1/assessment/attempts/${runId}/practice-items`).set('Authorization', other.auth).send({ count: 1 })).status).toBe(404);
     expect((await practice(other, 'x', { count: 0 })).status).toBe(400);
   });
 
-  it('gives a mock no feedback, refuses an operator, and a request with no token', async () => {
+  it('gives a mock no check, refuses an operator, and a request with no token', async () => {
     const { who, attemptId } = await sat();
     const slot = slotIds[0]!;
-    const mock = await http().get(`/v1/assessment/attempts/${attemptId}/slots/${slot}/feedback`).set('Authorization', who.auth);
+    const mock = await http().post(`/v1/assessment/attempts/${attemptId}/slots/${slot}/check`).set('Authorization', who.auth);
     expect(mock.status).toBe(422);
     expect(mock.body.reason).toBe('FEEDBACK_NOT_IMMEDIATE');
+    expect((await database.pool.query('SELECT count(*)::int AS n FROM assessment.slot_check WHERE attempt_id = $1', [attemptId])).rows[0]!.n).toBe(0);
+    expect((await http().get(`/v1/assessment/attempts/${attemptId}/slots/${slot}/feedback`).set('Authorization', who.auth)).status).toBe(404);
     const operator = await http().post('/v1/assessment/practice-attempts').set('Authorization', asOps()).set('Idempotency-Key', 'o').send({ examProfileVersionId: profile.profileVersionId, selectionStrategy: 'filtered', count: 1 });
     expect(operator.status).toBe(403);
     expect((await http().post('/v1/assessment/practice-attempts').send({})).status).toBe(401);

@@ -138,4 +138,4 @@ export async function refusal(run: () => Promise<unknown>): Promise<string> {
   throw new Error('expected the database to refuse');
 }
 
-export const ASSESSMENT_TABLES = ['anchor_pool_member', 'attempt', 'attempt_slot', 'exposure_ledger_entry', 'form', 'form_section', 'form_session', 'form_slot', 'response_event'];
+export const ASSESSMENT_TABLES = ['anchor_pool_member', 'attempt', 'attempt_slot', 'exposure_ledger_entry', 'form', 'form_section', 'form_session', 'form_slot', 'response_event', 'slot_check'];
