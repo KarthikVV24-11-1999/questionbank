@@ -15,7 +15,7 @@ export function formatRemaining(ms: number): string {
 
 export function TimerBadge({ remainingMs }: { readonly remainingMs: number }): JSX.Element {
   return (
-    <span role="timer" aria-label={`Time left ${formatRemaining(remainingMs)}`} style={{ color: remainingMs <= LAST_MINUTE_MS ? TOKENS.feedbackWarning : TOKENS.textPrimary }}>
+    <span role="timer" aria-label={`Time left ${formatRemaining(remainingMs)}`} style={{ color: remainingMs <= LAST_MINUTE_MS ? TOKENS.feedbackWarning : TOKENS.textPrimary, fontWeight: 600 }}>
       {formatRemaining(remainingMs)}
     </span>
   );

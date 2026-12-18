@@ -6,7 +6,7 @@ import type { Verdict } from '../api/schemas.js';
 import type { BootResult } from '../bootstrap.js';
 import { unreachable } from '../bootstrap.js';
 import type { AnswerFacts } from '../practice/verdict-events.js';
-import { screenHref } from './screen-context.js';
+import { screenHref, type ScreenContext } from './screen-context.js';
 import { Root } from './Root.js';
 
 /**
@@ -29,6 +29,8 @@ export interface PracticeScreenProps {
   /** What the end of the run reads from Learning: the topic of each question, and what to do next. */
   readonly learning: ReviewReads;
   readonly profiles?: Pick<ProfileApi, 'getProfile'>;
+  /** What the end of the run starts the next practice with, and the page it is started from. Absent, and the result names the next step and offers no button for it. */
+  readonly starting?: { readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext };
   readonly attemptId: string;
   /** The telling of a verdict to analytics, made once for the page (`practice/verdict-events.ts`). */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
@@ -46,7 +48,7 @@ const statusOf = (error: unknown): number | null => {
 /** How many questions one tap adds. */
 export const QUESTIONS_ADDED = 5;
 
-export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
+export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, starting, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
   const practice = {
     solution: async (slotId: string) => {
       try {
@@ -64,6 +66,7 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
     },
     told,
     review: () => loadReview(learning, profiles, attemptId),
+    ...(starting === undefined ? {} : { begin: { ...starting, onOpen } }),
     grow: async (): Promise<void> => {
       try {
         await assessment.growPracticeAttempt(attemptId, QUESTIONS_ADDED);

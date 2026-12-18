@@ -82,6 +82,6 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
 
 /** A run the server did not say could be added to is given no means of adding to it. */
 function withoutGrowing(practice: PracticeLinks): PracticeLinks {
-  const { solution, told, review } = practice;
-  return { solution, told, review };
+  const { solution, told, review, begin } = practice;
+  return { solution, told, review, ...(begin === undefined ? {} : { begin }) };
 }

@@ -296,7 +296,8 @@ function BlockNode(props: {
       // Real `th` with `scope`, so a screen reader announces the column a cell
       // belongs to rather than reading a grid of unlabelled values.
       return (
-        <div style={{ overflowX: 'auto' }}>
+        // A box that scrolls is reached with the keyboard, and says what it holds (WCAG 2.1.1): a table wider than the screen is read by scrolling it.
+        <div style={{ overflowX: 'auto' }} role="region" aria-label="Table" tabIndex={0}>
           <table style={{ borderColor: TOKENS.borderSubtle }}>
             <thead>
               <tr>

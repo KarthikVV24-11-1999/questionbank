@@ -1,0 +1,9 @@
+/* Planted violation for frontend-rules.spec.ts (F24): a hex colour outside the theme block, after one that is allowed. */
+/* THEME BEGIN */
+:root {
+  --qb-color-surface: #f7f8fa;
+}
+/* THEME END */
+.badge {
+  color: #0b6;
+}

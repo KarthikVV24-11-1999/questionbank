@@ -1,0 +1,4 @@
+/* Planted violation for frontend-rules.spec.ts (F24): a functional colour in a stylesheet with no theme block at all. */
+.badge {
+  background: rgba(0, 0, 0, 0.5);
+}

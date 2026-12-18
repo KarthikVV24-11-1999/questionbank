@@ -1,9 +1,8 @@
 import { useEffect, type JSX } from 'react';
 import type { LearningApi } from '../api/learning-api.js';
 import { SEPARATOR } from '../names/topic-names.js';
-import { TOKENS } from '../tokens.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
-import { standingLine } from './standing-words.js';
+import { standingKind, standingLine } from './standing-words.js';
 import { useRemote } from './use-remote.js';
 
 /** How many answers a page shows. The server takes up to a hundred; a phone shows fewer. */
@@ -31,24 +30,28 @@ export function TopicScreen({ learning, conceptIdentityId, from, context }: { re
   const view = loaded.status === 'loaded' ? loaded.value : null;
   const next = view === null || view.offset + view.responses.length >= view.total ? null : view.offset + view.limit;
   return (
-    <main aria-label="Topic" style={{ padding: TOKENS.spaceMedium }}>
+    <main aria-label="Topic" className="qb-page">
       {view === null ? <h1>Your answers</h1> : <h1>{view.concept.name}</h1>}
       {loaded.status === 'loading' ? <p role="status">Opening your answers…</p> : null}
       {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
       {view === null ? null : (
         <>
           {view.concept.path.length === 0 ? null : <p aria-label="Where it sits in the syllabus">{view.concept.path.join(SEPARATOR)}</p>}
-          <p>{standingLine(view.standing, view.evidenceCount)}</p>
+          <p className="qb-standing" data-state={standingKind(view.standing)}>
+            {standingLine(view.standing, view.evidenceCount)}
+          </p>
           <h2>The answers behind this</h2>
-          <ol aria-label="Your answers, newest first" start={view.offset + 1}>
+          <ol aria-label="Your answers, newest first" className="qb-rows" start={view.offset + 1}>
             {view.responses.map((answer) => (
               <li key={answer.evidenceId}>
                 {when(answer.occurredAt)}: {answer.outcome === 'correct' ? 'right' : 'wrong'}
               </li>
             ))}
           </ol>
+          <div className="qb-tools">
           {view.offset === 0 ? null : <a href={screenHref({ topic: conceptIdentityId, from: Math.max(0, view.offset - view.limit) })}>Newer answers</a>}
           {next === null ? null : <a href={screenHref({ topic: conceptIdentityId, from: next })}>Earlier answers</a>}
+          </div>
         </>
       )}
       <p>

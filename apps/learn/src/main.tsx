@@ -5,6 +5,7 @@ import { DEFAULT_SYNC_POLICY, type SessionPorts } from './session/ports.js';
 import { createAnalytics } from './analytics/emitter.js';
 import { createAnalyticsApi } from './api/analytics-api.js';
 import { createAssessmentApi } from './api/assessment-api.js';
+import './theme.css';
 import pkg from '../package.json';
 import { createLearningApi, createProfileApi } from './api/learning-api.js';
 import { NO_DRAFTS, sendDraft } from './onboarding/draft.js';
@@ -192,6 +193,7 @@ function App(): JSX.Element {
         assessment={runApi}
         learning={learning}
         profiles={profiles}
+        starting={{ assessment: api, context: screenContext }}
         attemptId={practiceOf}
         told={verdictsTold as NonNullable<typeof verdictsTold>}
         onOpen={open}

@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { ContentRenderer } from '@questionbank/content-renderer';
 import type { SlotCheckDto } from '../api/schemas.js';
 import type { SittableSlot } from '../package/types.js';
-import { TOKENS } from '../tokens.js';
 
 /**
  * One question. It reads the answer it shows from the engine's projection (handed in) and reports a choice by calling `onAnswer`: it keeps
@@ -38,9 +37,9 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
   const options = [...(item.options ?? [])].sort((a, b) => a.ordinal - b.ordinal);
 
   return (
-    <section aria-label={`Question ${slot.ordinal}`} style={{ padding: TOKENS.spaceMedium }}>
+    <section aria-label={`Question ${slot.ordinal}`} className="qb-question">
       {stimulus === undefined ? null : (
-        <aside aria-label="Passage" style={{ background: TOKENS.surfaceRaised, padding: TOKENS.spaceMedium }}>
+        <aside aria-label="Passage" className="qb-passage">
           <ContentRenderer body={body(stimulus)} surface="offline" />
         </aside>
       )}
@@ -49,14 +48,14 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
       </div>
 
       {item.itemType === 'SINGLE_CORRECT_MCQ' || item.itemType === 'MULTIPLE_CORRECT_MCQ' ? (
-        <fieldset style={{ border: 0, padding: 0 }}>
+        <fieldset className="qb-options">
           <legend>{item.itemType === 'MULTIPLE_CORRECT_MCQ' ? 'Choose every option that is correct' : 'Choose one option'}</legend>
           {options.map((option) => {
             const single = item.itemType === 'SINGLE_CORRECT_MCQ';
             const mark = correct?.kind === 'options' ? markOf(chosen.has(option.optionId), correct.optionIds.includes(option.optionId)) : null;
             const right = correct?.kind === 'options' && correct.optionIds.includes(option.optionId);
             return (
-              <label key={option.optionId} style={{ display: 'block', padding: TOKENS.spaceSmall, ...(mark === null ? {} : { border: `2px solid ${right ? TOKENS.accent : TOKENS.feedbackWarning}` }) }}>
+              <label key={option.optionId} className="qb-option" {...(mark === null ? {} : { 'data-mark': right ? 'right' : 'wrong' })} {...(locked ? { 'data-locked': '' } : {})}>
                 <input
                   type={single ? 'radio' : 'checkbox'}
                   name={`q-${slot.slotId}`}
@@ -72,9 +71,11 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
                       else onAnswer([...next].sort());
                     }
                   }}
-                />{' '}
-                <ContentRenderer body={body(option.body)} surface="offline" />
-                {mark === null ? null : <strong style={{ display: 'block' }}>{mark}</strong>}
+                />
+                <span className="qb-option__body">
+                  <ContentRenderer body={body(option.body)} surface="offline" />
+                  {mark === null ? null : <strong className="qb-option__mark">{mark}</strong>}
+                </span>
               </label>
             );
           })}
@@ -82,7 +83,7 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
       ) : null}
 
       {item.itemType === 'NUMERIC' ? (
-        <label style={{ display: 'block', padding: TOKENS.spaceSmall }}>
+        <label className="qb-field">
           Your answer{item.numericInput?.unitCanonical === undefined ? '' : ` (in ${item.numericInput.unitCanonical})`}
           <input
             type="text"
@@ -117,9 +118,11 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
         </div>
       ) : null}
 
-      <button type="button" onClick={onClear} disabled={answer === null || locked}>
-        Clear my answer
-      </button>
+      {locked ? null : (
+        <button type="button" onClick={onClear} disabled={answer === null}>
+          Clear my answer
+        </button>
+      )}
     </section>
   );
 }
@@ -132,7 +135,7 @@ function MatchingControls({ slot, chosen, onAnswer, onClear, locked }: { readonl
   return (
     <div role="group" aria-label="Match each item">
       {left.map((member) => (
-        <label key={member.memberId} style={{ display: 'block' }}>
+        <label key={member.memberId} className="qb-field">
           <ContentRenderer body={body(member.body)} surface="offline" />
           <select
             disabled={locked}

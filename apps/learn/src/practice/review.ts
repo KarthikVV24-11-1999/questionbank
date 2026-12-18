@@ -1,6 +1,6 @@
 import type { LearningApi, ProfileApi } from '../api/learning-api.js';
 import { chooseNextAction, type NextAction } from '../home/next-action.js';
-import { pinsOf } from '../home/exam-pins.js';
+import { pinsOf, type ExamPins } from '../home/exam-pins.js';
 import { nameTopicsSoftly, topicName } from '../names/topic-names.js';
 
 /**
@@ -16,6 +16,8 @@ export interface PracticeReview {
   readonly topicOf: ReadonlyMap<string, string>;
   /** The one thing to do next, with the name of its topic where it is about one; `null` when it could not be worked out. */
   readonly next: { readonly action: NextAction; readonly topic: string | null } | null;
+  /** The learner's exam, which the next practice is made under; `null` where it could not be read or none is chosen. */
+  readonly exam: ExamPins | null;
 }
 
 export type ReviewReads = Pick<LearningApi, 'getPace' | 'conceptNames' | 'getReviewPlan' | 'suggestRemediation' | 'getConceptMap' | 'getReport'>;
@@ -31,8 +33,9 @@ export async function loadReview(learning: ReviewReads, profiles: Pick<ProfileAp
   const topicOf = new Map((pace?.slots ?? []).filter((slot) => names.has(slot.conceptIdentityId)).map((slot) => [slot.slotRef, topicName(names, slot.conceptIdentityId)]));
 
   const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
-  const action = await chooseNextAction({ learning, taxonomyVersionId: pinsOf(profile)?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId: attemptId }).catch(() => null);
-  if (action === null) return { topicOf, next: null };
+  const exam = pinsOf(profile);
+  const action = await chooseNextAction({ learning, taxonomyVersionId: exam?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId: attemptId }).catch(() => null);
+  if (action === null) return { topicOf, next: null, exam };
   const actionNames = action.kind === 'practise' ? await nameTopicsSoftly(learning, [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }]) : null;
-  return { topicOf, next: { action, topic: action.kind === 'practise' && actionNames?.has(action.conceptIdentityId) ? topicName(actionNames, action.conceptIdentityId) : null } };
+  return { topicOf, next: { action, topic: action.kind === 'practise' && actionNames?.has(action.conceptIdentityId) ? topicName(actionNames, action.conceptIdentityId) : null }, exam };
 }

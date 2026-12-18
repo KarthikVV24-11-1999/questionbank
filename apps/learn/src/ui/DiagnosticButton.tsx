@@ -36,7 +36,7 @@ export function DiagnosticButton({
   }
   return (
     <>
-      <button type="button" onClick={action.go} disabled={action.busy}>
+      <button type="button" className="qb-button--main" onClick={action.go} disabled={action.busy}>
         {action.busy ? 'Starting…' : 'Start'}
       </button>
       {action.failure === null ? null : <p role="alert">{action.failure}</p>}

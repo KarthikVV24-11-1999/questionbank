@@ -5,7 +5,6 @@ import type { DiagnosticReportDto, PaceAnalyticsDto } from '../api/learning-sche
 import { pinsOf, type ExamPins } from '../home/exam-pins.js';
 import { nameTopicsSoftly, topicName, type TopicNames } from '../names/topic-names.js';
 import { rescoreLabel, type RescoreLabel } from '../report/rescore-label.js';
-import { TOKENS } from '../tokens.js';
 import { PractiseButton } from './PractiseButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote } from './use-remote.js';
@@ -52,6 +51,7 @@ function Pace({ pace, names }: { readonly pace: PaceAnalyticsDto; readonly names
   return (
     <section aria-label="Pace">
       <h2>Time against outcome</h2>
+      <div className="qb-scroll" role="region" aria-label="Time against outcome, by topic" tabIndex={0}>
       <table>
         <caption>Questions by how long you took and how they went</caption>
         <thead>
@@ -77,6 +77,7 @@ function Pace({ pace, names }: { readonly pace: PaceAnalyticsDto; readonly names
           ))}
         </tbody>
       </table>
+      </div>
       {unknown.length === 0 ? null : (
         <>
           <h3>Not known</h3>
@@ -117,7 +118,7 @@ export function ReportScreen({
     if (loaded.status === 'loaded') context.analytics.emit('mock.diagnostic_viewed', { findings_shown: loaded.value.report.findings.length, deepest_drill_level: 0 }, { attempt_id: attemptId });
   }, [loaded.status]);
   return (
-    <main aria-label="Report" style={{ padding: TOKENS.spaceMedium }}>
+    <main aria-label="Report" className="qb-page">
       <h1>Your report</h1>
       {loaded.status === 'loading' ? <p role="status">Opening your report…</p> : null}
       {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
@@ -145,7 +146,9 @@ export function ReportScreen({
           {loaded.value.pace === null ? <p role="note">The time analysis for this paper could not be read.</p> : <Pace pace={loaded.value.pace} names={loaded.value.names} />}
         </>
       ) : null}
-      <a href={screenHref({})}>Back to what to do next</a>
+      <p className="qb-quiet">
+        <a href={screenHref({})}>Back to what to do next</a>
+      </p>
     </main>
   );
 }

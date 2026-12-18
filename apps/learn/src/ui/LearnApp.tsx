@@ -2,7 +2,6 @@ import { useEffect, useState, type JSX } from 'react';
 import type { SlotCheckDto } from '../api/schemas.js';
 import type { AttemptSession } from '../session/attempt-session.js';
 import type { Paper, SittableSlot } from '../package/types.js';
-import { TOKENS } from '../tokens.js';
 import { Palette } from './Palette.js';
 import type { PracticeLinks } from './practice-links.js';
 import { QuestionPane } from './QuestionPane.js';
@@ -49,24 +48,24 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
   if (snapshot.phase === 'submitted') {
     const back =
       leaveHref === undefined ? null : (
-        <p style={{ padding: TOKENS.spaceMedium }}>
+        <p>
           <a href={leaveHref}>Back to what to do next</a>
         </p>
       );
     // a practice run's scored result is its own screen (P-3); a paper's result, and any result still on its way, is the one a paper has always had
     if (practice !== undefined && snapshot.result?.status === 'scored') {
       return (
-        <main aria-label="Your run">
+        <main aria-label="Your run" className="qb-page">
           <PracticeResult result={snapshot.result} slots={slots} practice={practice} />
           {back}
         </main>
       );
     }
     return (
-      <>
+      <div className="qb-page">
         <ResultPane result={snapshot.result} stopped={snapshot.resultStopped} onRefresh={() => void session.refreshResult()} />
         {back}
-      </>
+      </div>
     );
   }
 
@@ -76,8 +75,8 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
   const submitting = snapshot.phase === 'submitting';
 
   return (
-    <div style={{ background: TOKENS.surface, color: TOKENS.textPrimary }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', padding: TOKENS.spaceSmall, borderBottom: `1px solid ${TOKENS.borderSubtle}` }}>
+    <div className="qb-sitting">
+      <header className="qb-topbar">
         {snapshot.remainingMs === null ? (
           leaveHref === undefined ? null : <a href={leaveHref}>Put this run down</a>
         ) : (
@@ -87,13 +86,13 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
       </header>
 
       {submitting ? (
-        <p role="status" style={{ padding: TOKENS.spaceMedium }}>
+        <p role="status" className="qb-page">
           Submitting your paper… {snapshot.submissionNote ?? 'Your answers are being sent first.'}
         </p>
       ) : (
         <main>
           {current === null ? (
-            <p style={{ padding: TOKENS.spaceMedium }}>Choose a question.</p>
+            <p>Choose a question.</p>
           ) : (
             <QuestionPane
               slot={current}
@@ -105,31 +104,8 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
               {...(practice !== undefined && checked !== undefined ? { correct: checked.correct } : {})}
             />
           )}
-          {practice === undefined || current === null ? null : checked === undefined ? (
-            snapshot.locked.includes(current.slotId) ? (
-              <p role="note">This question was checked on another device. Its answer is final, and the rest loads when you are back online.</p>
-            ) : (
-              <CheckControl
-                key={current.slotId}
-                answered={answers.get(current.slotId)?.answer != null}
-                check={() => session.check(current.slotId)}
-                onTold={(told) => {
-                  const answered = answers.get(current.slotId);
-                  practice.told(current.slotId, JSON.stringify(answered?.answer ?? null), told.outcome, { timeOnItemMs: answered?.timeOnItemMs ?? 0, answerChanges: answered?.answerChanges ?? 0, flagged: answered?.flagged ?? false });
-                }}
-              />
-            )
-          ) : (
-            <>
-              <AfterCheck key={current.slotId} slot={current} check={checked} practice={practice} />
-              <NextControl
-                last={next === null}
-                unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length}
-                onNext={() => (next === null ? void session.submit('manual') : session.goTo(next.slotId))}
-              />
-            </>
-          )}
-          <div style={{ padding: TOKENS.spaceSmall }}>
+          {practice === undefined || current === null || checked === undefined ? null : <AfterCheck key={current.slotId} slot={current} check={checked} practice={practice} />}
+          <div className="qb-tools">
             {current === null ? null : (
               <button type="button" onClick={() => session.flag(current.slotId, !session.isFlagged(current.slotId))}>
                 {session.isFlagged(current.slotId) ? 'Remove flag' : 'Flag for review'}
@@ -137,16 +113,45 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
             )}
           </div>
           <Palette
+            legend={practice !== undefined}
             entries={slots.map((slot) => ({
               slot,
               answered: answers.get(slot.slotId)?.answer != null,
               flagged: answers.get(slot.slotId)?.flagged ?? false,
               current: slot.slotId === snapshot.currentSlot,
+              ...(snapshot.checks[slot.slotId] === undefined ? {} : { outcome: snapshot.checks[slot.slotId]!.outcome }),
             }))}
             onGo={(slotId) => session.goTo(slotId)}
           />
           {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
-          {practice !== undefined && checked !== undefined ? null : <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} />}
+          {practice !== undefined && checked !== undefined ? null : (
+            <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} main={practice === undefined} />
+          )}
+          {practice === undefined || current === null ? null : (
+            <div className="qb-actionbar">
+              {checked === undefined ? (
+                snapshot.locked.includes(current.slotId) ? (
+                  <p role="note">This question was checked on another device. Its answer is final, and the rest loads when you are back online.</p>
+                ) : (
+                  <CheckControl
+                    key={current.slotId}
+                    answered={answers.get(current.slotId)?.answer != null}
+                    check={() => session.check(current.slotId)}
+                    onTold={(told) => {
+                      const answered = answers.get(current.slotId);
+                      practice.told(current.slotId, JSON.stringify(answered?.answer ?? null), told.outcome, { timeOnItemMs: answered?.timeOnItemMs ?? 0, answerChanges: answered?.answerChanges ?? 0, flagged: answered?.flagged ?? false });
+                    }}
+                  />
+                )
+              ) : (
+                <NextControl
+                  last={next === null}
+                  unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length}
+                  onNext={() => (next === null ? void session.submit('manual') : session.goTo(next.slotId))}
+                />
+              )}
+            </div>
+          )}
         </main>
       )}
     </div>
@@ -154,26 +159,28 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
 }
 
 /** The one thing here that is the shell's own: whether the confirmation is open. It is not about the attempt. */
-function SubmitControl({ label, onSubmit, unanswered }: { readonly label: string; readonly onSubmit: () => void; readonly unanswered: number }): JSX.Element {
+function SubmitControl({ label, onSubmit, unanswered, main = false }: { readonly label: string; readonly onSubmit: () => void; readonly unanswered: number; readonly main?: boolean }): JSX.Element {
   const [confirming, setConfirming] = useState(false);
   if (!confirming) {
     return (
-      <button type="button" onClick={() => setConfirming(true)} style={{ margin: TOKENS.spaceMedium }}>
+      <button type="button" {...(main ? { className: 'qb-button--main' } : {})} onClick={() => setConfirming(true)}>
         {label}
       </button>
     );
   }
   return (
-    <div role="alertdialog" aria-label="Confirm submission" style={{ padding: TOKENS.spaceMedium }}>
+    <div role="alertdialog" aria-label="Confirm submission" className="qb-confirm">
       <p>
         Submit now?{unanswered > 0 ? ` ${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered.` : ''} You cannot change your answers afterwards.
       </p>
-      <button type="button" onClick={onSubmit}>
-        Yes, submit
-      </button>{' '}
-      <button type="button" onClick={() => setConfirming(false)}>
-        Keep working
-      </button>
+      <div>
+        <button type="button" {...(main ? { className: 'qb-button--main' } : {})} onClick={onSubmit}>
+          Yes, submit
+        </button>
+        <button type="button" onClick={() => setConfirming(false)}>
+          Keep working
+        </button>
+      </div>
     </div>
   );
 }
@@ -181,29 +188,27 @@ function SubmitControl({ label, onSubmit, unanswered }: { readonly label: string
 /**
  * The one button that commits an answer in a practice run (Track P, P-2). Choosing an answer says nothing; this does. An answered question is "Check answer"; one with nothing answered is the
  * explicit skip FRS 277 asks for, "Show me the answer". It sends every answer first, and with no connection says the answer is saved and can be checked when the connection is back.
- * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's.
+ * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's. It sits in the bar at the bottom of the screen (Track Q).
  */
 function CheckControl({ answered, check, onTold }: { readonly answered: boolean; readonly check: () => Promise<SlotCheckDto>; readonly onTold: (told: SlotCheckDto) => void }): JSX.Element {
   const action = useAction(check, onTold);
   return (
-    <div style={{ padding: TOKENS.spaceSmall }}>
-      <button type="button" onClick={action.go} disabled={action.busy}>
+    <>
+      {action.failure === null ? null : <p role="note">{action.failure}</p>}
+      <button type="button" className="qb-button--main" onClick={action.go} disabled={action.busy}>
         {action.busy ? 'Checking…' : answered ? 'Check answer' : 'Show me the answer'}
       </button>
-      {action.failure === null ? null : <p role="note">{action.failure}</p>}
-    </div>
+    </>
   );
 }
 
 /** The main button once a question is checked: the next question, or on the last one the end of the run, which asks first if some questions were left unanswered. */
 function NextControl({ last, unanswered, onNext }: { readonly last: boolean; readonly unanswered: number; readonly onNext: () => void }): JSX.Element {
-  if (last && unanswered > 0) return <SubmitControl label="Finish" onSubmit={onNext} unanswered={unanswered} />;
+  if (last && unanswered > 0) return <SubmitControl label="Finish" onSubmit={onNext} unanswered={unanswered} main />;
   return (
-    <div style={{ padding: TOKENS.spaceSmall }}>
-      <button type="button" onClick={onNext}>
-        {last ? 'Finish' : 'Next question'}
-      </button>
-    </div>
+    <button type="button" className="qb-button--main" onClick={onNext}>
+      {last ? 'Finish' : 'Next question'}
+    </button>
   );
 }
 
@@ -211,7 +216,7 @@ function NextControl({ last, unanswered, onNext }: { readonly last: boolean; rea
 function GrowControl({ grow }: { readonly grow: () => Promise<void> }): JSX.Element {
   const action = useAction(grow, () => undefined);
   return (
-    <div style={{ padding: TOKENS.spaceSmall }}>
+    <div className="qb-tools">
       <button type="button" onClick={action.go} disabled={action.busy}>
         {action.busy ? 'Adding questions…' : 'Add more questions'}
       </button>

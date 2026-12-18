@@ -1,6 +1,8 @@
 import type { AnswerFacts } from '../practice/verdict-events.js';
 import type { SlotSolutionDto, Verdict } from '../api/schemas.js';
+import type { AssessmentApi } from '../api/assessment-api.js';
 import type { PracticeReview } from '../practice/review.js';
+import type { ScreenContext } from './screen-context.js';
 
 /**
  * What the sitting of a practice run is given beyond a paper's (M8-33, Track P): the solution of a question once it is checked, the telling of the outcome to analytics, and the means of adding
@@ -16,6 +18,8 @@ export interface PracticeLinks {
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
   /** What the end of the run says besides the count: the topic of each question and the one thing to do next (P-3). Never rejects: what cannot be read is left out. */
   readonly review: () => Promise<PracticeReview>;
+  /** What the end of the run starts the next practice with: the same buttons the home screen has, so that what the result names is one tap away and not a link back to Home. */
+  readonly begin?: { readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void };
   /** Adds questions to the run and brings the screen up on the run as it now is, with the package it now has, verified as the first was. Rejects with words for the learner. Absent for a run that is not added to (the diagnostic is a fixed length). */
   readonly grow?: () => Promise<void>;
 }

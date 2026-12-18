@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkBudget, type BundleBudget, type Measured } from './bundle-budget.js';
@@ -37,10 +37,24 @@ describe('the learner bundle is within its budget (M6-58)', () => {
   })();
 
   it('builds the page, the script and the service worker, and weighs no more than the budget, raw or gzipped', () => {
-    expect(built.files).toBe(3);
+    expect(built.files).toBe(4); // the page, the script, the stylesheet and the service worker
     expect(built.rawBytes).toBeGreaterThan(100_000); // a build of the real app, not an empty one
     expect(checkBudget(built, SPEC)).toEqual([]);
     console.log(`LEARN BUNDLE raw=${built.rawBytes} gzip=${built.gzipBytes} budget=${SPEC.budget.rawBytes}/${SPEC.budget.gzipBytes}`);
+  });
+
+  it('counts the stylesheet, which is a file of its own under /assets/, where the service worker keeps it for the app opened with no network (Track Q)', () => {
+    const sheets = filesIn(out).filter((file) => file.endsWith('.css'));
+    expect(sheets).toHaveLength(1);
+    const served = `/${sheets[0]!.slice(out.length + 1).split(sep).join('/')}`;
+    expect(served).toMatch(/^\/assets\//u);
+    // the page names it, so it is fetched like the script is; and the worker keeps what is under /assets/ (see `public/sw.js` and its spec)
+    expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain(`href="${served}"`);
+    expect(readFileSync(join(APP_ROOT, 'public/sw.js'), 'utf8')).toContain('const ASSET = /^\\/assets\\//u;');
+    expect(readFileSync(sheets[0]!, 'utf8').length).toBeGreaterThan(2_000); // the real theme, not an empty file
+    // and the weighing includes it: the total is more than the page, the script and the worker without it
+    const without = filesIn(out).filter((file) => !file.endsWith('.css')).reduce((sum, file) => sum + readFileSync(file).length, 0);
+    expect(built.rawBytes).toBeGreaterThan(without);
   });
 
   it('ships no source map', () => {

@@ -1,0 +1,4 @@
+/* Planted violation for frontend-rules.spec.ts (F24): a named colour in a border shorthand. */
+.badge {
+  border: 1px solid crimson;
+}

@@ -133,6 +133,8 @@ export function checkNoColorLiterals(
     readonly include?: readonly string[];
     readonly tokenModules?: readonly string[];
     readonly excludePatterns?: readonly RegExp[];
+    /** The stylesheets and pages read for the same rule; overridable for the same reason `include` is. */
+    readonly styleInclude?: readonly string[];
   } = {},
 ): { readonly violations: readonly ColorLiteralViolation[]; readonly scannedFiles: number } {
   const includes = options.include ?? DEFAULT_INCLUDES;
@@ -152,7 +154,54 @@ export function checkNoColorLiterals(
       violations.push({ rule: 'F24_COLOR_LITERAL', file });
     }
   }
-  return { violations, scannedFiles: files.length };
+
+  // The stylesheets, and the page's own <style>: the same rule, with one place a colour may be named, the theme block (Track Q).
+  const styled = (options.styleInclude ?? STYLE_INCLUDES)
+    .flatMap((entry) => walkStyles(join(root, entry)))
+    .map((file) => relative(root, file).replaceAll('\\', '/'))
+    .filter((file) => !excludes.some((pattern) => pattern.test(file)))
+    .filter((file) => !tokenModules.includes(file));
+  for (const file of styled) {
+    const text = readFileSync(join(root, file), 'utf8');
+    const sheets = file.endsWith('.css') ? [text] : [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/giu)].map((match) => match[1] ?? '');
+    if (sheets.some((sheet) => colourOutsideTheme(sheet))) violations.push({ rule: 'F24_COLOR_LITERAL', file });
+  }
+  return { violations, scannedFiles: files.length + styled.length };
+}
+
+/** The stylesheets and pages the colour rule reads, beyond the sources: a directory is walked for `.css`, and an `index.html` is read for its `<style>`. */
+export const STYLE_INCLUDES = ['apps/learn/src', 'apps/learn/index.html', 'apps/studio/src', 'apps/studio/index.html', 'packages/content-renderer/src'] as const;
+
+/** The one place a stylesheet may name a colour: between these two comments, which is where the theme's values are (`apps/learn/src/theme.css`). */
+export const THEME_BEGIN = 'THEME BEGIN';
+export const THEME_END = 'THEME END';
+
+const CSS_HEX_PATTERN = /[: \t,(]#[0-9a-fA-F]{3,8}\b(?![\w-])/u;
+const CSS_NAMED_PATTERN = new RegExp(`\\b(?:color|background(?:-color)?|border(?:-[a-z]+)*|outline(?:-color)?|fill|stroke|box-shadow|text-shadow)\\s*:[^;{}]*\\b(?:${NAMED_COLOR_ALTERNATION})\\b`, 'iu');
+
+/** Whether a stylesheet names a colour anywhere but the theme block. A block that is opened and not closed, or opened twice, is not a theme block, so it excuses nothing after it. */
+export function colourOutsideTheme(sheet: string): boolean {
+  let rest = sheet;
+  const begin = sheet.indexOf(THEME_BEGIN);
+  const end = sheet.indexOf(THEME_END);
+  if (begin !== -1 && end > begin && sheet.indexOf(THEME_BEGIN, begin + 1) === -1) {
+    const from = sheet.lastIndexOf('/*', begin);
+    const to = sheet.indexOf('*/', end);
+    rest = sheet.slice(0, from === -1 ? begin : from) + sheet.slice(to === -1 ? end : to + 2);
+  }
+  const code = rest.replace(/\/\*[\s\S]*?\*\//gu, '');
+  return CSS_HEX_PATTERN.test(code) || /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/iu.test(code) || CSS_NAMED_PATTERN.test(code);
+}
+
+function walkStyles(path: string): string[] {
+  let status;
+  try {
+    status = statSync(path);
+  } catch {
+    return [];
+  }
+  if (status.isFile()) return path.endsWith('.css') || path.endsWith('.html') ? [path] : [];
+  return readdirSync(path).flatMap((entry) => (entry === 'node_modules' ? [] : walkStyles(join(path, entry))));
 }
 
 export interface FrameworkImportViolation {

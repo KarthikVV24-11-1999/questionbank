@@ -2,9 +2,8 @@ import { useEffect, type JSX } from 'react';
 import type { LearningApi } from '../api/learning-api.js';
 import type { ConceptMapDto, MappedConceptDto } from '../api/learning-schemas.js';
 import { SEPARATOR } from '../names/topic-names.js';
-import { TOKENS } from '../tokens.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
-import { standingLine } from './standing-words.js';
+import { standingKind, standingLine } from './standing-words.js';
 import { useRemote } from './use-remote.js';
 
 /**
@@ -20,8 +19,10 @@ function Topic({ topic }: { readonly topic: MappedConceptDto }): JSX.Element {
   return (
     <li>
       <a href={screenHref({ topic: topic.conceptIdentityId })}>{topic.name}</a>
-      <p>{standingLine(topic.standing, topic.evidenceCount)}</p>
-      {topic.inDeclaredScope === false ? <p>Not in the chapters you told us you have studied.</p> : null}
+      <p className="qb-standing" data-state={standingKind(topic.standing)}>
+        {standingLine(topic.standing, topic.evidenceCount)}
+      </p>
+      {topic.inDeclaredScope === false ? <p className="qb-quiet">Not in the chapters you told us you have studied.</p> : null}
     </li>
   );
 }
@@ -47,7 +48,7 @@ export function ConceptMapScreen({ learning, context }: { readonly learning: Lea
   const map = loaded.status === 'loaded' ? loaded.value : null;
   const early = map === null ? 0 : map.concepts.filter((topic) => topic.standing.kind === 'tentative').length;
   return (
-    <main aria-label="Where you stand" style={{ padding: TOKENS.spaceMedium }}>
+    <main aria-label="Where you stand" className="qb-page">
       <h1>Where you stand</h1>
       {loaded.status === 'loading' ? <p role="status">Opening your progress…</p> : null}
       {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
@@ -63,7 +64,7 @@ export function ConceptMapScreen({ learning, context }: { readonly learning: Lea
               {groupsOf(map).map((group) => (
                 <section key={group.place} aria-label={group.place}>
                   <h2>{group.place}</h2>
-                  <ul>
+                  <ul className="qb-topics">
                     {group.topics.map((topic) => (
                       <Topic key={topic.conceptIdentityId} topic={topic} />
                     ))}
@@ -75,7 +76,7 @@ export function ConceptMapScreen({ learning, context }: { readonly learning: Lea
           {map.unassessedCount === 0 ? null : <p>{map.unassessedCount} {map.unassessedCount === 1 ? 'topic' : 'topics'} in your syllabus you have not started yet.</p>}
         </>
       )}
-      <p>
+      <p className="qb-quiet">
         <a href={screenHref({})}>Back to what to do next</a>
       </p>
     </main>

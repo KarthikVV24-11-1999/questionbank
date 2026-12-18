@@ -4,7 +4,6 @@ import type { ProfileApi } from '../api/learning-api.js';
 import type { ExamChoicesDto, LearnerProfileDto, OnboardingStep, ProfileChange, ScopeOptionsDto } from '../api/learning-schemas.js';
 import { mergeChange, sendDraft, withDraft, type DraftStore, type Standing } from '../onboarding/draft.js';
 import { sentDraft, stepCompleted } from '../onboarding/onboarding-events.js';
-import { TOKENS } from '../tokens.js';
 import { pinsOf } from '../home/exam-pins.js';
 import { DIAGNOSTIC_LENGTH } from '../practice/start-practice.js';
 import { ChapterPicker } from './ChapterPicker.js';
@@ -81,7 +80,7 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
   );
 
   return (
-    <main aria-label="About you" style={{ padding: TOKENS.spaceMedium }}>
+    <main aria-label="About you" className="qb-page">
       <h1>About you</h1>
       <p>A few questions so we can start you in the right place. You can skip all of them and use everything.</p>
       {mailSent ? <p role="note">We have sent a link to confirm your email address. It can wait; nothing here needs it.</p> : null}
@@ -89,7 +88,7 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
       {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
       {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
       {save.failure === null ? null : <p role="alert">{save.failure}</p>}
-      <p>
+      <p className="qb-quiet">
         <a href={home} onClick={(event) => (event.preventDefault(), skip.go(undefined))}>
           Skip for now
         </a>
@@ -122,7 +121,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
           <p role="note">The list of exams cannot be loaded right now. You can skip this and come back to it.</p>
         ) : (
           <>
-            <label>
+            <label className="qb-field">
               Which exam are you preparing for?{' '}
               <select name="exam" defaultValue="">
                 <option value="" disabled>
@@ -135,7 +134,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
                 )))}
               </select>
             </label>
-            <button type="submit" disabled={busy}>
+            <button type="submit" className="qb-button--main" disabled={busy}>
               Continue
             </button>
           </>
@@ -156,12 +155,12 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
         <fieldset>
           <legend>Where are you in school?</legend>
           {CLASSES.map(([value, label]) => (
-            <label key={value} style={{ display: 'block' }}>
+            <label key={value} className="qb-choice">
               <input type="radio" name="class" value={value} /> {label}
             </label>
           ))}
         </fieldset>
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="qb-button--main" disabled={busy}>
           Continue
         </button>
       </form>
@@ -189,7 +188,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
               <ChapterPicker options={options} />
             </fieldset>
             <p role="note">Practice and what we suggest next are drawn from these. A mock exam is always the full paper.</p>
-            <button type="submit" disabled={busy}>
+            <button type="submit" className="qb-button--main" disabled={busy}>
               Continue
             </button>
           </>
@@ -199,14 +198,14 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
   }
 
   return (
-    <section aria-label="Start with a check">
+    <section aria-label="Start with a check" className="qb-card">
       <h2>Let's see where you stand</h2>
       <p role="status">
         This is a check of {DIAGNOSTIC_LENGTH} questions across the chapters you have studied. There is no timer, and nothing in it counts against you: it only shows us, and then you, which topics need work.
       </p>
       {waitingNote}
       <DiagnosticButton exam={pinsOf(loaded.profile)} assessment={assessment} context={context} onOpen={onOpen} />
-      <p>
+      <p className="qb-quiet">
         <a href={coverageHref}>Change what you have studied</a>
       </p>
       {standing.priorScore === null ? (
@@ -217,12 +216,12 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
           return { priorScore: { value, outOf } };
         })}>
           <p>If you have a past score, it helps. This is optional.</p>
-          <label>
+          <label className="qb-field">
             Score <input type="number" name="value" step="any" min="0" />
-          </label>{' '}
-          <label>
+          </label>
+          <label className="qb-field">
             out of <input type="number" name="outOf" step="any" min="1" />
-          </label>{' '}
+          </label>
           <button type="submit" disabled={busy}>
             Save
           </button>

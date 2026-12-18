@@ -1,6 +1,5 @@
 import type { ChangeEvent, JSX } from 'react';
 import type { ScopeOptionsDto } from '../api/learning-schemas.js';
-import { TOKENS } from '../tokens.js';
 
 type Node = ScopeOptionsDto['nodes'][number];
 
@@ -50,18 +49,18 @@ export function ChapterPicker({ options }: { readonly options: ScopeOptionsDto }
   return (
     <>
       {groupBySubject(options.nodes).map(({ subject, chapters }) => (
-        <fieldset key={subject.nodeId} onChange={change} ref={(group) => { if (group !== null) showSubject(group); }} style={{ marginBottom: TOKENS.spaceSmall }}>
+        <fieldset key={subject.nodeId} onChange={change} ref={(group) => { if (group !== null) showSubject(group); }}>
           <legend>
             {chapters.length === 0 ? (
               subject.displayName
             ) : (
-              <label>
+              <label className="qb-choice">
                 <input type="checkbox" data-subject="" /> {subject.displayName}
               </label>
             )}
           </legend>
           {chapters.map((chapter) => (
-            <label key={chapter.nodeId} style={{ display: 'block', marginLeft: TOKENS.spaceMedium }}>
+            <label key={chapter.nodeId} className="qb-choice qb-choice--nested">
               <input type="checkbox" name="chapter" value={chapter.nodeId} defaultChecked={selected.has(chapter.nodeId)} /> {chapter.displayName}
             </label>
           ))}

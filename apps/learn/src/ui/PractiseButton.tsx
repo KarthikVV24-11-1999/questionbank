@@ -14,6 +14,7 @@ export function PractiseButton({
   label,
   source,
   finding,
+  main = false,
   exam,
   assessment,
   context,
@@ -25,6 +26,8 @@ export function PractiseButton({
   readonly source: 'remediation' | 'recommendation';
   /** Set where the tap is on a report's finding: its rank, and when the score it is a finding of was computed. */
   readonly finding?: { readonly rank: number; readonly resultAt: string | null };
+  /** The one button of its screen that is filled: where this is what the screen is for. Other buttons are outlined. */
+  readonly main?: boolean;
   /** The learner's exam, from their profile. Without one there is nothing a run can be made under. */
   readonly exam: ExamPins | null;
   readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'startAttempt'>;
@@ -59,7 +62,7 @@ export function PractiseButton({
   }
   return (
     <>
-      <button type="button" onClick={tap} disabled={action.busy}>
+      <button type="button" {...(main ? { className: 'qb-button--main' } : {})} onClick={tap} disabled={action.busy}>
         {action.busy ? 'Starting…' : label}
       </button>
       {action.failure === null ? null : <p role="alert">{action.failure}</p>}

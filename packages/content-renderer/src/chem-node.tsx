@@ -45,6 +45,7 @@ export function ChemNode(props: ChemNodeProps): JSX.Element {
         }`}
         role="note"
         aria-label={props.textAlternative}
+      tabIndex={props.display === 'block' ? 0 : undefined}
         style={{ color: TOKENS.feedbackWarning, border: `1px solid ${TOKENS.borderSubtle}` }}
       >
         <span>{props.textAlternative}</span>

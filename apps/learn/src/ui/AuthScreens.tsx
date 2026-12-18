@@ -1,7 +1,6 @@
 import { ApiProblemError } from '@questionbank/contracts/client';
 import type { FormEvent, JSX } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
-import { TOKENS } from '../tokens.js';
 import { authHref } from './auth-links.js';
 import { screenHref } from './screen-context.js';
 import { useAction, useRemote, useSlow, useSubmit } from './use-remote.js';
@@ -23,8 +22,6 @@ function Slow({ busy, waitFor }: { readonly busy: boolean; readonly waitFor: Wai
  * What the screens do not say: whether an address has an account. Creating one and asking for a recovery message answer the same for an address that is known and one that is not, as the
  * server does, so a screen that said more would undo it.
  */
-const page = { padding: TOKENS.spaceMedium, maxWidth: '28rem' } as const;
-const field = { display: 'block', marginBottom: TOKENS.spaceMedium } as const;
 
 interface Entry {
   readonly form: FormData;
@@ -37,22 +34,22 @@ function Problem({ failure }: { readonly failure: string | null }): JSX.Element 
 
 function Email({ autoComplete }: { readonly autoComplete: 'username' | 'email' }): JSX.Element {
   return (
-    <label style={field}>
+    <label className="qb-field">
       Email address
-      <input name="email" type="email" autoComplete={autoComplete} required style={{ display: 'block' }} />
+      <input name="email" type="email" autoComplete={autoComplete} required />
     </label>
   );
 }
 
 function Password({ label, autoComplete, hint }: { readonly label: string; readonly autoComplete: 'current-password' | 'new-password'; readonly hint?: string }): JSX.Element {
   return (
-    <div style={field}>
+    <div className="qb-field">
       <label>
         {label}
-        <input name="password" type="password" autoComplete={autoComplete} required minLength={autoComplete === 'new-password' ? 12 : undefined} aria-describedby={hint === undefined ? undefined : 'password-hint'} style={{ display: 'block' }} />
+        <input name="password" type="password" autoComplete={autoComplete} required minLength={autoComplete === 'new-password' ? 12 : undefined} aria-describedby={hint === undefined ? undefined : 'password-hint'} />
       </label>
       {hint === undefined ? null : (
-        <small id="password-hint" style={{ color: TOKENS.textMuted }}>
+        <small id="password-hint" className="qb-hint">
           {hint}
         </small>
       )}
@@ -68,7 +65,7 @@ const sent = (go: (entry: Entry) => void) => (event: FormEvent<HTMLFormElement>)
 export function SignInScreen({ identity, returnTo, changed, ended = false, waitFor, onOpen }: { readonly identity: IdentityApi; readonly returnTo: string; readonly changed: boolean; readonly ended?: boolean; readonly waitFor: WaitFor; readonly onOpen: (href: string) => void }): JSX.Element {
   const signIn = useSubmit(({ form }: Entry) => identity.login(text(form, 'email'), text(form, 'password')), () => onOpen(returnTo));
   return (
-    <main aria-label="Sign in" style={page}>
+    <main aria-label="Sign in" className="qb-page qb-page--narrow">
       <h1>Sign in</h1>
       {changed ? <p role="status">Your password is changed. Sign in with the new one.</p> : null}
       {ended ? <p role="status">You were signed out because your account was signed in on another device. Sign in again to carry on here.</p> : null}
@@ -77,7 +74,7 @@ export function SignInScreen({ identity, returnTo, changed, ended = false, waitF
         <Password label="Password" autoComplete="current-password" />
         <Problem failure={signIn.failure} />
         <Slow busy={signIn.busy} waitFor={waitFor} />
-        <button type="submit" disabled={signIn.busy}>
+        <button type="submit" className="qb-button--main" disabled={signIn.busy}>
           Sign in
         </button>
       </form>
@@ -108,14 +105,14 @@ export function RegisterScreen({ identity, waitFor, onOpen }: { readonly identit
     (signedIn) => onOpen(signedIn ? screenHref({ onboarding: true, mailSent: true }) : authHref('sent')),
   );
   return (
-    <main aria-label="Create an account" style={page}>
+    <main aria-label="Create an account" className="qb-page qb-page--narrow">
       <h1>Create an account</h1>
       <form aria-label="Create an account" onSubmit={sent(create.go)}>
         <Email autoComplete="email" />
         <Password label="Choose a password" autoComplete="new-password" hint="At least 12 characters. Three or four ordinary words in a row are easier to remember than a short mix." />
         <Problem failure={create.failure} />
         <Slow busy={create.busy} waitFor={waitFor} />
-        <button type="submit" disabled={create.busy}>
+        <button type="submit" className="qb-button--main" disabled={create.busy}>
           Create account
         </button>
       </form>
@@ -136,13 +133,13 @@ export function CheckMailScreen({ identity, again, onOpen }: { readonly identity
     () => onOpen(authHref('sent', { again: true })),
   );
   return (
-    <main aria-label="Check your mail" style={page}>
+    <main aria-label="Check your mail" className="qb-page qb-page--narrow">
       <h1>Check your mail</h1>
       <p>We have sent you a message with a link in it. Open the link to confirm your address.</p>
       <p>If it has not come in a few minutes, look in your spam folder, then ask for it again.</p>
       {again ? <p role="status">We have sent it again.</p> : null}
       <Problem failure={resend.failure} />
-      <button type="button" onClick={resend.go} disabled={resend.busy}>
+      <button type="button" className="qb-button--main" onClick={resend.go} disabled={resend.busy}>
         Send it again
       </button>
       <p>
@@ -155,13 +152,15 @@ export function CheckMailScreen({ identity, again, onOpen }: { readonly identity
 export function VerifyScreen({ identity, code }: { readonly identity: IdentityApi; readonly code: string }): JSX.Element {
   const confirmed = useRemote(() => identity.verify(code));
   return (
-    <main aria-label="Confirm your address" style={page}>
+    <main aria-label="Confirm your address" className="qb-page qb-page--narrow">
       {confirmed.status === 'loading' ? <p role="status">Confirming your address…</p> : null}
       {confirmed.status === 'loaded' ? (
         <>
           <h1>Your address is confirmed</h1>
           <p>Next, tell us about your exam so we can start you in the right place.</p>
-          <a href={screenHref({ onboarding: true })}>Continue</a>
+          <a className="qb-button qb-button--main" href={screenHref({ onboarding: true })}>
+            Continue
+          </a>
         </>
       ) : null}
       {confirmed.status === 'failed' ? (
@@ -180,14 +179,14 @@ export function VerifyScreen({ identity, code }: { readonly identity: IdentityAp
 export function RecoverScreen({ identity, asked, onOpen }: { readonly identity: IdentityApi; readonly asked: boolean; readonly onOpen: (href: string) => void }): JSX.Element {
   const ask = useSubmit(({ form }: Entry) => identity.requestRecovery(text(form, 'email')), () => onOpen(authHref('recover', { asked: true })));
   return (
-    <main aria-label="Recover your password" style={page}>
+    <main aria-label="Recover your password" className="qb-page qb-page--narrow">
       <h1>Forgotten your password?</h1>
       <p>Tell us your email address and, if it has an account, we will send you a link to choose a new password.</p>
       {asked ? <p role="status">If that address has an account, a message is on its way.</p> : null}
       <form aria-label="Recover your password" onSubmit={sent(ask.go)}>
         <Email autoComplete="username" />
         <Problem failure={ask.failure} />
-        <button type="submit" disabled={ask.busy}>
+        <button type="submit" className="qb-button--main" disabled={ask.busy}>
           Send the link
         </button>
       </form>
@@ -201,13 +200,13 @@ export function RecoverScreen({ identity, asked, onOpen }: { readonly identity: 
 export function ResetScreen({ identity, code, waitFor, onOpen }: { readonly identity: IdentityApi; readonly code: string; readonly waitFor: WaitFor; readonly onOpen: (href: string) => void }): JSX.Element {
   const choose = useSubmit(({ form }: Entry) => identity.reset(code, text(form, 'password')), () => onOpen(authHref('signin', { changed: true })));
   return (
-    <main aria-label="Choose a new password" style={page}>
+    <main aria-label="Choose a new password" className="qb-page qb-page--narrow">
       <h1>Choose a new password</h1>
       <form aria-label="Choose a new password" onSubmit={sent(choose.go)}>
         <Password label="New password" autoComplete="new-password" hint="At least 12 characters." />
         <Problem failure={choose.failure} />
         <Slow busy={choose.busy} waitFor={waitFor} />
-        <button type="submit" disabled={choose.busy}>
+        <button type="submit" className="qb-button--main" disabled={choose.busy}>
           Save the new password
         </button>
       </form>

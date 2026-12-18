@@ -6,7 +6,6 @@ import { DIAGNOSTIC_LENGTH } from '../practice/start-practice.js';
 import { pinsOf, type ExamPins } from '../home/exam-pins.js';
 import { chooseNextAction, type NextAction } from '../home/next-action.js';
 import { NO_NAMES, nameTopicsSoftly, topicName, topicPlace, type TopicNames } from '../names/topic-names.js';
-import { TOKENS } from '../tokens.js';
 import { DiagnosticButton } from './DiagnosticButton.js';
 import { PractiseButton } from './PractiseButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
@@ -64,7 +63,7 @@ function Action({ home, assessment, context, onOpen }: { readonly home: Home; re
         <h2>{topicName(names, action.conceptIdentityId)}</h2>
         {place === '' ? null : <p aria-label="Where it sits in the syllabus">{place}</p>}
         <p>{action.why === 'weakest' ? weakestBecause(home.standing) : WHY[action.why]}</p>
-        <PractiseButton conceptIdentityId={action.conceptIdentityId} label="Practise this" source="recommendation" exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
+        <PractiseButton main conceptIdentityId={action.conceptIdentityId} label="Practise this" source="recommendation" exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
       </>
     );
   }
@@ -82,7 +81,9 @@ function Action({ home, assessment, context, onOpen }: { readonly home: Home; re
       <>
         <h2>Your last paper</h2>
         <p>Your report is ready.</p>
-        <a href={screenHref({ report: action.attemptId })}>Read your report</a>
+        <a className="qb-button qb-button--main" href={screenHref({ report: action.attemptId })}>
+          Read your report
+        </a>
       </>
     );
   }
@@ -106,17 +107,21 @@ export function HomeScreen({
 }): JSX.Element {
   const home = useRemote(() => loadHome(learning, profiles, context.lastAttemptId));
   return (
-    <main aria-label="Home" style={{ padding: TOKENS.spaceMedium }}>
+    <main aria-label="Home" className="qb-page">
       <h1>What to do next</h1>
       {home.status === 'loading' ? <p role="status">Looking at where you are…</p> : null}
       {home.status === 'failed' ? <p role="alert">{home.message}</p> : null}
-      {home.status === 'loaded' ? <Action home={home.value} assessment={assessment} context={context} onOpen={onOpen} /> : null}
+      {home.status === 'loaded' ? (
+        <div className="qb-card">
+          <Action home={home.value} assessment={assessment} context={context} onOpen={onOpen} />
+        </div>
+      ) : null}
       {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && !home.value.profile.onboarding.skipped ? (
-        <p>
+        <p className="qb-quiet">
           <a href={screenHref({ onboarding: true })}>Tell us about your exam</a> (optional) so we can start you in the right place.
         </p>
       ) : null}
-      <p>
+      <p className="qb-quiet">
         <a href={screenHref({ map: true })}>See where you stand</a>
       </p>
     </main>

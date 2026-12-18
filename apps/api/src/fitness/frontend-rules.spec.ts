@@ -152,6 +152,37 @@ describe('F24 — no colour literal outside the token layer (§9 rule 16, M0-18)
     expect(violations[0]?.file).toContain('planted-named-color.tsx');
   });
 
+  describe('in a stylesheet and in the page\'s own <style> (Track Q)', () => {
+    const THEME_DIR = 'apps/api/src/fitness-fixtures/as-learn-theme';
+    const only = (name: string) => checkNoColorLiterals(REPO_ROOT, { include: [], styleInclude: [`${THEME_DIR}/${name}`] });
+
+    it('reads the real stylesheet and the real page, and finds a colour only in the theme block', () => {
+      const { violations, scannedFiles } = checkNoColorLiterals(REPO_ROOT, { include: [] });
+      expect(violations).toEqual([]);
+      // non-vacuous: it must have read the learner app's own stylesheet and page
+      expect(scannedFiles).toBeGreaterThanOrEqual(2);
+      const read = checkNoColorLiterals(REPO_ROOT, { include: [], styleInclude: ['apps/learn/src/theme.css', 'apps/learn/index.html'] });
+      expect(read.scannedFiles).toBe(2);
+    });
+
+    it('allows a colour in the theme block, and not a selector that looks like one', () => {
+      expect(only('safe-theme.css')).toEqual({ violations: [], scannedFiles: 1 });
+      expect(only('safe-page.html')).toEqual({ violations: [], scannedFiles: 1 });
+    });
+
+    it.each([
+      ['planted-css-hex.css', 'a hex colour after the theme block'],
+      ['planted-css-function.css', 'a functional colour with no theme block'],
+      ['planted-css-named.css', 'a named colour in a border'],
+      ['planted-css-unclosed-theme.css', 'a theme block never closed'],
+      ['planted-page-style.html', "a colour in the page's own <style>"],
+    ])('fires on %s: %s', (name) => {
+      const { violations } = only(name);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.file).toContain(name);
+    });
+  });
+
   it('does not fire on a colour word in exam-content prose, only in a style-property context', () => {
     const { violations } = checkNoColorLiterals(REPO_ROOT, {
       include: ['apps/api/src/fitness-fixtures/as-studio-colors'],

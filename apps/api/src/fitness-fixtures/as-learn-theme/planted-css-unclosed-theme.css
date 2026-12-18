@@ -1,0 +1,8 @@
+/* Planted violation for frontend-rules.spec.ts (F24): a theme block that is opened and never closed excuses nothing. */
+/* THEME BEGIN */
+:root {
+  --qb-color-surface: #f7f8fa;
+}
+.badge {
+  color: #0b6;
+}

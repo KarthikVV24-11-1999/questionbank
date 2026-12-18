@@ -1,6 +1,5 @@
 import type { JSX } from 'react';
 import type { SyncStatus } from '@questionbank/attempt-engine';
-import { TOKENS } from '../tokens.js';
 
 /**
  * Says whether what the learner has done is saved (§7: calm, not an alarm).
@@ -25,11 +24,11 @@ export const NOT_KEPT = 'This device could not keep your answers. Keep this page
 
 export function SyncIndicator({ status, pending, unsaved = 0, storageError = null, onRetry }: { readonly status: SyncStatus; readonly pending: number; readonly unsaved?: number; readonly storageError?: string | null; readonly onRetry: () => void }): JSX.Element {
   return (
-    <div role="status" aria-live="polite" style={{ color: TOKENS.textMuted, padding: TOKENS.spaceSmall }}>
+    <div role="status" aria-live="polite" className="qb-sync">
       <span>{storageError !== null ? NOT_KEPT : unsaved > 0 && status === 'idle' ? WORDS.pending : WORDS[status]}</span>
       {pending > 0 ? <span> ({pending} waiting)</span> : null}
       {status === 'suspended' || status === 'backing_off' ? (
-        <button type="button" onClick={onRetry} style={{ marginLeft: TOKENS.spaceSmall }}>
+        <button type="button" onClick={onRetry}>
           Try now
         </button>
       ) : null}

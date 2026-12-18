@@ -1,6 +1,5 @@
 import type { JSX, ReactNode } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
-import { TOKENS } from '../tokens.js';
 import { authHref, type AuthFlags, type AuthScreen, type MessageLink } from './auth-links.js';
 import { CheckMailScreen, RecoverScreen, RegisterScreen, ResetScreen, SignInScreen, VerifyScreen, type WaitFor } from './AuthScreens.js';
 import { useAction, useRemote } from './use-remote.js';
@@ -37,7 +36,7 @@ export function AuthGate(props: AuthGateProps): JSX.Element {
 
 function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, children }: AuthGateProps): JSX.Element {
   const signedIn = useRemote(() => identity.signedIn());
-  if (signedIn.status === 'loading') return <p role="status" style={{ padding: TOKENS.spaceMedium }}>Opening…</p>;
+  if (signedIn.status === 'loading') return <p role="status" className="qb-page">Opening…</p>;
   if (signedIn.status === 'loaded' && !signedIn.value.signedIn) {
     if (auth.screen === 'register') return <RegisterScreen identity={identity} waitFor={waitFor} onOpen={onOpen} />;
     if (auth.screen === 'recover') return <RecoverScreen identity={identity} asked={auth.flags.asked === true} onOpen={onOpen} />;
@@ -54,7 +53,7 @@ function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, chil
 function SignOut({ identity, onOpen }: { readonly identity: IdentityApi; readonly onOpen: (href: string) => void }): JSX.Element {
   const out = useAction(() => identity.logout(), () => onOpen(authHref('signin')));
   return (
-    <nav aria-label="Your account" style={{ padding: TOKENS.spaceSmall, textAlign: 'right' }}>
+    <nav aria-label="Your account" className="qb-account">
       <button type="button" onClick={out.go} disabled={out.busy}>
         Sign out
       </button>

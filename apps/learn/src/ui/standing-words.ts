@@ -8,6 +8,11 @@ export const STATE_WORDS = { weak: 'Weak', developing: 'Developing', strong: 'St
 
 const answers = (count: number): string => `${count} ${count === 1 ? 'answer' : 'answers'}`;
 
+/** Which shape and colour a standing is drawn with (`theme.css`): the three stated states, and the two that are not a state, which are never drawn as one. */
+export function standingKind(standing: StandingDto): 'weak' | 'developing' | 'strong' | 'early' | 'none' {
+  return standing.kind === 'asserted' ? standing.state : standing.kind === 'tentative' ? 'early' : 'none';
+}
+
 export function standingLine(standing: StandingDto, evidenceCount: number): string {
   if (standing.kind === 'asserted') return `${STATE_WORDS[standing.state]}, from ${answers(evidenceCount)}`;
   if (standing.kind === 'tentative') return `Too early to say. ${answers(evidenceCount)} so far, leaning ${standing.leaning}`;

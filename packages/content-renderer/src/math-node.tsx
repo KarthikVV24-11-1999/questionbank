@@ -50,6 +50,7 @@ export function MathNode(props: MathNodeProps): JSX.Element {
         className="qb-notation qb-notation--math qb-notation--unrenderable"
         role="note"
         aria-label={props.textAlternative}
+      tabIndex={props.display === 'block' ? 0 : undefined}
         style={{ color: TOKENS.feedbackWarning, border: `1px solid ${TOKENS.borderSubtle}` }}
       >
         {/* The alternative still renders: an author and a student both need to

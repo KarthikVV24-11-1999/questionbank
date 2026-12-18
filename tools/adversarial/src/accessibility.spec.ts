@@ -1,10 +1,13 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
 import type { Page, Route } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { conceptMap, concept, evidence, mapped, pace, plan, report, scheduled, TOPICS } from '../../../apps/learn/src/testing/learning-fixtures.js';
+import { conceptMap, concept, evidence, mapped, pace, plan, report, scheduled, TAXONOMY, TOPICS } from '../../../apps/learn/src/testing/learning-fixtures.js';
+import { slotIds } from '../../../apps/learn/src/testing/signed-package.js';
 import { chosenProfile, emptyProfile, EXAM_CHOICES, SCOPE_OPTIONS, scopedProfile } from '../../../apps/learn/src/testing/profile-fakes.js';
-import { freshChrome, newProfileDir, type RunEnvironment } from './browser-run.js';
+import { clearCarriedOver, freshChrome, newProfileDir, type RunEnvironment } from './browser-run.js';
+import { newRunState, openRun, practiceAnswer, type RunState } from './practice-run.js';
 import { StubServer } from './stub-server.js';
 
 /**
@@ -46,6 +49,8 @@ interface Screen {
   readonly ready: (page: Page) => Promise<unknown>;
   /** What a person does to bring the screen to the state, if it is not there on arrival. */
   readonly act?: (page: Page) => Promise<void>;
+  /** The page sits a practice run, which the test serves (`practice-run.ts`) over what `answers` holds for the rest. */
+  readonly practice?: true;
 }
 
 const text = (value: string | RegExp) => (page: Page) => page.getByText(value).first().waitFor();
@@ -57,6 +62,8 @@ const MAP = conceptMap([mapped(1, WEAK), mapped(2, { kind: 'tentative', leaning:
 const HOME_BASE = { '/v1/identity/session': SIGNED_IN, '/v1/learning/review-plan': ok(plan()), '/v1/learning/profile': ok(scopedProfile()) };
 const ONBOARD = (next: 'exam' | 'class' | 'coverage' | null) =>
   next === 'exam' ? emptyProfile() : next === 'class' ? { ...chosenProfile(), currentClass: null, onboarding: { steps: [], next, skipped: false } } : next === 'coverage' ? { ...chosenProfile(), onboarding: { steps: [], next, skipped: false } } : scopedProfile();
+
+const PRACTICE_BASE = { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': ok(scopedProfile()), '/v1/learning/review-plan': ok(plan()) } as const;
 
 const SCREENS: readonly Screen[] = [
   // the gate and the way in
@@ -155,7 +162,91 @@ const SCREENS: readonly Screen[] = [
   { screen: 'a report', state: 'loading', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': 'hang', '/v1/learning/attempts/att-1/pace': 'hang' }, ready: text(/./u) },
   { screen: 'a report', state: 'loaded', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': ok(report()), '/v1/learning/attempts/att-1/pace': ok(pace()), '/v1/learning/concept-names': ok({ concepts: TOPICS.slice(0, 2) }), '/v1/learning/profile': ok(scopedProfile()), '/v1/assessment/attempts/att-1': 'hang' }, ready: text('Kinematics') },
   { screen: 'a report', state: 'failed', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': unavailable, '/v1/learning/attempts/att-1/pace': unavailable }, ready: alert },
+  // a practice run, sat and handed in (Track Q): the screens whose design it is
+  { screen: 'a practice question', state: 'loaded', path: '/?practice=run-1', practice: true, answers: PRACTICE_BASE, ready: (page) => page.getByRole('region', { name: 'Question 1' }).waitFor() },
+  {
+    screen: 'a practice question, an option chosen',
+    state: 'loaded',
+    path: '/?practice=run-1',
+    practice: true,
+    answers: PRACTICE_BASE,
+    ready: (page) => page.getByRole('radio', { name: /option c/iu }).and(page.locator(':checked')).waitFor(),
+    act: async (page) => {
+      await page.getByRole('radio', { name: /option c/iu }).check();
+    },
+  },
+  {
+    screen: 'a practice question, checked and right',
+    state: 'loaded',
+    path: '/?practice=run-1',
+    practice: true,
+    answers: PRACTICE_BASE,
+    ready: text('That is right.'),
+    act: async (page) => {
+      await page.getByRole('radio', { name: /option b/iu }).check();
+      await page.getByRole('button', { name: 'Check answer' }).click();
+      await page.getByText('The method').first().waitFor();
+    },
+  },
+  {
+    screen: 'a practice question, checked and wrong',
+    state: 'loaded',
+    path: '/?practice=run-1',
+    practice: true,
+    answers: PRACTICE_BASE,
+    ready: text("That's a common trap."),
+    act: async (page) => {
+      await page.getByRole('radio', { name: /option c/iu }).check();
+      await page.getByRole('button', { name: 'Check answer' }).click();
+      await page.getByText('The method').first().waitFor();
+    },
+  },
+  {
+    screen: 'the end of a practice run',
+    state: 'loaded',
+    path: '/?practice=run-1',
+    practice: true,
+    answers: { ...PRACTICE_BASE, '/v1/learning/attempts/run-1/pace': ok(pace({ attemptId: 'run-1', slots: [{ slotRef: slotIds[0], conceptIdentityId: concept(1), outcome: 'correct', pace: 'fast', atLeastMs: 1, atMostMs: 2 }, { slotRef: slotIds[1], conceptIdentityId: concept(2), outcome: 'incorrect', pace: 'slow', atLeastMs: 1, atMostMs: 2 }], concepts: [{ conceptIdentityId: concept(1), taxonomyVersionId: TAXONOMY, slowCorrect: 0, slowWrong: 0, fastCorrect: 1, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }, { conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, slowCorrect: 0, slowWrong: 1, fastCorrect: 0, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }] })), '/v1/learning/concept-names': ok({ concepts: TOPICS.slice(0, 2) }), '/v1/learning/review-plan': ok(plan({ due: [scheduled(2)] })) },
+    ready: text(/of 3 right/u),
+    act: async (page) => {
+      await page.getByRole('radio', { name: /option b/iu }).check();
+      await page.getByRole('button', { name: 'Finish run' }).click();
+      await page.getByRole('button', { name: 'Yes, submit' }).click();
+    },
+  },
 ];
+
+/** A phone, 360 pixels wide, which is what the screens are designed at; and both of the device's colour settings, which the app follows. */
+const PHONE = { width: 360, height: 740 } as const;
+const DESKTOP = { width: 1280, height: 900 } as const;
+const SCHEMES = ['light', 'dark'] as const;
+type Scheme = (typeof SCHEMES)[number];
+
+async function newPhonePage(scheme: Scheme): Promise<Page> {
+  // each screen is a new visit by a new person: what an earlier page of this browser kept (a run it was sitting, its answers, its service worker) is not carried to the next
+  await clearCarriedOver(environment.chrome.current!.context, server.origin);
+  const page = await environment.chrome.current!.context.newPage();
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ colorScheme: scheme });
+  return page;
+}
+
+/** How far the page is wider than the window it is in: nothing may make a person scroll sideways (UX-ARCHITECTURE §14). Content that is too wide scrolls inside its own box. */
+async function sidewaysOverflow(page: Page): Promise<number> {
+  return page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth, document.body.scrollWidth - document.documentElement.clientWidth));
+}
+
+/** When `QB_SCREENSHOT_DIR` names a folder, each screen is photographed at 360 and at 1280 pixels, in the scheme it is checked in: how the screens are looked at, which a test cannot do. */
+async function photograph(page: Page, screen: { readonly screen: string; readonly state: string }, scheme: Scheme): Promise<void> {
+  const directory = process.env['QB_SCREENSHOT_DIR'];
+  if (directory === undefined || directory === '') return;
+  mkdirSync(directory, { recursive: true });
+  const name = `${screen.screen}-${screen.state}`.replace(/[^a-z0-9]+/giu, '-').toLowerCase();
+  await page.screenshot({ path: `${directory}/${name}-${scheme}-360.png`, fullPage: true });
+  await page.setViewportSize(DESKTOP);
+  await page.screenshot({ path: `${directory}/${name}-${scheme}-1280.png`, fullPage: true });
+  await page.setViewportSize(PHONE);
+}
 
 let server: StubServer;
 beforeAll(async () => {
@@ -178,6 +269,8 @@ async function answer(route: Route, answers: Readonly<Record<string, Answer>>): 
 }
 
 async function violations(page: Page): Promise<string[]> {
+  // a screen fades in over a tenth of a second (Track Q); axe reads the colours of what it is shown, so it is shown what a person sees once it has settled
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
   await page.addScriptTag({ path: AXE });
   const result = await page.evaluate(async (tags) => {
     const axe = (window as unknown as { axe: { run(context: Document, options: object): Promise<{ violations: Array<{ id: string; help: string; nodes: Array<{ target: unknown[]; failureSummary?: string }> }>; passes: unknown[] }> } }).axe;
@@ -193,53 +286,195 @@ describe('every learner screen, in each state it can show, against WCAG 2.2 AA a
     const covered = new Set(SCREENS.map((s) => `${s.screen} / ${s.state}`));
     expect(covered.size).toBe(SCREENS.length);
     for (const state of ['loading', 'loaded', 'empty', 'failed'] as const) expect(SCREENS.some((s) => s.state === state), state).toBe(true);
-    expect([...new Set(SCREENS.map((s) => s.screen.split(',')[0]))].sort()).toEqual(['a report', 'about you', 'check your mail', 'choose a new password', 'confirm an address', 'create an account', 'opening', 'recover your password', 'sign in', 'what to do next', 'where you stand', 'your answers on a topic'].sort());
+    expect([...new Set(SCREENS.map((s) => s.screen.split(',')[0]))].sort()).toEqual(['a practice question', 'a report', 'about you', 'check your mail', 'choose a new password', 'confirm an address', 'create an account', 'opening', 'recover your password', 'sign in', 'the end of a practice run', 'what to do next', 'where you stand', 'your answers on a topic'].sort());
   });
 
-  for (const screen of SCREENS) {
-    it(`${screen.screen}, ${screen.state}: no violation`, async () => {
-      const page = await environment.chrome.current!.context.newPage();
+  for (const scheme of SCHEMES) {
+    for (const screen of SCREENS) {
+      it(`${screen.screen}, ${screen.state}, ${scheme}: no violation, and the page does not scroll sideways at ${PHONE.width} px`, async () => {
+        const page = await newPhonePage(scheme);
+        try {
+          const run: RunState = newRunState();
+          const other = (route: Route) => answer(route, screen.answers);
+          await page.route(`${server.origin}/v1/**`, (route) => (screen.practice === true ? practiceAnswer(route, run, other) : other(route)));
+          await page.goto(`${server.origin}${screen.path}`);
+          if (screen.practice === true) await page.getByRole('region', { name: 'Question 1' }).waitFor();
+          if (screen.act !== undefined) await screen.act(page);
+          await screen.ready(page);
+          expect(await violations(page)).toEqual([]);
+          expect(await sidewaysOverflow(page), 'the page is wider than the screen').toBe(0);
+          await photograph(page, screen, scheme);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  }
+
+  for (const scheme of SCHEMES) {
+    it(`the paper being sat: a question, answered and not, the confirmation to submit and the marks, ${scheme}`, async () => {
+      // its own server: a paper handed in is handed in, so the second scheme begins with a paper that has not been
+      const own = new StubServer({ distDir: environment.distDir, durationMs: 3_600_000, intervalCapMs: 120_000 });
+      await own.start();
+      const page = await newPhonePage(scheme);
       try {
-        await page.route(`${server.origin}/v1/**`, (route) => answer(route, screen.answers));
-        await page.goto(`${server.origin}${screen.path}`);
-        if (screen.act !== undefined) await screen.act(page);
-        await screen.ready(page);
+        // the stub server marks nothing, so the one read of the marks is answered here, once the paper is handed in
+        await page.route(`${own.origin}/v1/**`, (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (/\/attempts\/[^/]+\/result$/u.test(path)) {
+            const slot = (n: number) => `00000000-0000-4000-8000-0000000000a${n}`;
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ attemptId: 'a', status: 'scored', score: { scoreRecordId: 's', attemptId: 'a', generation: 1, totalRaw: '8', totalMaxAvailable: '12', computedAt: '2026-10-21T08:41:00.000Z', sectionScores: [], itemOutcomes: [1, 2, 3].map((n) => ({ slotId: slot(n), correctness: n === 2 ? 'incorrect' : 'correct', marksAwarded: n === 2 ? '0' : '4', marksAvailable: '4', ruleAppliedId: 'r' })) } }) });
+          }
+          return path === '/v1/identity/session' ? answer(route, { '/v1/identity/session': SIGNED_IN }) : route.fallback();
+        });
+        await page.goto(`${own.origin}/?form=00000000-0000-4000-8000-0000000000f1&session=2026-01-27/shift-1`);
+        await page.getByRole('region', { name: 'Question 1' }).waitFor();
+        expect(await violations(page), 'a question not yet answered').toEqual([]);
+        expect(await sidewaysOverflow(page)).toBe(0);
+        await photograph(page, { screen: 'a paper', state: 'unanswered' }, scheme);
+        await page.getByRole('radio').first().check();
+        await page.getByRole('button', { name: 'Submit paper' }).click();
+        await page.getByRole('alertdialog', { name: 'Confirm submission' }).waitFor();
+        expect(await violations(page), 'the confirmation to submit').toEqual([]);
+        expect(await sidewaysOverflow(page)).toBe(0);
+        await photograph(page, { screen: 'a paper', state: 'confirming' }, scheme);
+        await page.getByRole('button', { name: 'Yes, submit' }).click();
+        await page.getByRole('heading', { name: '8 out of 12' }).waitFor({ timeout: 30_000 });
+        expect(await violations(page), 'the marks').toEqual([]);
+        expect(await sidewaysOverflow(page)).toBe(0);
+        await photograph(page, { screen: 'a paper', state: 'marked' }, scheme);
+      } finally {
+        await page.close();
+        await own.stop();
+      }
+    });
+
+    it(`the paper being sat, when the server is failing, ${scheme}`, async () => {
+      const down = new StubServer({ distDir: environment.distDir, durationMs: 3_600_000, intervalCapMs: 120_000 });
+      await down.start();
+      down.outage = '503';
+      const page = await newPhonePage(scheme);
+      try {
+        await page.route(`${down.origin}/v1/identity/session`, (route) => answer(route, { '/v1/identity/session': SIGNED_IN }));
+        await page.goto(`${down.origin}/?form=00000000-0000-4000-8000-0000000000f1&session=2026-01-27/shift-1`);
+        await page.getByRole('alert').or(page.getByRole('status')).first().waitFor();
         expect(await violations(page)).toEqual([]);
+        expect(await sidewaysOverflow(page)).toBe(0);
+      } finally {
+        await page.close();
+        await down.stop();
+      }
+    });
+  }
+});
+
+/**
+ * The design of the screen a student spends their time on (Track Q): where things are, which a stylesheet decides and a unit test in a simulated browser cannot see. Each is a measurement in a real Chrome, of the
+ * built app, on a run the test serves (`practice-run.ts`).
+ */
+describe('the question screen, measured', () => {
+  async function checkedRun(scheme: Scheme, choose: RegExp): Promise<Page> {
+    const page = await newPhonePage(scheme);
+    const run = newRunState();
+    await page.route(`${server.origin}/v1/**`, (route) => practiceAnswer(route, run, (other) => answer(other, PRACTICE_BASE)));
+    await openRun(page, server.origin);
+    await page.getByRole('radio', { name: choose }).check();
+    await page.getByRole('button', { name: 'Check answer' }).click();
+    await page.getByText('The method').first().waitFor();
+    return page;
+  }
+
+  for (const scheme of SCHEMES) {
+    it(`each answer label sits inside its own option's row, and no other, by position on the page, ${scheme}`, async () => {
+      const page = await checkedRun(scheme, /option c/iu); // c is chosen and wrong; b is right
+      try {
+        const rows = page.locator('label.qb-option');
+        expect(await rows.count()).toBe(4);
+        const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+        for (let index = 0; index < 4; index += 1) boxes.push((await rows.nth(index).boundingBox())!);
+        // the rows are separate boxes, one under the other, none overlapping
+        for (let index = 1; index < 4; index += 1) expect(boxes[index]!.y, `row ${index + 1} starts below row ${index}`).toBeGreaterThanOrEqual(boxes[index - 1]!.y + boxes[index - 1]!.height - 0.5);
+        const inside = (point: { x: number; y: number }, box: { x: number; y: number; width: number; height: number }) => point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
+        for (const [wording, owner] of [['The correct answer', 1], ['Your answer', 2]] as const) {
+          const label = await page.getByText(wording, { exact: true }).boundingBox();
+          expect(label, wording).not.toBeNull();
+          const centre = { x: label!.x + label!.width / 2, y: label!.y + label!.height / 2 };
+          const holders = boxes.map((box, index) => (inside(centre, box) ? index : -1)).filter((index) => index !== -1);
+          expect(holders, `"${wording}" is in row ${owner + 1} and no other`).toEqual([owner]);
+          // and it is in the row of the option it is about, not one beside the radio button of the next
+          expect(await rows.nth(owner).getByText(wording, { exact: true }).count()).toBe(1);
+        }
+        expect(await rows.nth(0).getByText(/correct answer|your answer/iu).count()).toBe(0);
+        expect(await rows.nth(3).getByText(/correct answer|your answer/iu).count()).toBe(0);
       } finally {
         await page.close();
       }
     });
   }
 
-  it('the paper being sat: a question, answered and not', async () => {
-    const page = await environment.chrome.current!.context.newPage();
+  it('at 200% text size the main button is still reached, in the bar at the bottom, uncovered', async () => {
+    const page = await newPhonePage('light');
+    const run = newRunState();
     try {
-      await page.route(`${server.origin}/v1/identity/session`, (route) => answer(route, { '/v1/identity/session': SIGNED_IN }));
-      await page.goto(`${server.origin}/?form=00000000-0000-4000-8000-0000000000f1&session=2026-01-27/shift-1`);
-      await page.getByRole('region', { name: 'Question 1' }).waitFor();
-      expect(await violations(page), 'a question not yet answered').toEqual([]);
-      await page.getByRole('radio').first().check();
-      await page.getByRole('button', { name: 'Submit paper' }).click();
-      await page.getByRole('alertdialog', { name: 'Confirm submission' }).waitFor();
-      expect(await violations(page), 'the confirmation to submit').toEqual([]);
+      await page.route(`${server.origin}/v1/**`, (route) => practiceAnswer(route, run, (other) => answer(other, PRACTICE_BASE)));
+      await openRun(page, server.origin);
+      // twice the text, as a person who has asked their phone for large text has it: everything is in rem, so everything follows
+      await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+      await page.getByRole('radio', { name: /option b/iu }).check();
+      const button = page.getByRole('button', { name: 'Check answer' });
+      await button.scrollIntoViewIfNeeded();
+      const box = (await button.boundingBox())!;
+      expect(box.y, 'the button is inside the window, from the top').toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, 'the button is inside the window, from the bottom').toBeLessThanOrEqual(PHONE.height);
+      expect(box.x + box.width, 'and inside it from the side').toBeLessThanOrEqual(PHONE.width);
+      const covering = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      expect(covering, 'what is at the middle of the button is the button').toBe('Check answer');
+      expect(await sidewaysOverflow(page)).toBe(0);
+      // a field that takes focus is not left under the bar: the last option, reached by keyboard, ends above it
+      await page.keyboard.press('Tab'); // out of the radio group, to the next control, and back: the browser brings what it focuses into view
+      await page.getByRole('radio', { name: /option d/iu }).focus();
+      const focused = (await page.getByRole('radio', { name: /option d/iu }).boundingBox())!;
+      const bar = (await page.locator('.qb-actionbar').boundingBox())!;
+      expect(focused.y + focused.height, 'the focused option ends above the bar').toBeLessThanOrEqual(bar.y + 1);
+      // and, at the very end of the page, nothing is left behind the bar
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const last = (await page.getByRole('button', { name: 'Finish run' }).boundingBox())!;
+      const barAtEnd = (await page.locator('.qb-actionbar').boundingBox())!;
+      expect(last.y + last.height, 'the last control on the page ends above the bar').toBeLessThanOrEqual(barAtEnd.y + 1);
+      await button.click();
+      await page.getByRole('button', { name: 'Next question' }).waitFor();
+      const next = (await page.getByRole('button', { name: 'Next question' }).boundingBox())!;
+      expect(next.y + next.height).toBeLessThanOrEqual(PHONE.height);
     } finally {
       await page.close();
     }
   });
 
-  it('the paper being sat, when the server is failing', async () => {
-    const down = new StubServer({ distDir: environment.distDir, durationMs: 3_600_000, intervalCapMs: 120_000 });
-    await down.start();
-    down.outage = '503';
-    const page = await environment.chrome.current!.context.newPage();
+  it('the bar of buttons sits at the bottom of a short screen, above the safe area, and a long equation and a wide table stay inside their own boxes', async () => {
+    const page = await newPhonePage('light');
+    const run = newRunState();
     try {
-      await page.route(`${down.origin}/v1/identity/session`, (route) => answer(route, { '/v1/identity/session': SIGNED_IN }));
-      await page.goto(`${down.origin}/?form=00000000-0000-4000-8000-0000000000f1&session=2026-01-27/shift-1`);
-      await page.getByRole('alert').or(page.getByRole('status')).first().waitFor();
-      expect(await violations(page)).toEqual([]);
+      await page.route(`${server.origin}/v1/**`, (route) => practiceAnswer(route, run, (other) => answer(other, PRACTICE_BASE)));
+      await openRun(page, server.origin);
+      const bar = (await page.locator('.qb-actionbar').boundingBox())!;
+      const scrolled = await page.evaluate(() => ({ top: window.scrollY, height: window.innerHeight, page: document.documentElement.scrollHeight }));
+      // pinned at the bottom of the window while the page is longer than it, and in the page's flow once it has been scrolled to the end
+      expect(bar.y + bar.height).toBeGreaterThan(PHONE.height - 1);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(PHONE.height + 1);
+      expect(scrolled.page, 'the question is longer than the window').toBeGreaterThan(scrolled.height);
+      expect(await sidewaysOverflow(page)).toBe(0);
+      // the equation and the table are wider than the window and scroll inside what holds them
+      const wide = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('.qb-scroll, math, [style*="overflow-x"]'))
+          .filter((box) => box.scrollWidth > box.clientWidth + 1)
+          .map((box) => ({ holds: box.localName === 'math' ? 'an equation' : 'a table', inside: box.getBoundingClientRect().right <= window.innerWidth + 1, scrolls: getComputedStyle(box).overflowX })),
+      );
+      // each of the two is wider than the window and has a box of its own that scrolls: the table does not break its words to fit, and the equation is not squeezed
+      expect(new Set(wide.map((box) => box.holds))).toEqual(new Set(['a table', 'an equation']));
+      for (const box of wide) expect(box).toMatchObject({ inside: true, scrolls: 'auto' });
+      expect(await sidewaysOverflow(page)).toBe(0);
     } finally {
       await page.close();
-      await down.stop();
     }
   });
 });

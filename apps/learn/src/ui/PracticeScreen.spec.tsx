@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import { createVerdictReporter } from '../practice/verdict-events.js';
 import { QUESTIONS_ADDED } from './PracticeScreen.js';
 import { GaveUpWaiting } from '../api/within-time.js';
 import { concept, pace, plan, scheduled, TAXONOMY } from '../testing/learning-fixtures.js';
+import { chosenProfile, FakeProfileApi } from '../testing/profile-fakes.js';
+import { HEADLINES, NOT_QUITE } from './AfterCheck.js';
 
 afterEach(cleanup);
 
@@ -23,7 +25,7 @@ const signedRun = () => {
 };
 const RUN = attemptWithLogDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, state: 'in_progress', slotCount: 3, selectionStrategy: 'filtered' });
 
-function sit(over: { api?: FakeApi; learning?: FakeLearningApi; disk?: ReturnType<typeof aRig>['records'] } = {}) {
+function sit(over: { api?: FakeApi; learning?: FakeLearningApi; profiles?: FakeProfileApi; starting?: boolean; disk?: ReturnType<typeof aRig>['records'] } = {}) {
   const rig = aRig();
   // a page opened over a disk another page wrote: what a reload finds
   if (over.disk !== undefined) {
@@ -49,6 +51,8 @@ function sit(over: { api?: FakeApi; learning?: FakeLearningApi; disk?: ReturnTyp
       onOnline={(fn) => ((online = fn), () => undefined)}
       assessment={api}
       learning={learning}
+      {...(over.profiles === undefined ? {} : { profiles: over.profiles })}
+      {...(over.starting === true ? { starting: { assessment: api, context: { lastAttemptId: null, pageKey: 'page', analytics: events.analytics } } } : {})}
       attemptId="run-1"
       told={createVerdictReporter(events.analytics, 'run-1')}
       onOpen={opened}
@@ -233,7 +237,7 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
     await answerFirst(kit);
     expect(kit.rig.transport.stored.size).toBe(0);
     await userEvent.click(screen.getByRole('button', { name: 'Check answer' }));
-    expect(await screen.findByText("That's a common trap.")).toBeInTheDocument();
+    expect(await screen.findByText(NOT_QUITE)).toBeInTheDocument(); // nothing is written about why option c tempts, so it is not called a trap
     expect([...kit.rig.transport.stored.values()].some((event) => (event as { answer?: string }).answer === 'c')).toBe(true);
     expect([...kit.rig.transport.checked.keys()]).toEqual([slotIds[0]]);
   });
@@ -248,13 +252,15 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
     await answerFirst(kit);
     await check(kit);
     await screen.findByText(/TRAP-C/u);
+    expect(screen.getByText(HEADLINES.incorrect)).toBeInTheDocument(); // something is written about why the chosen option tempts, so it is a trap
+    expect(screen.queryByText(NOT_QUITE)).toBeNull();
     for (const option of ['a', 'b', 'c', 'd'])
       expect(
         screen.getByRole('radio', {
           name: new RegExp(`option ${option}`, 'iu'),
         }),
       ).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Clear my answer' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Clear my answer' })).toBeNull(); // it could only be disabled, and took up room
     expect(screen.getByRole('radio', { name: /option b/iu }).closest('label')).toHaveTextContent('The correct answer');
     expect(screen.getByRole('radio', { name: /option c/iu }).closest('label')).toHaveTextContent('Your answer');
     expect(screen.getByRole('radio', { name: /option a/iu }).closest('label')).not.toHaveTextContent(/your answer|correct answer/iu);
@@ -278,6 +284,8 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
     await check(kit);
     await screen.findByText(/METHOD-STEP/u);
     expect(screen.queryByText('Why the option you chose is tempting')).toBeNull();
+    // a wrong answer with nothing written about why it tempts is not called a common trap
+    expect(screen.queryByText(HEADLINES.incorrect)).toBeNull();
     // the analyses of the options they did not choose are there, folded away, and not before the method
     const page = document.body.textContent ?? '';
     expect(page.indexOf('METHOD-STEP')).toBeLessThan(page.indexOf('TRAP-C'));
@@ -439,7 +447,7 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
       kit.rig.transport.verdicts.set(slotIds[0]!, 'incorrect');
       await answerFirst(kit);
       await check(kit);
-      await screen.findByText("That's a common trap.");
+      await screen.findByText(NOT_QUITE);
       await settle();
       expect(kit.events.sent.map((event) => event.event_name)).toEqual(['practice.item_answered']);
       expect(kit.events.sent[0]).toMatchObject({
@@ -500,15 +508,39 @@ describe('the end of a practice run (Track P, P-3)', () => {
     await kit.pump();
     expect(await screen.findByRole('heading', { name: '1 of 3 right' })).toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'How each question went' });
-    expect(list).toHaveTextContent('Question 1 · Kinematics: right');
-    expect(list).toHaveTextContent('Question 2 · Ray optics: wrong');
-    expect(list).toHaveTextContent('Question 3: not answered');
+    const rows = within(list).getAllByRole('listitem');
+    // the topic on the left and how it went on the right
+    expect(rows[0]!.querySelector('.qb-row__what')).toHaveTextContent('Question 1 · Kinematics');
+    expect(rows[0]!.querySelector('.qb-row__how')).toHaveTextContent('Right');
+    expect(rows[1]!.querySelector('.qb-row__what')).toHaveTextContent('Question 2 · Ray optics');
+    expect(rows[1]!.querySelector('.qb-row__how')).toHaveTextContent('Wrong');
+    expect(rows[2]!.querySelector('.qb-row__what')).toHaveTextContent(/^Question 3$/u);
+    expect(rows[2]!.querySelector('.qb-row__how')).toHaveTextContent('Not answered');
     expect(screen.getByLabelText('What to do next')).toHaveTextContent('Next: practise Ray optics.');
     expect(screen.getByRole('link', { name: 'See where you stand' })).toHaveAttribute('href', '?map=1');
     expect(screen.queryByRole('button', { name: /check again/iu })).toBeNull();
     expect(screen.queryByText(/out of/u)).toBeNull();
     expectNoDomainVocabulary(kit.view.container);
     expect((await axe.run(document.body)).violations.map((violation) => violation.id)).toEqual([]);
+  });
+
+  it('names the next topic and gives the button that starts it, in place of a second link to Home: one link of that name, and a tap that makes the run and opens it (Track Q)', async () => {
+    const learning = new FakeLearningApi();
+    learning.paces.set('run-1', pace({ attemptId: 'run-1', slots: [{ slotRef: slotIds[1]!, conceptIdentityId: concept(2), outcome: 'incorrect', pace: 'slow', atLeastMs: 1, atMostMs: 2 }], concepts: [{ conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, slowCorrect: 1, slowWrong: 0, fastCorrect: 0, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }] }));
+    learning.plan = plan({ due: [scheduled(2)] });
+    const profiles = new FakeProfileApi();
+    profiles.profile = chosenProfile();
+    const kit = sit({ learning, profiles, starting: true });
+    kit.rig.transport.resultAnswer = scored(['correct', 'incorrect', 'unattempted']);
+    await finish(kit);
+    await kit.pump();
+    const next = await screen.findByLabelText('What to do next');
+    expect(next).toHaveTextContent('Next: practise Ray optics.');
+    expect(screen.getAllByRole('link', { name: /what to do next/iu })).toHaveLength(1); // the way back, once
+    expect(within(next).queryByRole('link')).toBeNull();
+    await userEvent.click(within(next).getByRole('button', { name: 'Practise Ray optics' }));
+    await vi.waitFor(() => expect(kit.opened).toHaveBeenCalledWith(expect.stringMatching(/^\?practice=/u)));
+    expect(kit.api.practiceRequests.map((entry) => entry.request)).toEqual([expect.objectContaining({ conceptIdentityIds: [concept(2)] })]);
   });
 
   it('shows the count and the words alone when Learning cannot be read: a failure makes the screen vaguer and not wrong', async () => {
@@ -519,7 +551,7 @@ describe('the end of a practice run (Track P, P-3)', () => {
     await finish(kit);
     await kit.pump();
     expect(await screen.findByRole('heading', { name: '2 of 3 right' })).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'How each question went' })).toHaveTextContent('Question 1: right');
+    expect(within(screen.getByRole('list', { name: 'How each question went' })).getAllByRole('listitem')[0]).toHaveTextContent('Question 1Right');
     expect(screen.queryByLabelText('What to do next')).toBeNull();
     expect(screen.getByRole('link', { name: 'See where you stand' })).toBeInTheDocument();
   });
