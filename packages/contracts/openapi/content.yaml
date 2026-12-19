@@ -1352,7 +1352,7 @@ components:
         unit: { $ref: '#/components/schemas/UnitSpec' }
         acceptedForms:
           type: array
-          items: { type: string, enum: [DECIMAL, SCIENTIFIC, FRACTION, INTEGER] }
+          items: { type: string, enum: [DECIMAL, SCIENTIFIC, FRACTION] }
 
     UnitSpec:
       type: object
@@ -1745,6 +1745,25 @@ components:
         versionNo: { type: integer }
         finalAnswerAssertion: { $ref: '#/components/schemas/AuthoringFinalAnswer' }
         steps: { type: array, items: { $ref: '#/components/schemas/AuthoringSolutionStep' } }
+        distractorAnalyses:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [optionId, misconception]
+            properties:
+              optionId: { type: string }
+              misconception: { $ref: '#/components/schemas/ContentBody' }
+        alternateApproaches:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, steps]
+            properties:
+              label: { type: string }
+              steps: { type: array, items: { $ref: '#/components/schemas/AuthoringSolutionStep' } }
+              applicabilityNote: { type: string }
         authoredById: { type: string, format: uuid }
         createdAt: { type: string }
 
@@ -1922,7 +1941,7 @@ components:
         unitRequired: { type: boolean }
         acceptedForms:
           type: array
-          items: { type: string, enum: [DECIMAL, SCIENTIFIC, FRACTION, INTEGER] }
+          items: { type: string, enum: [DECIMAL, SCIENTIFIC, FRACTION] }
 
     DeliveryItem:
       type: object

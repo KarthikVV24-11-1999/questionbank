@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, AuthoringSolutionSchema } from '@questionbank/contracts/content-schemas';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { run as bootstrapAdmin } from '../../bootstrap-admin.js';
 import { MemoryMail } from '../../contexts/identity/infrastructure/mail-adapters.js';
@@ -340,6 +341,19 @@ describe('what a real review needs and the first walk found missing', () => {
     expect((await sendIt(staff, itemId)).status).toBe(200);
   });
 
+  it('refuses to send a question whose equation cannot be drawn, in the question, an option or the solution, and says which', async () => {
+    const staff = await staffed();
+    const { itemId } = await writeAndSend(staff, { send: false });
+    const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
+    const broken = { schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value: 'Find ', marks: [] }, { kind: 'MATH_INLINE', latex: '\\frac{1}{', textAlternative: 'one over' }] }] };
+    const mend = (stem: unknown) => http().patch(`/v1/authoring/items/${itemId}`).set(authOf(staff.author)).send({ content: { ...QUESTION.content, stem, taxonomyTags: tags }, idempotencyKey: randomUUID() });
+    expect((await mend(broken)).status).toBe(200);
+    const refused = await sendIt(staff, itemId);
+    expect([refused.status, refused.body.reason, refused.body.location]).toEqual([400, 'EQUATION_UNREADABLE', 'stem']);
+    expect((await mend(paragraph('Fine now.'))).status).toBe(200);
+    expect((await sendIt(staff, itemId)).status).toBe(200);
+  });
+
   it('holds the older decision route to a reviewer\'s subject too', async () => {
     const staff = await staffed();
     const { itemId, itemVersionId } = await writeAndSend(staff);
@@ -396,5 +410,32 @@ describe('a decision ends the claim on the question it decides', () => {
     expect(nothing.status).toBe(404);
     const second = await writeAndSend(staff, { by: author, subject: 'mathematics' });
     expect((await claim(reviewer)).body.itemVersionId).toBe(second.itemVersionId);
+  });
+});
+
+describe('what the server sends of a question is what the contract says it sends', () => {
+  it('reads a real question, as it is made, mended, sent and listed, and its solution, through the contract', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff, { send: false });
+    const read = (path: string) => http().get(path).set(authOf(staff.author));
+    const item = (body: unknown) => AuthoringItemSchema.parse(body);
+
+    const created = await http().post('/v1/authoring/items').set(authOf(staff.author)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }] } });
+    expect(created.status).toBe(201);
+    item(created.body);
+    expect(JSON.stringify(created.body)).not.toContain('roleContext');
+
+    const mended = await http().patch(`/v1/authoring/items/${itemId}`).set(authOf(staff.author)).send({ content: { ...QUESTION.content, taxonomyTags: [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }] }, idempotencyKey: randomUUID() });
+    expect(mended.status, JSON.stringify(mended.body)).toBe(200);
+    item(mended.body);
+
+    item((await read(`/v1/authoring/items/${itemId}`)).body);
+    AuthoringSolutionForQuestionSchema.parse((await read(`/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`)).body);
+    const sent = await sendIt(staff, itemId);
+    item(sent.body);
+    AuthoringMyQuestionsPageSchema.parse((await read(`/v1/authoring/questions?authorId=${staff.author.userId}`)).body);
+    const solved = await http().post('/v1/authoring/solutions').set(authOf(staff.author)).send({ itemId: created.body.itemId, targetItemVersionId: created.body.versions[0].versionId, subject: 'physics', content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph(SOLUTION_TEXT), conceptRefs: [] }] } });
+    expect(solved.status).toBe(201);
+    AuthoringSolutionSchema.parse(solved.body);
   });
 });

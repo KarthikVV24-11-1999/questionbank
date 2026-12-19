@@ -1,4 +1,4 @@
-import type { ServerQuestion } from './wire.js';
+import type { AuthoringMyQuestion } from '@questionbank/contracts/content-schemas';
 
 /**
  * What a reviewer's reasons and a question's states are called when a teacher reads them. The codes are the server's and never reach a screen.
@@ -30,4 +30,4 @@ const STATES: Readonly<Record<string, string>> = Object.freeze({
 });
 export const stateWords = (state: string): string => STATES[state] ?? 'In progress';
 
-export type Comment = NonNullable<ServerQuestion['latestComment']>;
+export type Comment = NonNullable<AuthoringMyQuestion['latestComment']>;

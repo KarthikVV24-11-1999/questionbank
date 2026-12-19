@@ -39,6 +39,7 @@ jobs:
       - run: corepack pnpm --filter @questionbank/content-renderer test
       - run: corepack pnpm --filter @questionbank/domain-types test
       - run: corepack pnpm --filter @questionbank/theme test
+      - run: corepack pnpm --filter @questionbank/question-text test
       - run: corepack pnpm --filter @questionbank/attempt-engine test
       - run: node --test tools/load/model.test.mjs tools/stack-journey/probe.test.mjs tools/observability/render.test.mjs
 

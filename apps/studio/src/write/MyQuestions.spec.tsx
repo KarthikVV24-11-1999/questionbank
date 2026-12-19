@@ -35,6 +35,12 @@ describe('the list of a teacher\'s own questions', () => {
     expect(note.textContent).not.toMatch(/[A-Z]{3,}_[A-Z]{3,}/u);
   });
 
+  it('shows why a question was not accepted, as it does for changes asked for', async () => {
+    show({ items: [myQuestion('rejected', { outcome: 'reject', reasonCode: 'OUT_OF_SYLLABUS', justification: 'This is a topic for class 12.', decidedAt: '2026-01-02T00:00:00.000Z' } as never)] });
+    expect(await screen.findByText('It is outside the syllabus.')).toBeInTheDocument();
+    expect(screen.getByText('This is a topic for class 12.')).toBeInTheDocument();
+  });
+
   it('opens the question to fix, by its own id', async () => {
     const onOpen = vi.fn();
     const user = userEvent.setup();

@@ -1,7 +1,5 @@
-import type { ContentBody } from '@questionbank/content-renderer';
-import type { AuthoringFinalAnswer, AuthoringSolutionForQuestion, DifficultyBand } from '@questionbank/contracts/content-schemas';
-import type { ServerItem } from './wire.js';
-import { bodyIsEmpty, emptyBody, notationAlternativeErrors, toContentBody, type BodyDraft, type FieldError } from '../authoring/body-draft.js';
+import type { AuthoringFinalAnswer, AuthoringItem, AuthoringSolutionForQuestion, DifficultyBand } from '@questionbank/contracts/content-schemas';
+import { checkEquation, findEquations, parseQuestionText, questionTextOf, unclosedDollar, type Body } from '@questionbank/question-text';
 
 /**
  * What a teacher is writing, as one thing: the question, its worked solution and where it came from. The page keeps this, the server keeps what this turns into, and the two are
@@ -15,13 +13,14 @@ export type Source = 'own' | 'licensed';
 
 export interface OptionDraft {
   readonly optionId: string;
-  readonly body: BodyDraft;
+  /** What the teacher typed: words with `$…$` equations in them. */
+  readonly body: string;
   /** Why a student would pick this one: kept on the solution, asked here while the teacher has the question in mind. */
   readonly misconception: string;
 }
 export interface StepDraft {
   readonly stepId: string;
-  readonly body: BodyDraft;
+  readonly body: string;
 }
 export interface WriteDraft {
   /** Absent until the server has kept the question. */
@@ -32,7 +31,9 @@ export interface WriteDraft {
   readonly taxonomyVersionId: string;
   readonly kind: Kind;
   readonly difficulty: DifficultyBand;
-  readonly stem: BodyDraft;
+  readonly stem: string;
+  /** The teacher's description of each equation, by equation, for a student who cannot see it. */
+  readonly descriptions: Readonly<Record<string, string>>;
   readonly options: readonly OptionDraft[];
   readonly correctOptionId: string | null;
   readonly expectedValue: string;
@@ -62,13 +63,14 @@ export function blankDraft(subject = ''): WriteDraft {
     taxonomyVersionId: '',
     kind: 'SINGLE_CORRECT_MCQ',
     difficulty: 'moderate',
-    stem: emptyBody(),
-    options: OPTION_IDS.map((optionId) => ({ optionId, body: emptyBody(), misconception: '' })),
+    stem: '',
+    descriptions: {},
+    options: OPTION_IDS.map((optionId) => ({ optionId, body: '', misconception: '' })),
     correctOptionId: null,
     expectedValue: '',
     tolerance: '',
     unit: '',
-    steps: [{ stepId: nextStepId(), body: emptyBody() }],
+    steps: [{ stepId: nextStepId(), body: '' }],
     solutionAnswer: null,
     source: null,
     licenceReference: '',
@@ -96,9 +98,18 @@ export const FIELDS = { subject: 'subject', topic: 'topic', stem: 'stem', answer
 export const optionField = (optionId: string): string => `option-${optionId}`;
 export const stepField = (stepId: string): string => `step-${stepId}`;
 
-const alternativeText = 'Describe this equation in words, for someone who cannot see it.';
-function alternatives(body: BodyDraft, prefix: string): Missing[] {
-  return notationAlternativeErrors(body, 'X', prefix, prefix).map((error: FieldError) => ({ field: error.fieldId, text: alternativeText }));
+const bodyIsEmpty = (text: string): boolean => text.trim().length === 0;
+
+/** The equations in a box that cannot be drawn, each named in plain words; checked as the teacher types, and again by the server when the question is sent. */
+export function equationProblems(text: string): string[] {
+  return findEquations(text).flatMap((equation) => {
+    const problem = checkEquation(equation);
+    return problem === null ? [] : [`${problem} (${equation.source})`];
+  });
+}
+export const dollarProblem = (text: string): string | null => (unclosedDollar(text) ? 'A dollar sign is opened and never closed, so it is kept as a dollar sign. Write \\$ for one, or close the equation with a second $.' : null);
+function equationsIn(text: string, field: string): Missing[] {
+  return equationProblems(text).map((problem) => ({ field, text: problem }));
 }
 
 /** Everything the page can name as still to do before the question can be kept in an account and sent. Several at once, each beside its field. */
@@ -106,12 +117,12 @@ export function whatIsMissing(draft: WriteDraft, subjectsToChooseFrom: number): 
   const missing: Missing[] = [];
   if (subjectsToChooseFrom > 1 && draft.subject === '') missing.push({ field: FIELDS.subject, text: 'Choose the subject this question is in.' });
   if (draft.topicId === '') missing.push({ field: FIELDS.topic, text: 'Choose the topic.' });
-  if (bodyIsEmpty(draft.stem)) missing.push({ field: 'stem-block-0', text: 'Write the question.' });
-  missing.push(...alternatives(draft.stem, 'stem'));
+  if (bodyIsEmpty(draft.stem)) missing.push({ field: FIELDS.stem, text: 'Write the question.' });
+  missing.push(...equationsIn(draft.stem, FIELDS.stem));
   if (draft.kind === 'SINGLE_CORRECT_MCQ') {
     draft.options.forEach((option, index) => {
-      if (bodyIsEmpty(option.body)) missing.push({ field: `${optionField(option.optionId)}-block-0`, text: `Option ${index + 1} is empty.` });
-      missing.push(...alternatives(option.body, optionField(option.optionId)));
+      if (bodyIsEmpty(option.body)) missing.push({ field: optionField(option.optionId), text: `Option ${index + 1} is empty.` });
+      missing.push(...equationsIn(option.body, optionField(option.optionId)));
     });
     if (draft.correctOptionId === null) missing.push({ field: FIELDS.answer, text: 'Mark the right option.' });
   } else if (draft.expectedValue.trim().length === 0) {
@@ -120,8 +131,8 @@ export function whatIsMissing(draft: WriteDraft, subjectsToChooseFrom: number): 
     missing.push({ field: FIELDS.numeric, text: 'The right answer must be a number, such as 9.8 or 0.002.' });
   }
   if (draft.kind === 'NUMERIC' && draft.tolerance.trim().length > 0 && !DECIMAL.test(draft.tolerance.trim())) missing.push({ field: 'tolerance', text: 'The allowed difference must be a number, or left empty.' });
-  if (draft.steps.every((step) => bodyIsEmpty(step.body))) missing.push({ field: `${stepField(draft.steps[0]?.stepId ?? 'none')}-block-0`, text: 'Write the worked solution.' });
-  for (const step of draft.steps) missing.push(...alternatives(step.body, stepField(step.stepId)));
+  if (draft.steps.every((step) => bodyIsEmpty(step.body))) missing.push({ field: stepField(draft.steps[0]?.stepId ?? 'none'), text: 'Write the worked solution.' });
+  for (const step of draft.steps) missing.push(...equationsIn(step.body, stepField(step.stepId)));
   if (draft.source === null) missing.push({ field: FIELDS.source, text: 'Say where the question came from.' });
   if (draft.source === 'licensed' && draft.licenceReference.trim().length === 0) missing.push({ field: FIELDS.licence, text: 'Say what licence or permission covers it.' });
   return missing;
@@ -133,7 +144,7 @@ export const DISAGREEMENT = 'The solution gives a different final answer from th
 /* ---- to the server ---- */
 
 export interface Content {
-  readonly stem: ContentBody;
+  readonly stem: Body;
   readonly responseSpec: Record<string, unknown>;
   readonly taxonomyTags: readonly { conceptIdentityId: string; taxonomyVersionId: string; weight: number; isPrimary: boolean }[];
   readonly difficultyEstimate: DifficultyBand;
@@ -146,7 +157,7 @@ export function toItemContent(draft: WriteDraft): Content {
     draft.kind === 'SINGLE_CORRECT_MCQ'
       ? {
           itemType: 'SINGLE_CORRECT_MCQ',
-          options: draft.options.map((option, index) => ({ optionId: option.optionId, ordinal: index + 1, body: toContentBody(option.body) })),
+          options: draft.options.map((option, index) => ({ optionId: option.optionId, ordinal: index + 1, body: parseQuestionText(option.body, draft.descriptions) })),
           correctOptionId: draft.correctOptionId as string,
         }
       : {
@@ -156,11 +167,12 @@ export function toItemContent(draft: WriteDraft): Content {
             comparisonMode: draft.tolerance.trim().length > 0 ? 'ABSOLUTE_TOLERANCE' : 'EXACT',
             ...(draft.tolerance.trim().length > 0 ? { toleranceValue: draft.tolerance.trim() } : {}),
             ...(draft.unit.trim().length > 0 ? { unit: { canonical: draft.unit.trim(), acceptedEquivalents: [], required: false } } : {}),
-            acceptedForms: ['DECIMAL', 'INTEGER', 'SCIENTIFIC'],
+            // the forms the server's scoring knows; a whole number is written as a decimal, so no form of its own is offered
+            acceptedForms: ['DECIMAL', 'SCIENTIFIC'],
           },
         };
   return {
-    stem: toContentBody(draft.stem),
+    stem: parseQuestionText(draft.stem, draft.descriptions),
     responseSpec,
     taxonomyTags: [{ conceptIdentityId: draft.topicId, taxonomyVersionId: draft.taxonomyVersionId, weight: 1, isPrimary: true }],
     difficultyEstimate: draft.difficulty,
@@ -172,60 +184,49 @@ export function toItemContent(draft: WriteDraft): Content {
   };
 }
 
-/** The server's body is the renderer's, said in looser types: the same document, read through the one shape this app edits. */
-const asBody = (body: unknown): ContentBody => body as ContentBody;
-const paragraph = (text: string): ContentBody => toContentBody({ blocks: [{ kind: 'TEXT', value: text }] });
+const paragraph = (text: string, descriptions: WriteDraft['descriptions']): Body => parseQuestionText(text, descriptions);
 
 export function toSolutionContent(draft: WriteDraft): Record<string, unknown> {
   const said = solutionSays(draft).trim();
   const finalAnswerAssertion: AuthoringFinalAnswer = draft.kind === 'SINGLE_CORRECT_MCQ' ? { kind: 'OPTION', optionId: said } : { kind: 'NUMERIC', value: said, ...(draft.unit.trim().length > 0 ? { unit: draft.unit.trim() } : {}) };
-  const analyses = draft.kind === 'SINGLE_CORRECT_MCQ' ? draft.options.filter((option) => option.optionId !== draft.correctOptionId && option.misconception.trim().length > 0).map((option) => ({ optionId: option.optionId, misconception: paragraph(option.misconception.trim()) })) : [];
+  const analyses = draft.kind === 'SINGLE_CORRECT_MCQ' ? draft.options.filter((option) => option.optionId !== draft.correctOptionId && option.misconception.trim().length > 0).map((option) => ({ optionId: option.optionId, misconception: paragraph(option.misconception.trim(), draft.descriptions) })) : [];
   return {
     finalAnswerAssertion,
-    steps: draft.steps.filter((step) => !bodyIsEmpty(step.body)).map((step, index) => ({ ordinal: index + 1, body: toContentBody(step.body), conceptRefs: [] })),
+    steps: draft.steps.filter((step) => !bodyIsEmpty(step.body)).map((step, index) => ({ ordinal: index + 1, body: parseQuestionText(step.body, draft.descriptions), conceptRefs: [] })),
     ...(analyses.length > 0 ? { distractorAnalyses: analyses } : {}),
   };
 }
 
 /* ---- from the server ---- */
 
-/** The body as a teacher edits it, or `null` where the content holds something this page cannot yet edit (a picture, a list, a table). */
-export function bodyFromContent(body: ContentBody): BodyDraft | null {
-  const blocks: BodyDraft['blocks'][number][] = [];
-  for (const block of body.blocks) {
-    if (block.kind === 'PARAGRAPH') {
-      if (block.inlines.some((inline) => inline.kind !== 'TEXT')) return null;
-      blocks.push({ kind: 'TEXT', value: block.inlines.map((inline) => (inline.kind === 'TEXT' ? inline.value : '')).join('') });
-    } else if (block.kind === 'MATH_BLOCK') blocks.push({ kind: 'MATH', latex: block.latex, textAlternative: block.textAlternative });
-    else if (block.kind === 'CHEM_BLOCK') blocks.push({ kind: 'CHEM', notation: block.notation, textAlternative: block.textAlternative });
-    else return null;
-  }
-  return { blocks: blocks.length === 0 ? emptyBody().blocks : blocks };
-}
-
 export type Opened = { readonly kind: 'editable'; readonly draft: WriteDraft } | { readonly kind: 'unsupported' };
 
-export function draftFromServer(item: ServerItem, solution: AuthoringSolutionForQuestion | null): Opened {
+export function draftFromServer(item: AuthoringItem, solution: AuthoringSolutionForQuestion | null): Opened {
   const version = item.versions.at(-1);
   if (version === undefined || (version.itemType !== 'SINGLE_CORRECT_MCQ' && version.itemType !== 'NUMERIC')) return { kind: 'unsupported' };
-  const stem = bodyFromContent(asBody(version.stem));
-  if (stem === null) return { kind: 'unsupported' };
+  const stemSaid = questionTextOf(version.stem);
+  if (stemSaid === null) return { kind: 'unsupported' };
+  const stem = stemSaid.text;
+  const descriptions: Record<string, string> = { ...stemSaid.descriptions };
   const spec = version.responseSpec;
   const options: OptionDraft[] = [];
   if (version.itemType === 'SINGLE_CORRECT_MCQ') {
     for (const option of spec.options ?? []) {
-      const body = bodyFromContent(asBody(option.body));
-      if (body === null) return { kind: 'unsupported' };
+      const said = questionTextOf(option.body);
+      if (said === null) return { kind: 'unsupported' };
+      Object.assign(descriptions, said.descriptions);
+      const body = said.text;
       const analysis = solution?.content.distractorAnalyses?.find((one) => one.optionId === option.optionId);
-      const note = analysis === undefined ? '' : (analysis.misconception.blocks as readonly { inlines?: readonly { value?: string }[] }[]).map((block) => (block.inlines ?? []).map((inline) => inline.value ?? '').join('')).join('\n');
+      const note = analysis === undefined ? '' : (questionTextOf(analysis.misconception)?.text ?? '');
       options.push({ optionId: option.optionId, body, misconception: note });
     }
   }
   const steps: StepDraft[] = [];
   for (const step of solution?.content.steps ?? []) {
-    const body = bodyFromContent(asBody(step.body));
-    if (body === null) return { kind: 'unsupported' };
-    steps.push({ stepId: nextStepId(), body });
+    const said = questionTextOf(step.body);
+    if (said === null) return { kind: 'unsupported' };
+    Object.assign(descriptions, said.descriptions);
+    steps.push({ stepId: nextStepId(), body: said.text });
   }
   const tag = version.taxonomyTags.find((one) => one.isPrimary) ?? version.taxonomyTags[0];
   const numeric = spec.spec;
@@ -244,6 +245,7 @@ export function draftFromServer(item: ServerItem, solution: AuthoringSolutionFor
       taxonomyVersionId: tag?.taxonomyVersionId ?? '',
       difficulty: version.difficultyEstimate,
       stem,
+      descriptions,
       options: options.length > 0 ? options : blank.options,
       correctOptionId: version.itemType === 'SINGLE_CORRECT_MCQ' ? (spec.correctOptionId ?? null) : null,
       expectedValue: numeric?.expectedValue ?? '',

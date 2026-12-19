@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type JSX } from 'react';
-import type { ServerQuestion } from './wire.js';
+import type { AuthoringMyQuestion } from '@questionbank/contracts/content-schemas';
 import { reasonWords, stateWords } from './review-words.js';
 import type { WriteApi } from './write-api.js';
 
@@ -17,7 +17,7 @@ export interface MyQuestionsProps {
 const LABEL_LENGTH = 90;
 
 /** The first words of the question, which is all a teacher needs to know which it is. */
-export function labelOf(entry: ServerQuestion): string {
+export function labelOf(entry: AuthoringMyQuestion): string {
   const stem = entry.question.versions.at(-1)?.stem;
   const blocks = (stem?.blocks ?? []) as readonly { kind?: string; inlines?: readonly { value?: string }[]; textAlternative?: string }[];
   const text = blocks
@@ -29,7 +29,7 @@ export function labelOf(entry: ServerQuestion): string {
 }
 
 export function MyQuestions({ api, userId, onOpen, onWrite }: MyQuestionsProps): JSX.Element {
-  const [questions, setQuestions] = useState<readonly ServerQuestion[] | null>(null);
+  const [questions, setQuestions] = useState<readonly AuthoringMyQuestion[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
 
@@ -75,7 +75,7 @@ export function MyQuestions({ api, userId, onOpen, onWrite }: MyQuestionsProps):
                 <p>
                   <strong>{stateWords(state)}</strong>
                 </p>
-                {state === 'changes_requested' && comment !== undefined ? (
+                {(state === 'changes_requested' || state === 'rejected') && comment !== undefined ? (
                   <div role="note" aria-label="What the reviewer said">
                     {reasonWords(comment.reasonCode) === null ? null : <p>{reasonWords(comment.reasonCode)}</p>}
                     {comment.justification === undefined ? null : <p>{comment.justification}</p>}

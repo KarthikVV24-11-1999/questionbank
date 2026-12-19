@@ -8,7 +8,7 @@ import { blankDraft, type WriteDraft } from './write-model.js';
 const problem = (status: number, reason?: string, detail = 'user 7f3a broke rule R-114') =>
   new ApiProblemError({ type: 'x', title: 'x', status, code: 'Validation', retryable: false, correlationId: 'c', detail, ...(reason === undefined ? {} : { reason }) } as never);
 
-const text = (value: string) => ({ blocks: [{ kind: 'TEXT' as const, value }] });
+const text = (value: string): string => value;
 const whole = (patch: Partial<WriteDraft> = {}): WriteDraft => ({
   ...blankDraft('physics'),
   topicId: 'c-kin',
@@ -30,6 +30,16 @@ describe('every refusal becomes a sentence that names no code, no rule and no pe
     const sentence = said(problem(412, reason)).message;
     expect(sentence).toMatch(words);
     expect(sentence).not.toMatch(/7f3a|R-114|[A-Z]{3,}_[A-Z]{3,}/u);
+  });
+
+  it.each([
+    ['stem', 'the question'],
+    ['options.2', 'option 3'],
+    ['solution.steps.0', 'step 1 of the solution'],
+  ])('says where an equation that cannot be drawn is, for %s, and nothing else', (location, where) => {
+    const error = new ApiProblemError({ type: 'x', title: 'x', status: 400, code: 'Validation', retryable: false, correlationId: 'c', detail: 'rule R-9', reason: 'EQUATION_UNREADABLE', location } as never);
+    expect(said(error).message).toContain(`An equation in ${where} cannot be drawn`);
+    expect(said(error).message).not.toMatch(/R-9|EQUATION_UNREADABLE/u);
   });
 
   it('knows the one refusal the page shows beside the solution', () => {

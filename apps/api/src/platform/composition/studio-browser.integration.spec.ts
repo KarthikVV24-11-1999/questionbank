@@ -192,10 +192,8 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
     await scan(page, 'write-blank');
 
     await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
-    await page.getByLabel('Question text').fill('A block slides down a frictionless ramp.');
-    await page.getByRole('button', { name: 'Add an equation to question' }).click();
-    await page.getByLabel('Question notation').fill('a = g \\sin\\theta');
-    await page.getByLabel('Question description').fill('a equals g times sine theta');
+    await page.getByLabel('Question', { exact: true }).fill('A block slides down a frictionless ramp, so that $a = g \\sin\\theta$.');
+    await page.getByLabel(/In words, for someone who cannot see/u).fill('a equals g times sine theta');
 
     // closed before it could be kept in the account: what was typed is still there
     await page.waitForFunction(() => Object.keys(window.localStorage).some((key) => key.startsWith('qb-write:')));
@@ -203,14 +201,14 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
     page = await teacher.context.newPage();
     await page.goto(`${origin}/write`);
     await page.getByText('Picked up where you left off').waitFor();
-    expect(await page.getByLabel('Question text').inputValue()).toBe('A block slides down a frictionless ramp.');
-    expect(await page.getByLabel('Question notation').inputValue()).toBe('a = g \\sin\\theta');
+    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toBe('A block slides down a frictionless ramp, so that $a = g \\sin\\theta$.');
+    expect(await page.getByLabel(/In words, for someone who cannot see/u).inputValue()).toBe('a equals g times sine theta');
 
     // the rest, in a teacher's order
-    for (const [n, text] of ['g', 'g sin θ', 'g cos θ', 'zero'].entries()) await page.getByLabel(`Option ${n + 1} text`, { exact: true }).fill(text);
+    for (const [n, text] of ['g', 'g sin θ', 'g cos θ', 'zero'].entries()) await page.getByLabel(`Option ${n + 1}`, { exact: true }).fill(text);
     await page.getByLabel('Option 2 is the right one').check();
-    await page.getByLabel('Why might a student choose option 1?').fill('Forgot that the ramp takes part of the weight.');
-    await page.getByLabel('Step 1 text').fill('Only the component of the weight along the ramp accelerates the block.');
+    await page.getByLabel('Why might a student choose option 1?', { exact: true }).fill('Forgot that the ramp takes part of the weight.');
+    await page.getByLabel('Step 1', { exact: true }).fill('Only the component of the weight along the ramp accelerates the block.');
     // Send is refused while the source is missing, and says so beside its field, in words
     await page.getByRole('button', { name: 'Send for review' }).click();
     await page.getByText('Say where the question came from.').first().waitFor();
@@ -225,8 +223,8 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
     await page.getByText('Draft', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Keep writing/u }).click();
     await page.getByRole('form', { name: 'Write a question' }).waitFor();
-    expect(await page.getByLabel('Question notation').inputValue()).toBe('a = g \\sin\\theta');
-    expect(await page.getByLabel('Step 1 text').inputValue()).toContain('component of the weight');
+    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toContain('$a = g \\sin\\theta$');
+    expect(await page.getByLabel('Step 1', { exact: true }).inputValue()).toContain('component of the weight');
     const itemId = new URL(page.url()).searchParams.get('question') as string;
     expect(itemId).toMatch(/^[0-9a-f-]{36}$/u);
     await page.getByRole('button', { name: 'Send for review' }).click();
@@ -257,7 +255,7 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
     await page.getByRole('region', { name: 'What the reviewer said' }).waitFor();
     expect(await page.getByRole('region', { name: 'What the reviewer said' }).innerText()).not.toMatch(NO_CODES);
     await scan(page, 'write-fixing');
-    await page.getByLabel('Question text').fill('A block slides down a frictionless ramp that slopes at angle θ.');
+    await page.getByLabel('Question', { exact: true }).fill('A block slides down a frictionless ramp that slopes at angle θ, so that $a = g \\sin\\theta$.');
     await page.getByText('Saved to your account.', { exact: true }).waitFor();
     await page.waitForTimeout(1_500);
 
@@ -276,9 +274,13 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
 
     // signing out takes what was being written off the computer: here, a second question begun and left
     await page.getByRole('link', { name: 'Write' }).or(page.getByRole('button', { name: 'Write', exact: true })).first().click();
-    await page.getByLabel('Question text').fill('Begun and left');
+    await page.getByLabel('Question', { exact: true }).fill('Begun and left');
     await page.waitForFunction(() => Object.keys(window.localStorage).some((key) => key.startsWith('qb-write:')));
+    // words that are not in the account are not thrown away without asking
     await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('alertdialog', { name: 'Sign out' }).waitFor();
+    await scan(page, 'sign-out-asks');
+    await page.getByRole('button', { name: 'Sign out and throw it away' }).click();
     await page.getByRole('heading', { name: 'Sign in to the Studio' }).waitFor();
     expect(await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('qb-write:')))).toEqual([]);
     await scan(page, 'sign-in');

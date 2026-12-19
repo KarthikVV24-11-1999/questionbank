@@ -1,6 +1,6 @@
 import '@questionbank/theme/theme.css';
 import './studio.css';
-import { StrictMode, useEffect, type JSX } from 'react';
+import { StrictMode, useEffect, useRef, useState, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@questionbank/contracts/client';
 import { StudioShell } from './shell/StudioShell.js';
@@ -14,7 +14,7 @@ import { createStaffApi } from './session/staff-api.js';
 import { People } from './people/People.js';
 import { MyQuestions } from './write/MyQuestions.js';
 import { Write } from './write/Write.js';
-import { forgetWhatWasWritten } from './write/remembered.js';
+import { forgetWhatWasWritten, somethingWouldBeLost } from './write/remembered.js';
 import { createWriteApi } from './write/write-api.js';
 
 /**
@@ -47,16 +47,17 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
   }, [atTheDoor, first, navigate]);
 
   if (first === undefined) return <NothingYet signOut={signOut} />;
-  const account = (
-    <button type="button" onClick={signOut}>
-      Sign out
-    </button>
-  );
   const openQuestion = new URLSearchParams(search).get('question');
+  // the page's own move of the address to a question it has just kept must not open the question afresh, which would take the cursor out of the box being typed in
+  const route = useRef<{ question: string | null; turn: number; kept: string | null }>({ question: openQuestion, turn: 0, kept: null });
+  if (route.current.question !== openQuestion) {
+    route.current = openQuestion !== null && openQuestion === route.current.kept ? { ...route.current, question: openQuestion } : { question: openQuestion, turn: route.current.turn + 1, kept: null };
+  }
+  const account = <SignOutButton signOut={signOut} />;
 
   return (
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
-      {shown === 'write' ? <Write key={openQuestion ?? 'new'} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} /> : null}
+      {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
       {shown === 'my-questions' ? <MyQuestions api={write} userId={myUserId} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
@@ -67,6 +68,29 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
         </div>
       ) : null}
     </StudioShell>
+  );
+}
+
+/** Signing out takes what was written and not yet in the account off this computer, so a person who has such words is told that, and asked; a person with none is not asked. */
+function SignOutButton({ signOut }: { readonly signOut: () => void }): JSX.Element {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button type="button" onClick={() => (somethingWouldBeLost() ? setAsking(true) : signOut())}>
+        Sign out
+      </button>
+    );
+  }
+  return (
+    <div role="alertdialog" aria-label="Sign out" className="qb-inline">
+      <p>You have written something that is not in your account yet. Signing out throws it away.</p>
+      <button type="button" onClick={() => setAsking(false)}>
+        Stay and keep writing
+      </button>
+      <button type="button" onClick={signOut}>
+        Sign out and throw it away
+      </button>
+    </div>
   );
 }
 

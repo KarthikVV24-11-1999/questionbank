@@ -1,3 +1,4 @@
+import { presentToClient } from './present.js';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import type { ZodType } from 'zod';
@@ -92,7 +93,7 @@ export async function runOperation(
     response.status(204).end();
     return;
   }
-  response.status(successStatus).json(result.value);
+  response.status(successStatus).json(presentToClient(result.value));
 }
 
 function fail(response: Response, error: ApplicationError, correlationId: string): void {

@@ -1,5 +1,5 @@
-import type { AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import type { ServerItem, ServerQuestion } from '../write/wire.js';
+import type { AuthoringItem, AuthoringMyQuestion, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
+
 import type { Kept, Topic, WriteApi } from '../write/write-api.js';
 import { SolutionDisagrees } from '../write/write-api.js';
 import { toItemContent, toSolutionContent, solutionDisagrees, type WriteDraft } from '../write/write-model.js';
@@ -11,10 +11,10 @@ export const TOPICS: readonly Topic[] = [
 ];
 
 /** A `WriteApi` that holds its questions in memory, as the server does: written once, mended in place, sent and taken back. */
-export function memoryWrite(options: { failKeeping?: () => boolean; refuseSendingAs?: Error; items?: ServerQuestion[]; opened?: { item: ServerItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
+export function memoryWrite(options: { failKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
   const calls: string[] = [];
   const kept: WriteDraft[] = [];
-  const mine: ServerQuestion[] = [...(options.items ?? [])];
+  const mine: AuthoringMyQuestion[] = [...(options.items ?? [])];
   const api: WriteApi = {
     topics: async () => (calls.push('topics'), TOPICS),
     open: async (itemId) => {
@@ -58,7 +58,7 @@ export function memoryStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeIt
 const paragraph = (value: string) => ({ schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value, marks: [] }] }] });
 
 /** A question as the server holds it, in the state given, with four options and the second one right. */
-export function serverQuestion(lifecycleState: ServerItem['lifecycleState'], stem = 'A ball is dropped from rest.'): ServerItem {
+export function serverQuestion(lifecycleState: AuthoringItem['lifecycleState'], stem = 'A ball is dropped from rest.'): AuthoringItem {
   return {
     itemId: 'item-1',
     itemType: 'SINGLE_CORRECT_MCQ',
@@ -75,19 +75,19 @@ export function serverQuestion(lifecycleState: ServerItem['lifecycleState'], ste
         difficultyEstimate: 'moderate',
         provenance: { sourceType: 'original' },
         licensing: { status: 'owned' },
-        authoredBy: { kind: 'human', id: 'u-1', roleContext: ['author'] },
+        authoredById: 'u-1',
         createdAt: '2026-01-01T00:00:00.000Z',
       },
     ],
-  } as ServerItem;
+  } as AuthoringItem;
 }
 
 export function serverSolution(): AuthoringSolutionForQuestion {
   return { solutionId: 'sol-1', itemVersionId: 'ver-1', lifecycleState: 'draft', versionId: 'sv-1', content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph('Use v = gt.') as never, conceptRefs: [] }], distractorAnalyses: [] } };
 }
 
-export function myQuestion(lifecycleState: ServerItem['lifecycleState'], comment?: ServerQuestion['latestComment'], itemId = 'item-1', stem?: string): ServerQuestion {
+export function myQuestion(lifecycleState: AuthoringItem['lifecycleState'], comment?: AuthoringMyQuestion['latestComment'], itemId = 'item-1', stem?: string): AuthoringMyQuestion {
   return { question: { ...serverQuestion(lifecycleState, stem), itemId }, ...(comment === undefined ? {} : { latestComment: comment }) };
 }
 
-export const REVIEWER_SAID = { outcome: 'request_changes', reasonCode: 'AMBIGUOUS_STEM', justification: 'Make the second line clearer.', decidedAt: '2026-01-02T00:00:00.000Z' } as ServerQuestion['latestComment'];
+export const REVIEWER_SAID = { outcome: 'request_changes', reasonCode: 'AMBIGUOUS_STEM', justification: 'Make the second line clearer.', decidedAt: '2026-01-02T00:00:00.000Z' } as AuthoringMyQuestion['latestComment'];

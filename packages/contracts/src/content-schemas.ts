@@ -112,7 +112,7 @@ export const NumericAnswerSpecSchema = z.object({
   "rangeMin": z.string().optional(),
   "rangeMax": z.string().optional(),
   "unit": UnitSpecSchema.optional(),
-  "acceptedForms": z.array(z.enum(["DECIMAL", "SCIENTIFIC", "FRACTION", "INTEGER"])),
+  "acceptedForms": z.array(z.enum(["DECIMAL", "SCIENTIFIC", "FRACTION"])),
 }).strict();
 
 export type NumericAnswerSpec = z.infer<typeof NumericAnswerSpecSchema>;
@@ -428,6 +428,15 @@ export const AuthoringSolutionVersionSchema = z.object({
   "versionNo": z.number().int(),
   "finalAnswerAssertion": AuthoringFinalAnswerSchema,
   "steps": z.array(AuthoringSolutionStepSchema),
+  "distractorAnalyses": z.array(z.object({
+    "optionId": z.string(),
+    "misconception": ContentBodySchema,
+  }).strict()).optional(),
+  "alternateApproaches": z.array(z.object({
+    "label": z.string(),
+    "steps": z.array(AuthoringSolutionStepSchema),
+    "applicabilityNote": z.string().optional(),
+  }).strict()).optional(),
   "authoredById": z.string(),
   "createdAt": z.string(),
 }).strict();
@@ -575,7 +584,7 @@ export type DeliveryMatchingMember = z.infer<typeof DeliveryMatchingMemberSchema
 export const DeliveryNumericInputSchema = z.object({
   "unitCanonical": z.string().optional(),
   "unitRequired": z.boolean(),
-  "acceptedForms": z.array(z.enum(["DECIMAL", "SCIENTIFIC", "FRACTION", "INTEGER"])),
+  "acceptedForms": z.array(z.enum(["DECIMAL", "SCIENTIFIC", "FRACTION"])),
 }).strict();
 
 export type DeliveryNumericInput = z.infer<typeof DeliveryNumericInputSchema>;

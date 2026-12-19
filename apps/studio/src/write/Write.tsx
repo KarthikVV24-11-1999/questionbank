@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
-import { ContentRenderer, MINIMUM_DEVICE_PROFILE } from '@questionbank/content-renderer';
-import { BodyEditor, NotationModeToggle } from '../authoring/BodyEditor.js';
+import { ContentRenderer, MINIMUM_DEVICE_PROFILE, type ContentBody } from '@questionbank/content-renderer';
+import { parseQuestionText } from '@questionbank/question-text';
 import { useAutosave } from '../authoring/use-autosave.js';
-import { emptyBody, toContentBody, type BodyDraft, type NotationMode } from '../authoring/body-draft.js';
-import { STORAGE_PREFIX } from './remembered.js';
+import { WordsBox } from './WordsBox.js';
+import { STORAGE_PREFIX, copyHash, type Remembered } from './remembered.js';
 import { reasonWords, stateWords, type Comment } from './review-words.js';
 import { SolutionDisagrees, type Topic, type WriteApi } from './write-api.js';
 import {
@@ -43,6 +43,8 @@ export interface WriteProps {
   /** The question to open, or `null` for a new one. */
   readonly itemId: string | null;
   readonly onOpenMine: () => void;
+  /** Said once the account holds the question, so that the address can name it and a reload finds it. */
+  readonly onKept?: (itemId: string) => void;
   readonly storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   readonly autosaveDelayMs?: number;
 }
@@ -53,6 +55,10 @@ const ALL_SUBJECTS: ReadonlyArray<readonly [string, string]> = [
   ['mathematics', 'Mathematics'],
   ['biology', 'Biology'],
 ];
+/** What a teacher is told above the question box: the whole of what is special about it. */
+const HOW_TO_WRITE = 'Write the question as you would say it. Put an equation between dollar signs, like $v = at$; put it between double dollar signs to give it a line of its own. Write \\ce{H2O} inside them for a chemical formula, and \\$ for a dollar sign.';
+const previewOf = (words: string, descriptions: WriteDraft['descriptions']) => parseQuestionText(words, descriptions) as ContentBody;
+
 const subjectName = (subject: string): string => ALL_SUBJECTS.find(([id]) => id === subject)?.[1] ?? subject;
 
 export { STORAGE_PREFIX };
@@ -75,14 +81,16 @@ type Stage =
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'locked'; readonly state: string }
   | { readonly kind: 'writing' }
+  | { readonly kind: 'conflict'; readonly mine: WriteDraft; readonly theirs: WriteDraft }
+  | { readonly kind: 'no-subject' }
   | { readonly kind: 'sent' };
 
 type Kept = 'nothing' | 'computer' | 'account';
 
 export function Write(props: WriteProps): JSX.Element {
-  const { api, userId, subjects, itemId, onOpenMine } = props;
+  const { api, userId, subjects, itemId, onOpenMine, onKept } = props;
   const storage = props.storage ?? window.localStorage;
-  const offered = useMemo(() => (subjects.length === 0 ? ALL_SUBJECTS.map(([id]) => id) : subjects), [subjects]);
+  const offered = subjects;
   const initial = useMemo(() => blankDraft(offered.length === 1 ? (offered[0] as string) : ''), [offered]);
 
   const [stage, setStage] = useState<Stage>({ kind: 'opening' });
@@ -90,7 +98,6 @@ export function Write(props: WriteProps): JSX.Element {
   const [topics, setTopics] = useState<readonly Topic[]>([]);
   const [topicsFailed, setTopicsFailed] = useState(false);
   const [search, setSearch] = useState('');
-  const [mode, setMode] = useState<NotationMode>('latex');
   const [attempted, setAttempted] = useState(false);
   const [kept, setKept] = useState<Kept>('nothing');
   const [problem, setProblem] = useState<string | null>(null);
@@ -100,6 +107,10 @@ export function Write(props: WriteProps): JSX.Element {
   const [disagreed, setDisagreed] = useState(false);
   const draftRef = useRef(draft);
   const idsRef = useRef<{ itemId: string | null; solutionId: string | null }>({ itemId: null, solutionId: null });
+  /** What the account held when this page last agreed with it. */
+  const baseRef = useRef<string | null>(null);
+  /** The question this page has itself put in the address, so that it does not mistake its own move for being sent somewhere else. */
+  const ownAddress = useRef<string | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const summaryRef = useRef<HTMLDivElement>(null);
   const searchId = useId();
@@ -109,7 +120,8 @@ export function Write(props: WriteProps): JSX.Element {
   const keyOf = (id: string | null): string => `${STORAGE_PREFIX}${userId}:${id ?? 'new'}`;
   const remember = (next: WriteDraft): void => {
     try {
-      storage.setItem(keyOf(next.itemId), JSON.stringify(next));
+      const entry: Remembered = { draft: next, base: baseRef.current };
+      storage.setItem(keyOf(next.itemId), JSON.stringify(entry));
     } catch {
       // a full or blocked store loses only the copy on this computer; the account's copy is the one that counts
     }
@@ -133,7 +145,12 @@ export function Write(props: WriteProps): JSX.Element {
             draftRef.current = next;
             return next;
           });
-          if (hadNoId) storage.removeItem(keyOf(null));
+          if (result.problem === null) baseRef.current = copyHash(withIds);
+          if (hadNoId) {
+            storage.removeItem(keyOf(null));
+            ownAddress.current = result.itemId;
+            onKept?.(result.itemId);
+          }
           if (result.problem !== null) {
             setKept('computer');
             if (result.problem === DISAGREEMENT) setDisagreed(true);
@@ -157,7 +174,7 @@ export function Write(props: WriteProps): JSX.Element {
     },
     // keyOf and remember close over stable props only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, offered.length, storage, userId],
+    [api, offered.length, storage, userId, onKept],
   );
 
   const autosave = useAutosave<WriteDraft>({ delayMs: props.autosaveDelayMs ?? 800, initial, save: persist });
@@ -179,7 +196,19 @@ export function Write(props: WriteProps): JSX.Element {
       () => current && setTopicsFailed(true),
     );
     const begin = async (): Promise<void> => {
+      // the page's own move of the address to the question it has just kept is not a request to open it
+      if (itemId !== null && itemId === ownAddress.current) return;
+      ownAddress.current = null;
+      if (subjects.length === 0) return setStage({ kind: 'no-subject' });
+      idsRef.current = { itemId: null, solutionId: null };
+      baseRef.current = null;
+      setComment(null);
+      setRestored(false);
+      setAttempted(false);
+      setProblem(null);
+      setDisagreed(false);
       let base: WriteDraft = initial;
+      let accountHash: string | null = null;
       if (itemId !== null) {
         try {
           const opened = await api.open(itemId);
@@ -189,20 +218,28 @@ export function Write(props: WriteProps): JSX.Element {
           if (made.kind === 'unsupported') return setStage({ kind: 'unsupported' });
           base = { ...made.draft, subject: made.draft.subject || (offered.length === 1 ? (offered[0] as string) : '') };
           idsRef.current = { itemId: base.itemId, solutionId: base.solutionId };
+          accountHash = copyHash(base);
+          baseRef.current = accountHash;
           if (!EDITABLE.includes(lastState)) return setStage({ kind: 'locked', state: lastState });
           const mine = await api.mine(userId).catch(() => []);
           const entry = mine.find((one) => one.question.itemId === itemId);
-          if (entry?.latestComment !== undefined && lastState === 'changes_requested') setComment(entry.latestComment);
+          if (entry?.latestComment !== undefined && (lastState === 'changes_requested' || lastState === 'rejected')) setComment(entry.latestComment);
         } catch (error) {
           if (current) setStage({ kind: 'failed', message: error instanceof Error ? error.message : 'The question could not be opened.' });
           return;
         }
       }
-      // what was being typed and has not reached the account is newer than what the account holds
+      // what was being typed and has not reached the account is newer than what the account holds, unless the account has moved on since
       const stored = storage.getItem(keyOf(itemId));
       if (stored !== null) {
         try {
-          base = { ...(JSON.parse(stored) as WriteDraft), itemId: base.itemId, solutionId: base.solutionId };
+          const copy = JSON.parse(stored) as Remembered;
+          const mine: WriteDraft = { ...copy.draft, itemId: base.itemId, solutionId: base.solutionId };
+          if (accountHash !== null && copyHash(mine) !== accountHash && copy.base !== accountHash) {
+            if (current) setStage({ kind: 'conflict', mine, theirs: base });
+            return;
+          }
+          base = mine;
           setRestored(true);
         } catch {
           storage.removeItem(keyOf(itemId));
@@ -224,7 +261,6 @@ export function Write(props: WriteProps): JSX.Element {
 
   const missing = useMemo(() => whatIsMissing(draft, offered.length), [draft, offered.length]);
   const noteFor = (field: string): string | undefined => (attempted ? missing.find((one) => one.field === field)?.text : undefined);
-  const describe = (fieldId: string): string | undefined => noteFor(fieldId);
   const disagrees = solutionDisagrees(draft) || disagreed;
 
   const save = async (): Promise<void> => {
@@ -273,6 +309,33 @@ export function Write(props: WriteProps): JSX.Element {
 
   if (stage.kind === 'opening') return <p role="status">Opening the question…</p>;
   if (stage.kind === 'failed') return <p role="alert">{stage.message}</p>;
+  if (stage.kind === 'no-subject') return <p role="note">You have no subject yet. Ask an administrator to give you one, and then you can write questions.</p>;
+  if (stage.kind === 'conflict') {
+    const { mine, theirs } = stage;
+    const choose = (chosen: WriteDraft, keepMine: boolean): void => {
+      draftRef.current = chosen;
+      setDraft(chosen);
+      if (keepMine) {
+        remember(chosen);
+        autosave.record(chosen);
+        setRestored(true);
+      } else storage.removeItem(keyOf(chosen.itemId));
+      setKept('account');
+      setStage({ kind: 'writing' });
+    };
+    return (
+      <div className="qb-card" role="alert">
+        <h2>This question has changed since you last wrote here</h2>
+        <p>It was saved to your account from somewhere else after the copy on this computer was made. Choose which one to carry on with. The other is thrown away.</p>
+        <button type="button" onClick={() => choose(theirs, false)}>
+          Use the one in my account
+        </button>
+        <button type="button" onClick={() => choose(mine, true)}>
+          Use the copy on this computer
+        </button>
+      </div>
+    );
+  }
   if (stage.kind === 'unsupported') return <p role="note">This question has pictures, lists or tables that this page cannot edit yet. It can still be reviewed as it is.</p>;
   if (stage.kind === 'locked') {
     return (
@@ -299,7 +362,7 @@ export function Write(props: WriteProps): JSX.Element {
   const picked = topics.find((topic) => topic.conceptIdentityId === draft.topicId);
   const locked = draft.itemId !== null;
   const setOption = (optionId: string, change: (option: OptionDraft) => OptionDraft): void => edit((current) => ({ ...current, options: current.options.map((option) => (option.optionId === optionId ? change(option) : option)) }));
-  const setStep = (stepId: string, body: BodyDraft): void => edit((current) => ({ ...current, steps: current.steps.map((step) => (step.stepId === stepId ? { ...step, body } : step)) }));
+  const setStep = (stepId: string, body: string): void => edit((current) => ({ ...current, steps: current.steps.map((step) => (step.stepId === stepId ? { ...step, body } : step)) }));
 
   const note = (field: string): JSX.Element | null => {
     const text = noteFor(field);
@@ -311,8 +374,17 @@ export function Write(props: WriteProps): JSX.Element {
   };
   const noted = (field: string): { 'aria-describedby'?: string } => (noteFor(field) === undefined ? {} : { 'aria-describedby': `${field}-note` });
 
+  const describeEquation = (equationId: string, words: string): void => edit((current) => ({ ...current, descriptions: { ...current.descriptions, [equationId]: words } }));
   const status =
-    kept === 'account' ? 'Saved to your account.' : kept === 'computer' ? 'Kept on this computer. It is saved to your account once the question has a topic, options, a solution and a source.' : 'Nothing written yet.';
+    autosave.failed
+      ? 'Kept on this computer. It could not be saved to your account just now.'
+      : kept === 'account'
+        ? 'Saved to your account.'
+        : kept === 'computer'
+          ? missing.length === 0
+            ? 'Kept on this computer. It is saved to your account in a moment.'
+            : 'Kept on this computer. It is saved to your account once the question is complete.'
+          : 'Nothing written yet.';
 
   return (
     <form className="qb-write qb-studio-stack" aria-label="Write a question" onSubmit={(event) => event.preventDefault()} noValidate>
@@ -401,8 +473,8 @@ export function Write(props: WriteProps): JSX.Element {
 
       <section aria-labelledby="question-heading">
         <h2 id="question-heading">The question</h2>
-        <NotationModeToggle mode={mode} onChange={setMode} name="write-notation" />
-        <BodyEditor body={draft.stem} onChange={(stem) => edit((current) => ({ ...current, stem }))} idPrefix="stem" label="Question" notationMode={mode} describeError={describe} />
+        <p className="qb-muted">{HOW_TO_WRITE}</p>
+        <WordsBox id={FIELDS.stem} label="Question" value={draft.stem} onChange={(stem) => edit((current) => ({ ...current, stem }))} descriptions={draft.descriptions} onDescribe={describeEquation} note={noteFor(FIELDS.stem)} rows={6} />
       </section>
 
       {draft.kind === 'SINGLE_CORRECT_MCQ' ? (
@@ -422,11 +494,9 @@ export function Write(props: WriteProps): JSX.Element {
           {draft.options.map((option, index) => (
             <div key={option.optionId} className="qb-card">
               <h3>{`Option ${index + 1}`}</h3>
-              <BodyEditor body={option.body} onChange={(body) => setOption(option.optionId, (existing) => ({ ...existing, body }))} idPrefix={optionField(option.optionId)} label={`Option ${index + 1}`} notationMode={mode} describeError={describe} />
+              <WordsBox id={optionField(option.optionId)} label={`Option ${index + 1}`} value={option.body} onChange={(body) => setOption(option.optionId, (existing) => ({ ...existing, body }))} descriptions={draft.descriptions} onDescribe={describeEquation} note={noteFor(optionField(option.optionId))} rows={2} />
               {draft.correctOptionId === option.optionId ? null : (
-                <Field id={`why-${option.optionId}`} label={`Why might a student choose option ${index + 1}?`}>
-                  <textarea id={`why-${option.optionId}`} value={option.misconception} onChange={(event) => setOption(option.optionId, (existing) => ({ ...existing, misconception: event.target.value }))} />
-                </Field>
+                <WordsBox id={`why-${option.optionId}`} label={`Why might a student choose option ${index + 1}?`} value={option.misconception} onChange={(misconception) => setOption(option.optionId, (existing) => ({ ...existing, misconception }))} descriptions={draft.descriptions} onDescribe={describeEquation} rows={2} />
               )}
             </div>
           ))}
@@ -453,7 +523,7 @@ export function Write(props: WriteProps): JSX.Element {
         {draft.steps.map((step: StepDraft, index) => (
           <div key={step.stepId} className="qb-card">
             <h3>{`Step ${index + 1}`}</h3>
-            <BodyEditor body={step.body} onChange={(body) => setStep(step.stepId, body)} idPrefix={stepField(step.stepId)} label={`Step ${index + 1}`} notationMode={mode} describeError={describe} />
+            <WordsBox id={stepField(step.stepId)} label={`Step ${index + 1}`} value={step.body} onChange={(body) => setStep(step.stepId, body)} descriptions={draft.descriptions} onDescribe={describeEquation} note={noteFor(stepField(step.stepId))} rows={3} />
             {draft.steps.length > 1 ? (
               <button type="button" onClick={() => edit((current) => ({ ...current, steps: current.steps.filter((one) => one.stepId !== step.stepId) }))}>
                 {`Remove step ${index + 1}`}
@@ -461,7 +531,7 @@ export function Write(props: WriteProps): JSX.Element {
             ) : null}
           </div>
         ))}
-        <button type="button" onClick={() => edit((current) => ({ ...current, steps: [...current.steps, { stepId: nextStepId(), body: emptyBody() }] }))}>
+        <button type="button" onClick={() => edit((current) => ({ ...current, steps: [...current.steps, { stepId: nextStepId(), body: '' }] }))}>
           Add a step
         </button>
         {draft.kind === 'SINGLE_CORRECT_MCQ' ? (
@@ -512,21 +582,21 @@ export function Write(props: WriteProps): JSX.Element {
         ) : null}
       </fieldset>
 
-      <section aria-labelledby="preview-heading">
-        <h2 id="preview-heading">How a student will see it, on a phone</h2>
+      <aside aria-labelledby="preview-heading" className="qb-write-aside">
+        <h2 id="preview-heading">How a student will see it</h2>
         <div className="qb-phone" role="region" aria-label="Preview at phone width">
-          <ContentRenderer body={toContentBody(draft.stem)} surface={MINIMUM_DEVICE_PROFILE} />
+          <ContentRenderer body={previewOf(draft.stem, draft.descriptions)} surface={MINIMUM_DEVICE_PROFILE} />
           {draft.kind === 'SINGLE_CORRECT_MCQ' ? (
             <ol>
               {draft.options.map((option) => (
                 <li key={option.optionId}>
-                  <ContentRenderer body={toContentBody(option.body)} surface={MINIMUM_DEVICE_PROFILE} />
+                  <ContentRenderer body={previewOf(option.body, draft.descriptions)} surface={MINIMUM_DEVICE_PROFILE} />
                 </li>
               ))}
             </ol>
           ) : null}
         </div>
-      </section>
+      </aside>
 
       <div className="qb-actionbar">
         <button type="button" disabled={busy} onClick={() => void save()}>
@@ -538,7 +608,6 @@ export function Write(props: WriteProps): JSX.Element {
         <p role="status" className="qb-muted">
           {status}
         </p>
-        {autosave.failed ? <p role="alert">The last change could not be saved to your account. It is kept on this computer; do not clear this browser’s data.</p> : null}
       </div>
     </form>
   );

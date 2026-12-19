@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import type { ServerItem } from './wire.js';
-import { blankDraft, bodyFromContent, draftFromServer, solutionDisagrees, solutionSays, toItemContent, toSolutionContent, whatIsMissing, type WriteDraft } from './write-model.js';
+import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
+import { AuthoringItemContentSchema } from '@questionbank/contracts/content-schemas';
+import { blankDraft, draftFromServer, solutionDisagrees, solutionSays, toItemContent, toSolutionContent, whatIsMissing, type WriteDraft } from './write-model.js';
 
-const text = (value: string) => ({ blocks: [{ kind: 'TEXT' as const, value }] });
+const text = (value: string): string => value;
 const whole = (): WriteDraft => ({
   ...blankDraft('physics'),
   topicId: 'c-mech',
@@ -22,13 +22,13 @@ describe('what the page can name as still to do', () => {
     expect(named).toEqual([
       ['subject', 'Choose the subject this question is in.'],
       ['topic', 'Choose the topic.'],
-      ['stem-block-0', 'Write the question.'],
-      ['option-a-block-0', 'Option 1 is empty.'],
-      ['option-b-block-0', 'Option 2 is empty.'],
-      ['option-c-block-0', 'Option 3 is empty.'],
-      ['option-d-block-0', 'Option 4 is empty.'],
+      ['stem', 'Write the question.'],
+      ['option-a', 'Option 1 is empty.'],
+      ['option-b', 'Option 2 is empty.'],
+      ['option-c', 'Option 3 is empty.'],
+      ['option-d', 'Option 4 is empty.'],
       ['answer', 'Mark the right option.'],
-      [expect.stringMatching(/^step-.*-block-0$/u), 'Write the worked solution.'],
+      [expect.stringMatching(/^step-/u), 'Write the worked solution.'],
       ['source', 'Say where the question came from.'],
     ]);
     for (const one of whatIsMissing(blank, 2)) expect(one.text).not.toMatch(/[A-Z_]{4,}|\[|\(.*\)/u);
@@ -44,9 +44,16 @@ describe('what the page can name as still to do', () => {
     expect(whatIsMissing({ ...whole(), source: 'licensed', licenceReference: 'CC BY 4.0' }, 1)).toEqual([]);
   });
 
-  it('asks for a description of an equation, and for a number where the answer is one', () => {
-    const withEquation = { ...whole(), stem: { blocks: [{ kind: 'TEXT' as const, value: 'Find' }, { kind: 'MATH' as const, latex: 'x^2', textAlternative: '' }] } };
-    expect(whatIsMissing(withEquation, 1).map((one) => one.text)).toEqual(['Describe this equation in words, for someone who cannot see it.']);
+  it('names an equation that cannot be drawn, in plain words, beside the box it is in', () => {
+    const broken = { ...whole(), stem: 'Find $\\frac{1}{$ now' };
+    const named = whatIsMissing(broken, 1);
+    expect(named.map((one) => one.field)).toEqual(['stem']);
+    expect(named[0]?.text).toMatch(/^This equation cannot be drawn\./u);
+    expect(whatIsMissing({ ...whole(), options: whole().options.map((option, at) => (at === 2 ? { ...option, body: '$\\ce{H2O->}$' } : option)) }, 1).map((one) => one.field)).toEqual(['option-c']);
+    expect(whatIsMissing({ ...whole(), steps: [{ stepId: 's1', body: '$\\sqrt{$' }] }, 1).map((one) => one.field)).toEqual(['step-s1']);
+  });
+
+  it('asks for a number where the answer is one', () => {
     const numeric: WriteDraft = { ...whole(), kind: 'NUMERIC', expectedValue: 'nine', tolerance: 'a bit' };
     expect(whatIsMissing(numeric, 1).map((one) => one.text)).toEqual(['The right answer must be a number, such as 9.8 or 0.002.', 'The allowed difference must be a number, or left empty.']);
   });
@@ -83,7 +90,7 @@ describe('what is sent to the server', () => {
 
 describe('what comes back from the server', () => {
   const paragraph = (value: string) => ({ schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value, marks: [] }] }] });
-  const item = (stem: unknown = paragraph('Why?')): ServerItem => ({
+  const item = (stem: unknown = paragraph('Why?')): AuthoringItem => ({
     itemId: 'i1',
     itemType: 'SINGLE_CORRECT_MCQ',
     lifecycleState: 'changes_requested',
@@ -99,6 +106,8 @@ describe('what comes back from the server', () => {
         difficultyEstimate: 'challenging',
         provenance: { sourceType: 'licensed' },
         licensing: { status: 'licensed', licenseRef: 'CC BY 4.0' },
+        authoredById: 'u1',
+        createdAt: '2026-01-01T00:00:00.000Z',
       },
     ],
   });
@@ -120,7 +129,21 @@ describe('what comes back from the server', () => {
 
   it('says a question holding a picture, a list or a table cannot be edited here, rather than dropping what it cannot show', () => {
     expect(draftFromServer(item({ schemaVersion: 1, blocks: [{ kind: 'LIST', ordered: false, items: [] }] }), null)).toEqual({ kind: 'unsupported' });
-    expect(bodyFromContent({ schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'MATH_INLINE', latex: 'x', textAlternative: 'x' }] }] })).toBeNull();
-    expect(bodyFromContent({ schemaVersion: 1, blocks: [{ kind: 'MATH_BLOCK', latex: 'x', textAlternative: 'ex' }, { kind: 'CHEM_BLOCK', notation: 'H2O', textAlternative: 'water' }] })).toEqual({ blocks: [{ kind: 'MATH', latex: 'x', textAlternative: 'ex' }, { kind: 'CHEM', notation: 'H2O', textAlternative: 'water' }] });
+  });
+});
+
+describe('a number question', () => {
+  const number = (patch: Partial<WriteDraft>): WriteDraft => ({ ...blankDraft('physics'), kind: 'NUMERIC', topicId: 'c-1', taxonomyVersionId: 'tv-1', stem: text('How many?'), expectedValue: '9.8', steps: [{ stepId: 's', body: text('Because.') }], source: 'own', ...patch });
+
+  it.each([
+    ['with no tolerance and no unit', {}],
+    ['with a tolerance', { tolerance: '0.1' }],
+    ['with a unit', { unit: 'm/s' }],
+    ['with both', { tolerance: '0.1', unit: 'm/s' }],
+    ['written in scientific form', { expectedValue: '6.02e23' }],
+    ['a whole number', { expectedValue: '42' }],
+  ])('is sent in a form the contract, and so the server, knows: %s', (_name, patch) => {
+    const parsed = AuthoringItemContentSchema.safeParse(toItemContent(number(patch as Partial<WriteDraft>)));
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
 });

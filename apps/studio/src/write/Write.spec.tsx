@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { REVIEWER_SAID, memoryStorage, memoryWrite, myQuestion, serverQuestion, serverSolution } from '../testing/write-fakes.js';
 import { SolutionDisagrees } from './write-api.js';
+import { copyHash } from './remembered.js';
+import { blankDraft, draftFromServer, toItemContent } from './write-model.js';
 import { STORAGE_PREFIX, Write } from './Write.js';
 
 const setup = (options: Parameters<typeof memoryWrite>[0] = {}, props: Partial<Parameters<typeof Write>[0]> = {}) => {
@@ -17,10 +19,10 @@ const setup = (options: Parameters<typeof memoryWrite>[0] = {}, props: Partial<P
 async function fillIn(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await screen.findByRole('form', { name: 'Write a question' });
   await user.selectOptions(screen.getByRole('combobox', { name: 'Topic' }), 'c-kin');
-  await user.type(screen.getByLabelText('Question text'), 'A ball is dropped from rest.');
-  for (let option = 1; option <= 4; option += 1) await user.type(screen.getByLabelText(`Option ${option} text`), `Answer ${option}`);
+  await user.type(screen.getByLabelText('Question'), 'A ball is dropped from rest.');
+  for (let option = 1; option <= 4; option += 1) await user.type(screen.getByLabelText(`Option ${option}`), `Answer ${option}`);
   await user.click(screen.getByLabelText('Option 2 is the right one'));
-  await user.type(screen.getByLabelText('Step 1 text'), 'Use v = gt.');
+  await user.type(screen.getByLabelText('Step 1'), 'Use v = gt.');
   await user.click(screen.getByLabelText('My own work'));
 }
 
@@ -61,25 +63,25 @@ describe('the page a teacher writes a question on', () => {
   it('keeps what is typed on this computer at once, and a second page opened later picks it up', async () => {
     const user = userEvent.setup();
     const { storage, view } = setup();
-    await user.type(await screen.findByLabelText('Question text'), 'Half written');
+    await user.type(await screen.findByLabelText('Question'), 'Half written');
     expect([...storage.held.keys()]).toEqual([`${STORAGE_PREFIX}u-1:new`]);
     view.unmount();
     const second = memoryWrite();
     render(<Write api={second.api} userId="u-1" subjects={['physics']} itemId={null} onOpenMine={() => undefined} storage={storage} autosaveDelayMs={5} />);
-    expect(await screen.findByLabelText('Question text')).toHaveValue('Half written');
+    expect(await screen.findByLabelText('Question')).toHaveValue('Half written');
     expect(screen.getByText(/Picked up where you left off/u)).toBeInTheDocument();
   });
 
   it('does not store half a question in the account, and writes it once, then mends the same question in place', async () => {
     const user = userEvent.setup();
     const { calls, storage } = setup();
-    await user.type(await screen.findByLabelText('Question text'), 'Half written');
+    await user.type(await screen.findByLabelText('Question'), 'Half written');
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(calls).not.toContain('create');
     await fillIn(user);
     await waitFor(() => expect(calls).toContain('create'), { timeout: 5_000 });
     await waitFor(() => expect(screen.getByText('Saved to your account.')).toBeInTheDocument());
-    await user.type(screen.getByLabelText('Step 1 text'), ' More.');
+    await user.type(screen.getByLabelText('Step 1'), ' More.');
     await waitFor(() => expect(calls).toContain('mend item-1'), { timeout: 5_000 });
     expect(calls.filter((call) => call === 'create')).toHaveLength(1);
     // once it is in the account the copy on this computer is not kept as a second, older version
@@ -144,19 +146,97 @@ describe('the page a teacher writes a question on', () => {
     const user = userEvent.setup();
     setup();
     await user.click(await screen.findByLabelText('The answer is a number'));
-    expect(screen.queryByLabelText('Option 1 text')).toBeNull();
+    expect(screen.queryByLabelText('Option 1')).toBeNull();
     await user.type(screen.getByLabelText('The right answer, as a number'), 'abc');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findAllByText('The right answer must be a number, such as 9.8 or 0.002.')).not.toHaveLength(0);
   });
 
-  it('previews an equation at the width of a phone as the student will see it', async () => {
+  it('previews the question beside the box, as the student will see it, with an equation drawn inside the sentence', async () => {
     const user = userEvent.setup();
     setup();
-    await user.click(await screen.findByRole('button', { name: /Add an equation|equation/iu }).catch(() => screen.getByLabelText('Question text')));
+    const box = await screen.findByLabelText('Question');
+    await user.click(box);
+    await user.paste('The speed is $v = at$ after a second.');
     const preview = screen.getByRole('region', { name: 'Preview at phone width' });
-    await user.type(screen.getByLabelText('Question text'), 'Find the speed');
-    expect(preview).toHaveTextContent('Find the speed');
+    expect(preview).toHaveTextContent('The speed is');
+    expect(preview.querySelector('math')).not.toBeNull();
+    expect(screen.getByRole('complementary', { name: /How a student will see it/u })).toBeInTheDocument();
+  });
+
+  it('lists each equation under the box with its description filled in from it, for the teacher to correct, and uses the correction', async () => {
+    const user = userEvent.setup();
+    const { kept } = setup();
+    await screen.findByLabelText('Question');
+    await user.click(screen.getByLabelText('Question'));
+    await user.paste('Find $\\frac{1}{2}mv^2$ now.');
+    const words = screen.getByLabelText(/In words, for someone who cannot see/u);
+    expect(words).toHaveValue('1 over 2 mv to the power 2');
+    await user.clear(words);
+    await user.type(words, 'kinetic energy');
+    await fillIn(user);
+    await waitFor(() => expect(kept.length).toBeGreaterThan(0), { timeout: 5_000 });
+    expect(JSON.stringify(toItemContent(kept[kept.length - 1] as never).stem)).toContain('kinetic energy');
+  });
+
+  it('puts an equation into the box at the cursor, and names a broken one beside the box as it is typed', async () => {
+    const user = userEvent.setup();
+    setup();
+    const box = await screen.findByLabelText('Question');
+    await user.type(box, 'Speed is  now');
+    box.focus();
+    (box as HTMLTextAreaElement).setSelectionRange(9, 9);
+    await user.click(await screen.findByRole('button', { name: /Equation in the sentence, into question/u }));
+    expect(box).toHaveValue('Speed is $x$ now');
+    await user.click(box);
+    await user.paste(' $\\frac{1}{$');
+    expect(await screen.findByText(/This equation cannot be drawn/u)).toBeInTheDocument();
+  });
+
+  it('says, once, in one sentence, why the question is not in the account, and not that it is waiting for a topic it has', async () => {
+    const user = userEvent.setup();
+    setup({ failKeeping: () => true });
+    await fillIn(user);
+    expect(await screen.findByText('Kept on this computer. It could not be saved to your account just now.')).toBeInTheDocument();
+    expect(screen.queryByText(/once the question has a topic/u)).toBeNull();
+  });
+
+  it('puts the question in the address once the account holds it, and opens that address as the same question', async () => {
+    const user = userEvent.setup();
+    const kept: string[] = [];
+    setup({}, { onKept: (id) => kept.push(id) });
+    await fillIn(user);
+    await waitFor(() => expect(kept).toEqual(['item-1']), { timeout: 5_000 });
+  });
+
+  it('says an author with no subject must ask an administrator for one, in one sentence, and offers no form', async () => {
+    setup({}, { subjects: [] });
+    expect(await screen.findByText(/Ask an administrator to give you one/u)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Write a question' })).toBeNull();
+  });
+
+  it('notices that the account has moved on since the copy on this computer was made, and lets the person choose', async () => {
+    const user = userEvent.setup();
+    const opened = { item: serverQuestion('draft', 'Newer words from another computer.'), solution: serverSolution() };
+    const storage = memoryStorage();
+    const older = { ...blankDraft('physics'), itemId: 'item-1', stem: 'Older words on this computer.' };
+    storage.setItem(`${STORAGE_PREFIX}u-1:item-1`, JSON.stringify({ draft: older, base: 'what-the-account-held-before' }));
+    setup({ opened }, { itemId: 'item-1', storage });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed since you last wrote here/u);
+    await user.click(screen.getByRole('button', { name: 'Use the one in my account' }));
+    expect(await screen.findByLabelText('Question')).toHaveValue('Newer words from another computer.');
+  });
+
+  it('carries on from the copy on this computer when the account has not moved', async () => {
+    const opened = { item: serverQuestion('draft', 'Same words.'), solution: serverSolution() };
+    const probe = memoryWrite({ opened });
+    const first = await probe.api.open('item-1');
+    const made = draftFromServer(first.item, first.solution);
+    if (made.kind !== 'editable') throw new Error('expected an editable question');
+    const storage = memoryStorage();
+    storage.setItem(`${STORAGE_PREFIX}u-1:item-1`, JSON.stringify({ draft: { ...made.draft, stem: 'Mended here.' }, base: copyHash(made.draft) }));
+    setup({ opened }, { itemId: 'item-1', storage });
+    expect(await screen.findByLabelText('Question')).toHaveValue('Mended here.');
   });
 
   it('opens a question that came back, shows what the reviewer said in words, and has no codes on it', async () => {

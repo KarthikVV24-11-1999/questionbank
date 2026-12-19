@@ -6,7 +6,9 @@
     ".": "./src/index.ts",
     "./content-body": "./src/content-body.ts",
     "./surface-profile": "./src/surface-profile.ts",
-    "./render-validation": "./src/render-validation.ts"
+    "./render-validation": "./src/render-validation.ts",
+    "./latex-to-mathml": "./src/latex-to-mathml.ts",
+    "./chem-to-mathml": "./src/chem-to-mathml.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -70,6 +70,24 @@ export class SubmitQuestionForReviewHandler extends AuditedHandler implements Ha
   readonly name = 'SubmitQuestionForReview';
   readonly policy = SUBMIT_QUESTION_FOR_REVIEW_POLICY;
 
+  /**
+   * A question with an equation that cannot be drawn is sent back to its author, not on to a reviewer who would approve it and meet the refusal only at publication. Every body a student
+   * reads is drawn here, on every surface publication draws it on: the question, each option and each step of the solution.
+   */
+  private async unreadableEquation(version: ItemVersion, solution: SolutionVersion): Promise<ApplicationError | undefined> {
+    const options = (version.responseSpec as { options?: ReadonlyArray<{ body: ItemVersion['stem'] }> }).options ?? [];
+    const bodies: ReadonlyArray<readonly [string, ItemVersion['stem']]> = [
+      ['stem', version.stem],
+      ...options.map((option, index) => [`options.${index}`, option.body] as const),
+      ...solution.steps.map((step, index) => [`solution.steps.${index}`, step.body as ItemVersion['stem']] as const),
+    ];
+    for (const [location, body] of bodies) {
+      const verdict = await this.deps.renderer.validate({ ...version, stem: body });
+      if (verdict.failures.length > 0) return applicationError('Validation', 'EQUATION_UNREADABLE', 'An equation could not be drawn.', location);
+    }
+    return undefined;
+  }
+
   async handle(command: SubmitQuestionForReview, context: ApplicationContext): Promise<Result<Item, ApplicationError>> {
     const permitted = authorize(this.policy, context);
     if (!permitted.ok) return err(permitted.error);
@@ -90,6 +108,9 @@ export class SubmitQuestionForReviewHandler extends AuditedHandler implements Ha
 
     const disagrees = disagreement(solution.value.versions[solution.value.versions.length - 1]!, version);
     if (disagrees !== undefined) return err(disagrees);
+
+    const unreadable = await this.unreadableEquation(version, solution.value.versions[solution.value.versions.length - 1]!);
+    if (unreadable !== undefined) return err(unreadable);
 
     const submittedItem = transitionItem(item, { transition: 'submit_for_review' });
     if (!submittedItem.ok) return err(fromContent(submittedItem.error));

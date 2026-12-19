@@ -61,7 +61,9 @@ paths:
           description: A page of taxonomy versions.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TaxonomyVersionPage' }
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TaxonomyVersionSummary' }
         '403': { $ref: '#/components/responses/AuthorizationProblem' }
 
   /v1/taxonomy-versions/{taxonomyVersionId}:
@@ -292,7 +294,9 @@ paths:
           description: A page of exams.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ExamPage' }
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Exam' }
         '403': { $ref: '#/components/responses/AuthorizationProblem' }
 
   /v1/exam-profile-versions:

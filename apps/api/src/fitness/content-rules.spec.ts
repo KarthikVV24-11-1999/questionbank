@@ -548,6 +548,8 @@ describe('ADR-0008 — every correctness-bearing content module carries a 100% t
     'src/contexts/content/api/content.module.ts',
     'src/contexts/content/api/http-runner.ts',
     'src/contexts/content/api/problem-details.ts',
+    // Changes the shape a finished result is sent in; decides nothing.
+    'src/contexts/content/api/present.ts',
     'src/contexts/content/api/dto/authoring-schemas.ts',
     'src/contexts/content/api/dto/delivery-schemas.ts',
     'src/contexts/content/application/commands/authoring-commands.ts',

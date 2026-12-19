@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
-import { AuthoringSolutionForQuestionSchema, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import { ServerItemSchema, ServerQuestionsSchema, type ServerItem, type ServerQuestion } from './wire.js';
+import { AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, type AuthoringItem, type AuthoringMyQuestion, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { DISAGREEMENT, toItemContent, toSolutionContent, type WriteDraft } from './write-model.js';
 
 /**
@@ -27,7 +26,7 @@ export interface Kept {
 }
 
 export interface OpenedQuestion {
-  readonly item: ServerItem;
+  readonly item: AuthoringItem;
   readonly solution: AuthoringSolutionForQuestion | null;
 }
 
@@ -38,7 +37,7 @@ export interface WriteApi {
   keep(draft: WriteDraft): Promise<Kept>;
   send(itemId: string): Promise<void>;
   withdraw(itemId: string): Promise<void>;
-  mine(userId: string): Promise<readonly ServerQuestion[]>;
+  mine(userId: string): Promise<readonly AuthoringMyQuestion[]>;
 }
 
 /** The one refusal that carries its own sentence, because the page shows it beside the solution. */
@@ -57,10 +56,20 @@ const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
   REVIEW_ALREADY_BEGUN: 'A reviewer has already started on it, so it cannot be taken back now.',
 });
 
+/** Where the server found a broken equation, as the page names the place. */
+function whereWords(location: string | undefined): string {
+  const option = /^options\.(\d+)$/u.exec(location ?? '');
+  if (option !== null) return `option ${Number(option[1]) + 1}`;
+  const step = /^solution\.steps\.(\d+)$/u.exec(location ?? '');
+  if (step !== null) return `step ${Number(step[1]) + 1} of the solution`;
+  return 'the question';
+}
+
 export function said(error: unknown): Error {
   if (error instanceof ApiProblemError) {
     const { status, reason } = error.problem;
     if (reason === 'SOLUTION_DISAGREES_WITH_KEY') return new SolutionDisagrees();
+    if (reason === 'EQUATION_UNREADABLE') return new Error(`An equation in ${whereWords((error.problem as { location?: string }).location)} cannot be drawn, so the question was not sent. Fix it where it is marked, then send it again.`);
     if (reason !== undefined && reason in BY_REASON) return new Error(BY_REASON[reason]);
     if (status === 401) return new Error('You have been signed out. Sign in again, and nothing you wrote here is lost.');
     if (status === 403) return new Error('You are not allowed to do that.');
@@ -73,7 +82,7 @@ export function said(error: unknown): Error {
   return new Error('The Studio could not reach the service. Check your connection; what you wrote is kept on this computer.');
 }
 
-const KeptItem = ServerItemSchema;
+const KeptItem = AuthoringItemSchema;
 const Written = z.object({ solutionId: z.string() }).passthrough();
 /** The server answers both lists as plain arrays, whatever the contract says of them. */
 const Exams = z.array(z.object({ code: z.string() }).passthrough());
@@ -161,7 +170,7 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
     },
 
     async mine(userId) {
-      const page = await call({ path: '/v1/authoring/questions', query: { authorId: userId }, responseSchema: ServerQuestionsSchema });
+      const page = await call({ path: '/v1/authoring/questions', query: { authorId: userId }, responseSchema: AuthoringMyQuestionsPageSchema });
       return page.questions;
     },
   };

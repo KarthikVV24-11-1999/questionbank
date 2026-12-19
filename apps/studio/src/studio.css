@@ -184,7 +184,42 @@ body {
 /* ---- Write ---- */
 
 .qb-write {
-  max-width: 48rem;
+  display: grid;
+  grid-template-columns: minmax(0, 44rem) 24rem;
+  align-items: start;
+  column-gap: var(--qb-space-400);
+}
+.qb-write > * {
+  grid-column: 1;
+}
+.qb-write > .qb-write-aside {
+  grid-column: 2;
+  grid-row: 1 / span 40;
+  position: sticky;
+  top: var(--qb-space-200);
+}
+.qb-words .qb-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qb-space-100);
+  margin-top: var(--qb-space-100);
+}
+.qb-plain {
+  margin: var(--qb-space-100) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-equations li {
+  padding: var(--qb-space-100) 0;
+  border-top: 1px solid var(--qb-color-border-subtle);
+}
+.qb-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .qb-write textarea,
 .qb-write input[type='search'] {

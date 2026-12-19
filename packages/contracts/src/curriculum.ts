@@ -723,7 +723,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaxonomyVersionPage"];
+                    "application/json": components["schemas"]["TaxonomyVersionSummary"][];
                 };
             };
             403: components["responses"]["AuthorizationProblem"];
@@ -1021,7 +1021,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExamPage"];
+                    "application/json": components["schemas"]["Exam"][];
                 };
             };
             403: components["responses"]["AuthorizationProblem"];
