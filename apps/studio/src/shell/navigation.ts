@@ -31,7 +31,11 @@ export interface Destination {
 
 export const DESTINATIONS: readonly Destination[] = Object.freeze([
   { id: 'dashboard', label: 'Dashboard', path: '/', enabled: false, pendingReason: 'Arrives with author metrics', live: false, roles: [] },
-  { id: 'authoring', label: 'Authoring', path: '/authoring', enabled: true, live: true, roles: ['author', 'reviewer', 'content_ops'] },
+  // the teacher's two screens: writing a question, and finding it again with where it stands
+  { id: 'write', label: 'Write', path: '/write', enabled: true, live: true, roles: ['author'] },
+  { id: 'my-questions', label: 'My questions', path: '/my-questions', enabled: true, live: true, roles: ['author'] },
+  // the older browser of drafts: built and tested, offered to no one until Review and Publish arrive
+  { id: 'authoring', label: 'Authoring', path: '/authoring', enabled: true, live: false, roles: ['author', 'reviewer', 'content_ops'] },
   { id: 'review-queue', label: 'Review Queue', path: '/review', enabled: true, live: false, roles: ['reviewer', 'content_ops'] },
   { id: 'queue-management', label: 'Queue Management', path: '/review/queue-management', enabled: true, live: false, roles: ['content_ops'] },
   {

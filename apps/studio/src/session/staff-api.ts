@@ -15,6 +15,9 @@ export interface StaffApi {
   people(): Promise<readonly Person[]>;
   assign(email: string, role: string): Promise<void>;
   remove(email: string, role: string): Promise<void>;
+  /** A subject a person writes or reviews in, given or taken away, behind the same password step as a role. */
+  assignSubject(email: string, subject: string): Promise<void>;
+  removeSubject(email: string, subject: string): Promise<void>;
 }
 
 /** Said when a change needs the password again, so the page can ask for it and then ask again. */
@@ -32,6 +35,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   LAST_ROLE: 'A person must keep at least one role.',
   LAST_ADMIN: 'The last administrator cannot be removed.',
   ROLE_NOT_ASSIGNABLE: 'That is not a role a person can hold.',
+  SUBJECT_NOT_KNOWN: 'That is not a subject there are questions in.',
 });
 
 function said(error: unknown): Error {
@@ -65,5 +69,7 @@ export function createStaffApi(client: ApiClient): StaffApi {
     people: () => client.request({ path: '/v1/identity/people', responseSchema: PeopleSchema }).then((answer) => answer.people, (error: unknown) => Promise.reject(said(error))),
     assign: (email, role) => post('/roles/assign', { email, role }),
     remove: (email, role) => post('/roles/remove', { email, role }),
+    assignSubject: (email, subject) => post('/subjects/assign', { email, subject }),
+    removeSubject: (email, subject) => post('/subjects/remove', { email, subject }),
   };
 }

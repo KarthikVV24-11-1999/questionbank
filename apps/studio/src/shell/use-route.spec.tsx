@@ -36,6 +36,24 @@ describe('useRoute', () => {
     expect(window.location.pathname).toBe('/taxonomy');
   });
 
+  it('keeps a search on the address, so that a screen can be asked to open one question', () => {
+    const { result } = renderHook(() => useRoute());
+    act(() => {
+      result.current.navigate('write', { search: '?question=abc' });
+    });
+    expect([window.location.pathname, window.location.search, result.current.activeDestinationId, result.current.search]).toEqual(['/write', '?question=abc', 'write', '?question=abc']);
+  });
+
+  it('takes the place of the current page when asked to, so that Back does not land on a page that redirects', () => {
+    const before = window.history.length;
+    const { result } = renderHook(() => useRoute());
+    act(() => {
+      result.current.navigate('people', { replace: true });
+    });
+    expect(window.location.pathname).toBe('/people');
+    expect(window.history.length).toBe(before);
+  });
+
   it('navigate to a disabled destination is a no-op', () => {
     const { result } = renderHook(() => useRoute());
     const pathBefore = window.location.pathname;

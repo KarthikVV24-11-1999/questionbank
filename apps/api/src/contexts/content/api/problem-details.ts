@@ -53,6 +53,8 @@ export interface ProblemDetails {
   readonly correlationId: string;
   /** Where inside the aggregate the problem is — the validation panel's anchor. */
   readonly location?: string;
+  /** The specific refusal, such as `SOLUTION_DISAGREES_WITH_KEY`; absent when it is only the kind. */
+  readonly reason?: string;
   /** Structured detail a client branches on, such as the precondition list. */
   readonly errors?: unknown;
 }
@@ -71,6 +73,8 @@ export function toProblemDetails(error: ApplicationError, correlationId: string)
     // Explicit on every error. A client must never infer it (§8).
     retryable: RETRYABLE_KINDS.has(error.kind),
     correlationId,
+    // the specific refusal, for a client to branch on and to say in its own words; the message is the server's and may name things a person should not read
+    ...(error.code === error.kind ? {} : { reason: error.code }),
     ...(error.location === undefined ? {} : { location: error.location }),
     ...(error.detail === undefined ? {} : { errors: error.detail }),
   };

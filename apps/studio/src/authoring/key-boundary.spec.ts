@@ -27,6 +27,11 @@ const KEY_BEARING_FEATURES = [
   // criterion: the answer key is present, and the surface is unreachable
   // without an authoring policy.
   join('features', 'review-workspace'),
+  // The page a teacher writes on: the author chooses which option is right, and the solution
+  // has to say the same, so the key is the thing being written. It is reachable only to a person
+  // who holds the Author role (the shell offers it to no one else, and the server decides).
+  join('src', 'write'),
+  join('testing', 'write-fakes'),
 ] as const;
 
 /** The field names that are the key, or name it, by whatever spelling. */

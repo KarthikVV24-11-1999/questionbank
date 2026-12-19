@@ -33,7 +33,7 @@ that have been seen red:
 | `M6_49_CONNECTIVITY_OUTSIDE_THE_HOST` | a second notion of "online" |
 | `M6_50_AMBIENT_TIME_OUTSIDE_THE_HOST` | the wall clock or a timer outside the host |
 
-F15 (no hand-written `fetch`) and F24 (no colour literal outside the theme block of `src/theme.css`, in the sources, the stylesheet or the page's own `<style>`) cover this project too.
+F15 (no hand-written `fetch`) and F24 (no colour literal outside the theme block of `packages/theme/theme.css`, in the sources, the stylesheet or the page's own `<style>`) cover this project too.
 
 ## How to run it
 
@@ -46,7 +46,7 @@ The app signs a student in with the API's own sessions (`/v1/identity`), so it n
 
 ## How it looks
 
-`src/theme.css` is the one stylesheet. Its first block, between `THEME BEGIN` and `THEME END`, holds every value as a custom property (colours for light and for dark, type scale, spacing, radius, the touch target); the rest of the file and the components use only those. A test fails if a `--qb-` property is used and has no value in the theme, in light or in dark. The font is the device's own, and there is no web font, icon font or CSS framework.
+`packages/theme/theme.css` (shared with the Studio) holds the values and the common controls, and `src/learn.css` only the learner's own screens. The theme's first block, between `THEME BEGIN` and `THEME END`, holds every value as a custom property (colours for light and for dark, type scale, spacing, radius, the touch target); the rest of the file and the components use only those. A test fails if a `--qb-` property is used and has no value in the theme, in light or in dark. The font is the device's own, and there is no web font, icon font or CSS framework.
 
 ## How to test it
 

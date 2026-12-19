@@ -56,13 +56,39 @@ describe('main.tsx — the mounted tree', () => {
     expect(root.querySelector('.qb-studio-shell')).toBeNull();
   });
 
-  it('mounts the shell for someone with a staff role, offering what their roles allow and a way to sign out', async () => {
-    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'author'] } }, '/v1/authoring/drafts': { status: 200, body: { items: [], nextCursor: null } } });
-    window.history.replaceState(null, '', '/authoring');
+  it('lands a person on the first screen they may use, in place of the address of the Studio, and offers what their roles allow with a way to sign out', async () => {
+    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'author'], subjects: ['physics'] } }, '/v1/exams': { status: 200, body: { items: [] } } });
+    window.history.replaceState(null, '', '/');
     const root = await mount();
     await vi.waitFor(() => expect(root.querySelector('.qb-studio-shell')).not.toBeNull());
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Authoring']);
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Write'));
+    expect(window.location.pathname).toBe('/write');
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Write', 'My questions']);
     expect([...root.querySelectorAll('button')].some((button) => button.textContent === 'Sign out')).toBe(true);
+    // an author with one subject is not asked which
+    await vi.waitFor(() => expect(root.querySelector('form[aria-label="Write a question"]')).not.toBeNull());
+    expect(root.querySelector('#subject')).toBeNull();
+  });
+
+  it('lands an administrator on People', async () => {
+    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'admin'] } }, '/v1/identity/people': { status: 200, body: { people: [] } } });
+    window.history.replaceState(null, '', '/');
+    const root = await mount();
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('People'));
+    expect(window.location.pathname).toBe('/people');
+  });
+
+  it('says in one sentence that there is nothing yet to a reviewer and to Content Operations, with nothing to click but signing out', async () => {
+    for (const role of ['reviewer', 'content_ops']) {
+      vi.resetModules();
+      document.body.innerHTML = '';
+      serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', role] } } });
+      window.history.replaceState(null, '', '/');
+      const root = await mount();
+      await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Nothing to open yet'));
+      expect(root.querySelector('nav')).toBeNull();
+      expect([...root.querySelectorAll('button, a')].map((control) => control.textContent)).toEqual(['Sign out']);
+    }
   });
 
   it('shows an administrator the People page, and nobody else', async () => {

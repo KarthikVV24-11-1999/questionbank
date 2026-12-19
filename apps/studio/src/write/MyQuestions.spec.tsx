@@ -1,0 +1,92 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { accessibilityViolations } from '../testing/accessibility.js';
+import { REVIEWER_SAID, memoryWrite, myQuestion } from '../testing/write-fakes.js';
+import { MyQuestions } from './MyQuestions.js';
+
+const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void } = {}) => {
+  const fake = memoryWrite(items);
+  const view = render(<MyQuestions api={fake.api} userId="u-1" onOpen={handlers.onOpen ?? (() => undefined)} onWrite={handlers.onWrite ?? (() => undefined)} />);
+  return { ...fake, view };
+};
+
+describe('the list of a teacher\'s own questions', () => {
+  it('says where each question stands, in words, and offers each the one thing that can be done with it', async () => {
+    show({ items: [myQuestion('draft', undefined, 'q1', 'A draft'), myQuestion('in_review', undefined, 'q2', 'Waiting one'), myQuestion('changes_requested', REVIEWER_SAID, 'q3', 'Sent back'), myQuestion('approved', undefined, 'q4', 'Approved one'), myQuestion('published', undefined, 'q5', 'Live one')] });
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(within(rows[0] as HTMLElement).getByText('Draft')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('Waiting for review')).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText('Changes asked for')).toBeInTheDocument();
+    expect(within(rows[3] as HTMLElement).getByText('Approved')).toBeInTheDocument();
+    expect(within(rows[4] as HTMLElement).getByText('Published')).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByRole('button', { name: /Keep writing/u })).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByRole('button', { name: /Take it back/u })).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByRole('button', { name: /Fix it/u })).toBeInTheDocument();
+    expect(within(rows[3] as HTMLElement).queryByRole('button')).toBeNull();
+    expect(within(rows[4] as HTMLElement).queryByRole('button')).toBeNull();
+  });
+
+  it('shows the reviewer\'s comment on its question, in words and with no code', async () => {
+    show({ items: [myQuestion('changes_requested', REVIEWER_SAID)] });
+    const note = await screen.findByRole('note', { name: 'What the reviewer said' });
+    expect(note).toHaveTextContent('Make the second line clearer.');
+    expect(note.textContent).not.toMatch(/[A-Z]{3,}_[A-Z]{3,}/u);
+  });
+
+  it('opens the question to fix, by its own id', async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    show({ items: [myQuestion('changes_requested', REVIEWER_SAID, 'q9')] }, { onOpen });
+    await user.click(await screen.findByRole('button', { name: /Fix it/u }));
+    expect(onOpen).toHaveBeenCalledWith('q9');
+  });
+
+  it('takes a question back and then shows it as a draft again', async () => {
+    const user = userEvent.setup();
+    const fake = show({ items: [myQuestion('in_review', undefined, 'q2')] });
+    fake.api.withdraw = async (id) => {
+      fake.calls.push(`withdraw ${id}`);
+      fake.mine.splice(0, 1, myQuestion('draft', undefined, 'q2'));
+    };
+    await user.click(await screen.findByRole('button', { name: /Take it back/u }));
+    expect(await screen.findByText(/Taken back/u)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Draft')).toBeInTheDocument());
+    expect(fake.calls).toContain('withdraw q2');
+  });
+
+  it('says why when it cannot be taken back, and keeps it where it was', async () => {
+    const user = userEvent.setup();
+    const fake = show({ items: [myQuestion('in_review', undefined, 'q2')] });
+    fake.api.withdraw = async () => {
+      throw new Error('A reviewer has already started on it, so it cannot be taken back now.');
+    };
+    await user.click(await screen.findByRole('button', { name: /Take it back/u }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already started on it');
+    expect(screen.getByText('Waiting for review')).toBeInTheDocument();
+  });
+
+  it('invites a first question rather than showing an empty table', async () => {
+    const onWrite = vi.fn();
+    const user = userEvent.setup();
+    show({}, { onWrite });
+    await user.click(await screen.findByRole('button', { name: 'Write a question' }));
+    expect(onWrite).toHaveBeenCalled();
+  });
+
+  it('says so when the list cannot be had', async () => {
+    const fake = memoryWrite();
+    fake.api.mine = async () => {
+      throw new Error('The Studio could not reach the service.');
+    };
+    render(<MyQuestions api={fake.api} userId="u-1" onOpen={() => undefined} onWrite={() => undefined} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not reach');
+  });
+
+  it('has nothing an accessibility check can find', async () => {
+    const { view } = show({ items: [myQuestion('changes_requested', REVIEWER_SAID), myQuestion('in_review', undefined, 'q2')] });
+    await screen.findAllByRole('listitem');
+    expect(await accessibilityViolations(view.container)).toEqual([]);
+  });
+});

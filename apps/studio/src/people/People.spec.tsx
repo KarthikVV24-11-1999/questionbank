@@ -5,34 +5,101 @@ import { accessibilityViolations } from '../testing/accessibility.js';
 import { PERSON, memoryStaff } from '../testing/staff-fakes.js';
 import { People } from './People.js';
 
-const people = [PERSON('boss@example.com', ['learner', 'admin'], 'u-me'), PERSON('asha@example.com', ['learner']), PERSON('ravi@example.com', ['learner', 'author'])];
+const people = [
+  PERSON('boss@example.com', ['learner', 'admin'], 'u-me'),
+  PERSON('asha@example.com', ['learner']),
+  PERSON('ravi@example.com', ['learner', 'author'], undefined, ['physics']),
+];
 
-describe('the page an administrator keeps people on (Track R)', () => {
-  it('lists everyone with their roles in plain words, and offers no way to change the administrator\'s own', async () => {
+describe('the page an administrator keeps people on', () => {
+  it('lists everyone with their roles and subjects in plain words, and offers no way to change the administrator\'s own', async () => {
     const { api } = memoryStaff({ people });
     render(<People api={api} myUserId="u-me" />);
-    const row = (await screen.findByRole('row', { name: /ravi@example.com/u }));
+    const row = await screen.findByRole('row', { name: /ravi@example.com/u });
     expect(within(row).getByText('Author')).toBeInTheDocument();
+    expect(within(within(row).getByRole('list', { name: /Subjects of ravi/u })).getByText('Physics')).toBeInTheDocument();
     const mine = screen.getByRole('row', { name: /boss@example.com/u });
     expect(within(mine).getByText(/\(you\)/u)).toBeInTheDocument();
     expect(within(mine).queryByRole('button')).toBeNull();
+    // a person whose roles need no subject is not asked for one
+    expect(within(screen.getByRole('row', { name: /asha@example.com/u })).getByText('None needed')).toBeInTheDocument();
   });
 
-  it('asks for the password when the server says so, then makes the change, with the person typing it once', async () => {
+  it('says what each of the five roles can do, and offers those five', async () => {
+    const { api } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    const help = screen.getByRole('heading', { name: 'What each role can do' }).parentElement as HTMLElement;
+    for (const role of ['Author', 'Reviewer', 'Content operations', 'Curriculum curator', 'Administrator']) expect(within(help).getByText(role)).toBeInTheDocument();
+    const offered = within(screen.getByLabelText('Role')).getAllByRole('option').map((option) => option.textContent);
+    expect(offered).toEqual(['Author', 'Reviewer', 'Content operations', 'Curriculum curator', 'Administrator']);
+  });
+
+  it('asks for the subjects when giving Author or Reviewer, and refuses to give either with none', async () => {
+    const { api, calls } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
+    expect(screen.getByRole('group', { name: 'Subjects they write in' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose at least one subject for author.');
+    expect(calls.filter((call) => call.startsWith('assign'))).toEqual([]);
+
+    await userEvent.selectOptions(screen.getByLabelText('Role'), 'reviewer');
+    expect(screen.getByRole('group', { name: 'Subjects they review in' })).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Chemistry'));
+    await userEvent.click(screen.getByLabelText('Physics'));
+    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
+    const row = await screen.findByRole('row', { name: /asha@example.com/u });
+    expect(await within(row).findByText('Reviewer')).toBeInTheDocument();
+    expect(within(row).getByText('Chemistry')).toBeInTheDocument();
+    expect(calls.filter((call) => call.startsWith('assign'))).toEqual(['assign asha@example.com reviewer', 'assignSubject asha@example.com chemistry', 'assignSubject asha@example.com physics']);
+  });
+
+  it('gives a role that needs no subject without asking for one', async () => {
+    const { api, calls } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
+    await userEvent.selectOptions(screen.getByLabelText('Role'), 'content_ops');
+    expect(screen.queryByRole('group', { name: /Subjects they/u })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
+    expect(await within(await screen.findByRole('row', { name: /asha@example.com/u })).findByText('Content operations')).toBeInTheDocument();
+    expect(calls.filter((call) => call.startsWith('assign'))).toEqual(['assign asha@example.com content_ops']);
+  });
+
+  it('gives a subject to someone who has the role, and takes one away', async () => {
+    const { api, calls } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    const row = await screen.findByRole('row', { name: /ravi@example.com/u });
+    const give = within(row).getByRole('button', { name: 'Give the subject' });
+    expect(give).toBeDisabled();
+    await userEvent.selectOptions(within(row).getByLabelText('Subject to give ravi@example.com'), 'mathematics');
+    await userEvent.click(give);
+    expect(await within(await screen.findByRole('row', { name: /ravi@example.com/u })).findByText('Mathematics')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take the subject physics from ravi@example.com' }));
+    await within(await screen.findByRole('row', { name: /ravi@example.com/u })).findByText('Mathematics');
+    expect(within(within(screen.getByRole('row', { name: /ravi@example.com/u })).getByRole('list', { name: /Subjects of ravi/u })).queryByText('Physics')).toBeNull();
+    expect(calls.filter((call) => /Subject/u.test(call))).toEqual(['assignSubject ravi@example.com mathematics', 'removeSubject ravi@example.com physics']);
+  });
+
+  it('asks for the password when the server says so, then makes the whole change, with the person typing it once', async () => {
     const { api, calls } = memoryStaff({ people, password: 'right', needsStepUp: true });
     render(<People api={api} myUserId="u-me" />);
     await screen.findByText('asha@example.com');
     await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
-    await userEvent.selectOptions(screen.getByLabelText('Role'), 'reviewer');
+    await userEvent.click(screen.getByLabelText('Physics'));
     await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    expect(await screen.findByText(/type your password again/u)).toHaveTextContent('give the reviewer role');
+    expect(await screen.findByText(/type your password again/u)).toHaveTextContent('give the author role');
     await userEvent.type(screen.getByLabelText('Your password'), 'wrong');
     await userEvent.click(screen.getByRole('button', { name: 'Go on' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That password is not right.');
     await userEvent.clear(screen.getByLabelText('Your password'));
     await userEvent.type(screen.getByLabelText('Your password'), 'right');
     await userEvent.click(screen.getByRole('button', { name: 'Go on' }));
-    expect(await within(await screen.findByRole('row', { name: /asha@example.com/u })).findByText('Reviewer')).toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: /asha@example.com/u });
+    expect(await within(row).findByText('Author')).toBeInTheDocument();
+    expect(await within(row).findByText('Physics')).toBeInTheDocument();
     expect(screen.queryByLabelText('Your password')).toBeNull();
     // a second change is made with no second password
     await userEvent.click(screen.getByRole('button', { name: 'Take the author role from ravi@example.com' }));
@@ -46,6 +113,7 @@ describe('the page an administrator keeps people on (Track R)', () => {
     render(<People api={refusing} myUserId="u-me" />);
     await screen.findByText('asha@example.com');
     await userEvent.type(screen.getByLabelText('Email of the person'), 'nobody@example.com');
+    await userEvent.selectOptions(screen.getByLabelText('Role'), 'admin');
     await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('There is no one with that address.');
   });
@@ -61,6 +129,7 @@ describe('the page an administrator keeps people on (Track R)', () => {
     const view = render(<People api={api} myUserId="u-me" />);
     await screen.findByText('asha@example.com');
     await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
+    await userEvent.click(screen.getByLabelText('Physics'));
     await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
     await screen.findByLabelText('Your password');
     expect(await accessibilityViolations(view.container)).toEqual([]);

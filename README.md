@@ -13,18 +13,19 @@ A question bank and practice app for JEE and NEET students, with the tools staff
 
 ## What staff can do
 
-In the Studio (`apps/studio`), staff sign in with the same email and password as a student, and the session is the same one: signed in on one, they are signed in on the other. What they are shown depends on their roles, and a person with no role in the Studio sees one sentence saying so. Today that is two screens:
+In the Studio (`apps/studio`), staff sign in with the same email and password as a student, and the session is the same one: signed in on one, they are signed in on the other. What they are shown depends on their roles; after signing in a person lands on the first screen they may use. A person with no screen yet (a reviewer or Content operations, until their screens are built, or someone with no role in the Studio) sees one sentence saying so. Today that is three screens:
 
-- **Authoring** lists the signed-in person's own draft questions.
-- **People**, for an administrator, lists everyone with an account and gives or takes away a role. A change of roles asks for the administrator's password again, and the answer holds for ten minutes. (Giving a person a subject has a route but not yet a control on this page; see the setup.)
+- **Write**, for an author: one page, in a teacher's order. Choose the subject (only if they have more than one) and the topic by name, write the question with equations (previewed at phone width), the options, which is right and why each wrong one is tempting, the worked solution and where it came from. It saves itself, on the computer at once and in the account once the question is whole, so a closed tab loses nothing; if saving fails it says so. **Send for review** names anything still missing beside its field. Single-correct and numeric questions only.
+- **My questions**, for an author: each question with where it stands (draft, waiting for review, changes asked for, approved, published). A reviewer's comment shows on its question, **Fix it** opens the same question to change in place, and a question nobody has started reviewing can be taken back.
+- **People**, for an administrator: everyone with an account, their roles and subjects, and a form to give a role (Author, Reviewer, Content operations, Curriculum curator, Administrator) with a line on what each can do. Giving Author or Reviewer asks for the subjects. Every change asks for the administrator's password again, and the answer holds for ten minutes.
 
-A question can be written, sent for review, approved and published through the API by people an administrator has given roles and subjects, and a student is given it and reads its solution (one test does that end to end). The screens for doing it from the browser exist in the Studio's code and are tested, but are not yet connected to what a person can open. The API serves the signed papers and keeps the audit record.
+A question can be written, sent for review, approved and published through the API by people an administrator has given roles and subjects, and a student is given it and reads its solution (one test does that end to end). From the browser, a teacher can write a question, send it, see the reviewer's comment and fix and send it again (one test in a real Chrome does that). Reviewing and publishing are routes and not yet screens. The API serves the signed papers and keeps the audit record.
 
 ## What is not there yet
 
 - No licensed questions. The only questions are 18 written for demonstration, on six topics.
 - No live question-generation provider. The generation code runs against a stand-in, and nothing can be accepted without one.
-- No way to write, review and publish a question from the browser. The Studio signs staff in and shows the screens above; the rest is code that is not yet reachable (see `docs/ROADMAP.md`).
+- No way to review or publish a question from the browser. A teacher can write and send one; reviewing and publishing are routes only (see `docs/ROADMAP.md`).
 - No second factor at sign-in. A password is the one thing asked for, and again before a publication or a change of roles or subjects.
 - Not hosted. Nothing is deployed; the staging Terraform has not been applied, and the Compose stack has not been booted.
 
@@ -151,13 +152,9 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
    - **Reviewer**, to open it, read the solution and approve it or send it back;
    - **Content operations**, to publish what was approved. Nobody else can: publishing asks that person for their password again, and it is the step that puts a question in front of students.
 
-   An author and a reviewer also need a **subject** (physics, chemistry, mathematics or biology): an author writes in theirs, and a reviewer sees only the questions of theirs. The People page does not yet have a control for it; give one by the route, signed in as the administrator with the password typed again (`POST /v1/identity/step-up` with `{ "password": "…" }` first):
+   An author and a reviewer also need a **subject** (physics, chemistry, mathematics or biology): an author writes in theirs, and a reviewer sees only the questions of theirs. On the same form, choosing Author or Reviewer asks for the subjects, and the table beside it gives or takes away a subject later; both sit behind the same password step.
 
-   ```bash
-   curl -s -X POST "$API/v1/identity/subjects/assign" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"email":"teacher@example.org","subject":"physics"}'
-   ```
-
-   (`$TOKEN` is the `sessionToken` that `POST /v1/identity/login` answers with.) After this, a published question needs no one else: the author writes and sends it, a reviewer in the same subject approves it, and a person with Content operations publishes it. Writing, reviewing and publishing are routes today and not yet screens (`POST /v1/authoring/items`, `/v1/authoring/solutions`, then `/v1/authoring/questions/{id}/review-submission`, `/review-decisions` and `/publication`); `apps/api/src/platform/composition/first-published-question.integration.spec.ts` does every step.
+   After this, a published question needs no one else: the author writes it on **Write** and sends it, a reviewer in the same subject approves it, and a person with Content operations publishes it. Reviewing and publishing are routes today and not yet screens (`/v1/authoring/questions/{id}/review-decisions` and `/publication`); `apps/api/src/platform/composition/first-published-question.integration.spec.ts` does every step, and `studio-browser.integration.spec.ts` does the writing from a browser.
 
 If step 6 does not answer `200`, that is the first bug; the migration and the configuration are what to check. [`docs/ENGINEERING-HANDBOOK.md`](docs/ENGINEERING-HANDBOOK.md) §11 has the longer version.
 

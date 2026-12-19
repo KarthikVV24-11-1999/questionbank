@@ -24,7 +24,13 @@ import { DESTINATIONS, destinationById, type Destination } from './navigation.js
 export interface UseRouteResult {
   /** `null` when the current path matches no destination — render `NotFoundView`. */
   readonly activeDestinationId: string | null;
-  readonly navigate: (destinationId: string) => void;
+  /** The part of the address after the `?`, which a screen reads for what it was asked to open (a question's id). */
+  readonly search: string;
+  /**
+   * Goes to a destination. `replace` takes the place of the current page in the history rather than adding one, for a redirect that the Back button must not
+   * land on again; `search` is kept on the address.
+   */
+  readonly navigate: (destinationId: string, options?: { readonly search?: string; readonly replace?: boolean }) => void;
 }
 
 function destinationForPath(path: string): Destination | undefined {
@@ -32,27 +38,30 @@ function destinationForPath(path: string): Destination | undefined {
 }
 
 export function useRoute(): UseRouteResult {
-  const [path, setPath] = useState(() => window.location.pathname);
+  const [location, setLocation] = useState(() => ({ path: window.location.pathname, search: window.location.search }));
 
   // Back and forward both fire `popstate`; there is nothing else to trap —
   // `navigate` below already updates `path` synchronously with the push, so
   // this effect only ever needs to catch history moves this hook did not
   // itself cause.
   useEffect(() => {
-    const onPopState = (): void => setPath(window.location.pathname);
+    const onPopState = (): void => setLocation({ path: window.location.pathname, search: window.location.search });
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((destinationId: string): void => {
+  const navigate = useCallback((destinationId: string, options: { readonly search?: string; readonly replace?: boolean } = {}): void => {
     const destination = destinationById(destinationId);
     if (destination === undefined || !destination.enabled) return;
-    window.history.pushState(null, '', destination.path);
-    setPath(destination.path);
+    const search = options.search ?? '';
+    if (options.replace === true) window.history.replaceState(null, '', `${destination.path}${search}`);
+    else window.history.pushState(null, '', `${destination.path}${search}`);
+    setLocation({ path: destination.path, search });
   }, []);
 
   return {
-    activeDestinationId: destinationForPath(path)?.id ?? null,
+    activeDestinationId: destinationForPath(location.path)?.id ?? null,
+    search: location.search,
     navigate,
   };
 }

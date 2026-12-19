@@ -1,6 +1,6 @@
 import '@questionbank/theme/theme.css';
 import './studio.css';
-import { StrictMode, type JSX } from 'react';
+import { StrictMode, useEffect, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@questionbank/contracts/client';
 import { StudioShell } from './shell/StudioShell.js';
@@ -12,6 +12,10 @@ import { createLiveItemBrowserApi } from './features/item-browser/item-browser-a
 import { Access } from './session/Access.js';
 import { createStaffApi } from './session/staff-api.js';
 import { People } from './people/People.js';
+import { MyQuestions } from './write/MyQuestions.js';
+import { Write } from './write/Write.js';
+import { forgetWhatWasWritten } from './write/remembered.js';
+import { createWriteApi } from './write/write-api.js';
 
 /**
  * The entry point. Mounts `StudioShell` behind `Access`, which asks the server who is signed in (Track R, ADR-0065).
@@ -28,29 +32,54 @@ const csrfEcho = (): Record<string, string> => {
 };
 const client = createClient({ baseUrl: window.location.origin, getToken: () => null, credentials: 'include', extraHeaders: csrfEcho });
 const staff = createStaffApi(client);
+const write = createWriteApi(client);
 
-function App({ myUserId, roles, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly signOut: () => void }): JSX.Element {
-  const { activeDestinationId, navigate } = useRoute();
+function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly subjects: readonly string[]; readonly signOut: () => void }): JSX.Element {
+  const { activeDestinationId, search, navigate } = useRoute();
   const offered = visibleDestinations(roles);
   // a path the person has not been offered is the same as one that is not there
   const shown = offered.some((destination) => destination.id === activeDestinationId) ? activeDestinationId : null;
+  const first = offered[0];
+  // the address of the Studio itself is not a page: it opens the first screen the person may use, in place of itself, so that Back does not return to it
+  const atTheDoor = window.location.pathname === '/';
+  useEffect(() => {
+    if (atTheDoor && first !== undefined) navigate(first.id, { replace: true });
+  }, [atTheDoor, first, navigate]);
+
+  if (first === undefined) return <NothingYet signOut={signOut} />;
   const account = (
     <button type="button" onClick={signOut}>
       Sign out
     </button>
   );
+  const openQuestion = new URLSearchParams(search).get('question');
 
   return (
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
+      {shown === 'write' ? <Write key={openQuestion ?? 'new'} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} /> : null}
+      {shown === 'my-questions' ? <MyQuestions api={write} userId={myUserId} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
-      {shown === null ? (
+      {shown === null && !atTheDoor ? (
         <div role="alert">
           <h2>Page not found</h2>
           <p>There is nothing here. Use the sidebar to go somewhere that exists.</p>
         </div>
       ) : null}
     </StudioShell>
+  );
+}
+
+/** What a person is told when their roles open nothing yet, which today is a reviewer's and Content Operations'. One sentence, and nothing to click that does not work. */
+function NothingYet({ signOut }: { readonly signOut: () => void }): JSX.Element {
+  return (
+    <main className="qb-studio-access">
+      <h1>Nothing to open yet</h1>
+      <p>Reviewing and publishing questions arrive in the next release. Until then there is nothing for your role to do here.</p>
+      <button type="button" onClick={signOut}>
+        Sign out
+      </button>
+    </main>
   );
 }
 
@@ -66,6 +95,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <Access api={staff}>{(me, signOut) => <App myUserId={me.userId} roles={me.roles} signOut={signOut} />}</Access>
+    <Access api={staff}>{(me, signOut) => <App myUserId={me.userId} roles={me.roles} subjects={me.subjects ?? []} signOut={() => { forgetWhatWasWritten(); signOut(); }} />}</Access>
   </StrictMode>,
 );

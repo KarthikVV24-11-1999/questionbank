@@ -22,7 +22,7 @@ export function clientAnswering(answer: (options: RequestOptions<unknown>) => un
 }
 
 export const ME = (roles: readonly string[], userId = 'u-me'): Me => ({ userId, roles: [...roles] });
-export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`): Person => ({ userId, email, roles: [...roles], disabled: false });
+export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`, subjects: readonly string[] = []): Person => ({ userId, email, roles: [...roles], subjects: [...subjects], disabled: false });
 
 /** A `StaffApi` that holds its state in memory, for the screens. */
 export function memoryStaff(options: { me?: Me | null; people?: readonly Person[]; password?: string; needsStepUp?: boolean } = {}) {
@@ -51,6 +51,16 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
       calls.push(`remove ${email} ${role}`);
       if (!state.steppedUp) throw new PasswordNeeded();
       state.people = state.people.map((person) => (person.email === email ? { ...person, roles: person.roles.filter((held) => held !== role) } : person));
+    },
+    assignSubject: async (email, subject) => {
+      calls.push(`assignSubject ${email} ${subject}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      state.people = state.people.map((person) => (person.email === email ? { ...person, subjects: [...new Set([...(person.subjects ?? []), subject])] } : person));
+    },
+    removeSubject: async (email, subject) => {
+      calls.push(`removeSubject ${email} ${subject}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      state.people = state.people.map((person) => (person.email === email ? { ...person, subjects: (person.subjects ?? []).filter((held) => held !== subject) } : person));
     },
   };
   return { api, calls, state };
