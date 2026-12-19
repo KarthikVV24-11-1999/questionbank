@@ -14,6 +14,10 @@ import { createStaffApi } from './session/staff-api.js';
 import { People } from './people/People.js';
 import { MyQuestions } from './write/MyQuestions.js';
 import { Write } from './write/Write.js';
+import { Review } from './review/Review.js';
+import { createReviewApi } from './review/review-api.js';
+import { Publish } from './publish/Publish.js';
+import { createPublishApi } from './publish/publish-api.js';
 import { forgetWhatWasWritten, somethingWouldBeLost } from './write/remembered.js';
 import { createWriteApi } from './write/write-api.js';
 
@@ -33,6 +37,8 @@ const csrfEcho = (): Record<string, string> => {
 const client = createClient({ baseUrl: window.location.origin, getToken: () => null, credentials: 'include', extraHeaders: csrfEcho });
 const staff = createStaffApi(client);
 const write = createWriteApi(client);
+const review = createReviewApi(client);
+const publish = createPublishApi(client);
 
 function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly subjects: readonly string[]; readonly signOut: () => void }): JSX.Element {
   const { activeDestinationId, search, navigate } = useRoute();
@@ -46,7 +52,7 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
     if (atTheDoor && first !== undefined) navigate(first.id, { replace: true });
   }, [atTheDoor, first, navigate]);
 
-  if (first === undefined) return <NothingYet signOut={signOut} />;
+  if (first === undefined) return <NothingYet roles={roles} signOut={signOut} />;
   const openQuestion = new URLSearchParams(search).get('question');
   // the page's own move of the address to a question it has just kept must not open the question afresh, which would take the cursor out of the box being typed in
   const route = useRef<{ question: string | null; turn: number; kept: string | null }>({ question: openQuestion, turn: 0, kept: null });
@@ -59,6 +65,8 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
       {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
       {shown === 'my-questions' ? <MyQuestions api={write} userId={myUserId} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
+      {shown === 'review-queue' ? <Review api={review} subjects={subjects} /> : null}
+      {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
       {shown === null && !atTheDoor ? (
@@ -94,18 +102,24 @@ function SignOutButton({ signOut }: { readonly signOut: () => void }): JSX.Eleme
   );
 }
 
-/** What a person is told when their roles open nothing yet, which today is a reviewer's and Content Operations'. One sentence, and nothing to click that does not work. */
-function NothingYet({ signOut }: { readonly signOut: () => void }): JSX.Element {
+/** What a person is told when none of their roles has a screen yet: which of theirs is not built, and nothing to click that does not work. */
+function NothingYet({ roles, signOut }: { readonly roles: readonly string[]; readonly signOut: () => void }): JSX.Element {
+  const names = ROLES_WITHOUT_A_SCREEN.filter(([role]) => roles.includes(role)).map(([, name]) => name);
   return (
     <main className="qb-studio-access">
       <h1>Nothing to open yet</h1>
-      <p>Reviewing and publishing questions arrive in the next release. Until then there is nothing for your role to do here.</p>
+      <p>{names.length > 0 ? `The screen for ${names.join(' and ')} is not built yet. Until it is, there is nothing for your role to do here.` : 'Your role has no screen here. Ask an administrator for the role you need.'}</p>
       <button type="button" onClick={signOut}>
         Sign out
       </button>
     </main>
   );
 }
+
+const ROLES_WITHOUT_A_SCREEN: ReadonlyArray<readonly [string, string]> = [
+  ['curriculum_curator', 'the curator'],
+  ['exam_owner', 'the exam owner'],
+];
 
 function Authoring({ myUserId }: { readonly myUserId: string }): JSX.Element {
   const api = createLiveItemBrowserApi({ baseUrl: window.location.origin, getToken: () => null, myPrincipalId: myUserId, client });

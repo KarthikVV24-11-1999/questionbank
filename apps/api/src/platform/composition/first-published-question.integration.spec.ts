@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, AuthoringSolutionSchema } from '@questionbank/contracts/content-schemas';
+import { DuplicateCandidatesResultSchema, ReviewAssignmentSchema, AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, AuthoringSolutionSchema } from '@questionbank/contracts/content-schemas';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { run as bootstrapAdmin } from '../../bootstrap-admin.js';
 import { MemoryMail } from '../../contexts/identity/infrastructure/mail-adapters.js';
@@ -367,6 +367,29 @@ describe('what a real review needs and the first walk found missing', () => {
   });
 });
 
+describe('an approved question that cannot be published has a way back', () => {
+  it('can be sent back to its author by Content Operations, and not by a reviewer or the author, and then comes back to the author with the comment', async () => {
+    const staff = await staffed();
+    const written = await writeAndSend(staff);
+    expect((await http().post(`/v1/authoring/questions/${written.itemId}/review-decisions`).set(authOf(staff.reviewer)).send({ itemVersionId: written.itemVersionId, outcome: 'approve', candidatesShownIds: [] })).status).toBe(200);
+    const listed = await http().get('/v1/authoring/questions/approved').set(authOf(staff.operator));
+    expect(listed.body.questions.map((one: { itemId: string }) => one.itemId)).toContain(written.itemId);
+
+    const body = { itemVersionId: written.itemVersionId, outcome: 'request_changes', reasonCode: 'KEY_WRONG', justification: 'Look at the key again.', candidatesShownIds: [] };
+    const seen: unknown[] = [];
+    for (const who of [staff.reviewer, staff.author]) { const r = await http().post(`/v1/authoring/questions/${written.itemId}/review-decisions`).set(authOf(who)).send(body); seen.push([r.status]); }
+    // refused to both: the author by role or, when an earlier test has made them a reviewer too, by the rule against reviewing one's own question
+    expect(seen.map((one) => (one as number[])[0]! >= 400)).toEqual([true, true]);
+    expect((await http().post(`/v1/authoring/questions/${written.itemId}/review-decisions`).set(authOf(staff.operator)).send(body)).status).toBe(200);
+
+    const mine = await http().get(`/v1/authoring/questions?authorId=${staff.author.userId}`).set(authOf(staff.author));
+    const entry = mine.body.questions.find((one: { question: { itemId: string } }) => one.question.itemId === written.itemId);
+    expect([entry.question.lifecycleState, entry.latestComment.justification]).toEqual(['changes_requested', 'Look at the key again.']);
+    const after = await http().get('/v1/authoring/questions/approved').set(authOf(staff.operator));
+    expect(after.body.questions.map((one: { itemId: string }) => one.itemId)).not.toContain(written.itemId);
+  });
+});
+
 describe('a decision ends the claim on the question it decides', () => {
   /** Its own subject, so nothing another test left waiting can be what the reviewer is handed. */
   async function aSubjectOfItsOwn(staff: Staff): Promise<{ author: Person; reviewer: Person }> {
@@ -437,5 +460,22 @@ describe('what the server sends of a question is what the contract says it sends
     const solved = await http().post('/v1/authoring/solutions').set(authOf(staff.author)).send({ itemId: created.body.itemId, targetItemVersionId: created.body.versions[0].versionId, subject: 'physics', content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph(SOLUTION_TEXT), conceptRefs: [] }] } });
     expect(solved.status).toBe(201);
     AuthoringSolutionSchema.parse(solved.body);
+  });
+
+  it('sends a reviewer a claim, its duplicate check and its release the way the contract names them, with no role set', async () => {
+    const staff = await staffed();
+    await writeAndSend(staff, { subject: 'physics' });
+    const claim = await http().post('/v1/authoring/review/assignments').set(authOf(staff.reviewer)).send({ subject: 'physics' });
+    expect(claim.status, JSON.stringify(claim.body)).toBe(201);
+    const held = ReviewAssignmentSchema.parse(claim.body);
+    expect(held.reviewerId).toBe(staff.reviewer.userId);
+    expect(JSON.stringify(claim.body)).not.toContain('roleContext');
+    const again = await http().post('/v1/authoring/review/assignments').set(authOf(staff.reviewer)).send({ subject: 'physics' });
+    expect(ReviewAssignmentSchema.parse(again.body).assignmentId).toBe(held.assignmentId);
+    const duplicates = await http().get(`/v1/authoring/review/item-versions/${held.itemVersionId}/duplicate-candidates`).set(authOf(staff.reviewer));
+    expect(duplicates.status).toBe(200);
+    DuplicateCandidatesResultSchema.parse(duplicates.body);
+    const released = await http().post(`/v1/authoring/review/assignments/${held.assignmentId}/release`).set(authOf(staff.reviewer)).send({});
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
   });
 });

@@ -5,7 +5,14 @@
  */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A review assignment holds its reviewer as a principal; a client is told who by identifier, as the contract says. */
+function presentAssignment(value: Record<string, unknown>): unknown {
+  const { reviewer, ...rest } = value;
+  return { ...rest, reviewerId: (reviewer as { id: string }).id };
+}
+
 export function presentToClient(value: unknown): unknown {
+  if (isRecord(value) && typeof value['assignmentId'] === 'string' && isRecord(value['reviewer']) && typeof value['reviewer']['id'] === 'string') return presentAssignment(value);
   if (!isRecord(value) || !Array.isArray(value['versions'])) return value;
   const versions = value['versions'];
   if (!versions.every((version) => isRecord(version) && isRecord(version['authoredBy']))) return value;

@@ -11,6 +11,11 @@ describe('what a client is sent of what a command changed', () => {
     expect(JSON.stringify(sent)).not.toContain('roleContext');
   });
 
+  it('names the reviewer of a claim by identifier, and sends no role set', () => {
+    const claim = { assignmentId: 'a1', itemId: 'i1', reviewer: { kind: 'human', id: 'r1', roleContext: ['reviewer'] }, state: 'claimed' };
+    expect(presentToClient(claim)).toEqual({ assignmentId: 'a1', itemId: 'i1', reviewerId: 'r1', state: 'claimed' });
+  });
+
   it('leaves alone anything that is not a list of authored versions', () => {
     const other = { items: [1], aggregateVersion: 2 };
     expect(presentToClient(other)).toBe(other);

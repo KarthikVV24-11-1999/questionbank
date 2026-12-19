@@ -198,14 +198,19 @@ body {
   position: sticky;
   top: var(--qb-space-200);
 }
-.qb-words .qb-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--qb-space-100);
+.qb-words select {
+  width: auto;
+  max-width: 100%;
   margin-top: var(--qb-space-100);
 }
-.qb-plain {
-  margin: var(--qb-space-100) 0 0;
+.qb-phone {
+  margin-top: var(--qb-space-100);
+}
+.qb-equations {
+  margin-top: var(--qb-space-100);
+}
+.qb-list {
+  margin: 0;
   padding: 0;
   list-style: none;
 }

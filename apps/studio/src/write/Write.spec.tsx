@@ -186,7 +186,7 @@ describe('the page a teacher writes a question on', () => {
     await user.type(box, 'Speed is  now');
     box.focus();
     (box as HTMLTextAreaElement).setSelectionRange(9, 9);
-    await user.click(await screen.findByRole('button', { name: /Equation in the sentence, into question/u }));
+    await user.selectOptions(await screen.findByLabelText('Put into question'), 'Equation in the sentence');
     expect(box).toHaveValue('Speed is $x$ now');
     await user.click(box);
     await user.paste(' $\\frac{1}{$');

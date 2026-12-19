@@ -117,7 +117,9 @@ describe('the sidebar (FRONTEND §2)', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Authoring' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Review Queue' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Queue Management' })).toHaveFocus();
 
@@ -303,9 +305,11 @@ describe('what a person is offered (Track R)', () => {
 
   it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {
     expect(ids(['author'])).toEqual(['write', 'my-questions']);
-    // a reviewer and Content Operations have no screen until Review and Publish arrive
-    expect(ids(['reviewer'])).toEqual([]);
-    expect(ids(['content_ops'])).toEqual([]);
+    expect(ids(['reviewer'])).toEqual(['review-queue']);
+    expect(ids(['content_ops'])).toEqual(['publish']);
+    // a person with several roles sees every screen their roles open, once
+    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'my-questions', 'review-queue', 'publish']);
+    expect(ids(['curriculum_curator'])).toEqual([]);
     expect(ids(['admin'])).toEqual(['people']);
     expect(ids(['admin', 'author'])).toEqual(['write', 'my-questions', 'people']);
     expect(ids(['learner'])).toEqual([]);

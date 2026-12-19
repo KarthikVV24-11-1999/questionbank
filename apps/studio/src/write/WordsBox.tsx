@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useLayoutEffect, useRef, type JSX } from 'react';
 import { ContentRenderer, MINIMUM_DEVICE_PROFILE } from '@questionbank/content-renderer';
-import { describeEquation, findEquations, parseQuestionText } from '@questionbank/question-text';
+import { checkEquation, describeEquation, findEquations, parseQuestionText } from '@questionbank/question-text';
 import { dollarProblem, equationProblems } from './write-model.js';
 
 /**
@@ -42,8 +42,6 @@ export function WordsBox(props: WordsBoxProps): JSX.Element {
   const { id, label, value, onChange, descriptions, onDescribe, note, rows = 4 } = props;
   const area = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<{ start: number; end: number } | null>(null);
-  const [inside, setInside] = useState(false);
-  const toolbarName = useId();
   const equations = findEquations(value);
   const problems = [...equationProblems(value), ...(dollarProblem(value) === null ? [] : [dollarProblem(value) as string])];
 
@@ -67,28 +65,26 @@ export function WordsBox(props: WordsBoxProps): JSX.Element {
 
   const noteId = `${id}-note`;
   return (
-    <div
-      className="qb-words"
-      onFocus={() => setInside(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setInside(false);
-      }}
-    >
+    <div className="qb-words">
       <label htmlFor={id}>{label}</label>
       <textarea id={id} ref={area} rows={rows} value={value} aria-describedby={noteId} onChange={(event) => onChange(event.target.value)} />
-      {/* Kept in the layout when the box is not being used, only hidden: if it were taken away on blur, everything below would move up between the press and the release of a click on a button below, and the click would be lost. */}
-      {
-        <div role="group" aria-labelledby={toolbarName} className="qb-inline" style={inside ? undefined : { visibility: 'hidden' }}>
-          <span id={toolbarName} className="qb-visually-hidden">{`Put into ${label.toLowerCase()}`}</span>
-          {INSERTIONS.map((piece) => (
-            <button key={piece.label} type="button" onClick={() => insert(piece)} aria-label={`${piece.label}, into ${label.toLowerCase()}`}>
-              {piece.label}
-            </button>
-          ))}
-        </div>
-      }
+      <select
+        aria-label={`Put into ${label.toLowerCase()}`}
+        value=""
+        onChange={(event) => {
+          const piece = INSERTIONS.find((one) => one.label === event.target.value);
+          if (piece !== undefined) insert(piece);
+        }}
+      >
+        <option value="">Put in an equation, a formula or a symbol…</option>
+        {INSERTIONS.map((piece) => (
+          <option key={piece.label} value={piece.label}>
+            {piece.label}
+          </option>
+        ))}
+      </select>
       <div id={noteId}>
-        {note === undefined ? null : (
+        {note === undefined || problems.includes(note) ? null : (
           <p className="qb-note" role="note">
             {note}
           </p>
@@ -102,13 +98,16 @@ export function WordsBox(props: WordsBoxProps): JSX.Element {
       {equations.length === 0 ? null : (
         <ul aria-label={`Equations in ${label.toLowerCase()}`} className="qb-plain qb-equations">
           {equations.map((equation) => {
+            const drawable = checkEquation(equation) === null;
             const shown = equation.kind === 'chem' ? `$\\ce{${equation.source}}$` : `$${equation.source}$`;
             const inputId = `${id}-says-${equation.id.replace(/[^A-Za-z0-9]/gu, '_')}`;
             return (
               <li key={`${equation.display}|${equation.id}`}>
-                <span className="qb-equation-shown" aria-hidden="true">
-                  <ContentRenderer body={parseQuestionText(shown)} surface={MINIMUM_DEVICE_PROFILE} />
-                </span>
+                {drawable ? (
+                  <span className="qb-equation-shown" aria-hidden="true">
+                    <ContentRenderer body={parseQuestionText(shown)} surface={MINIMUM_DEVICE_PROFILE} />
+                  </span>
+                ) : null}
                 <label htmlFor={inputId}>{`In words, for someone who cannot see ${equation.source}`}</label>
                 <input id={inputId} value={descriptions[equation.id] ?? describeEquation(equation)} onChange={(event) => onDescribe(equation.id, event.target.value)} />
               </li>

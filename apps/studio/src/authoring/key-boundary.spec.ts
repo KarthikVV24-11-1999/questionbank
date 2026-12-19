@@ -32,6 +32,9 @@ const KEY_BEARING_FEATURES = [
   // who holds the Author role (the shell offers it to no one else, and the server decides).
   join('src', 'write'),
   join('testing', 'write-fakes'),
+  // What a reviewer and Content operations read to decide on a question: the right answer is
+  // shown beside it. Only those two screens use it, and the shell offers them to those two roles.
+  join('src', 'questions'),
 ] as const;
 
 /** The field names that are the key, or name it, by whatever spelling. */

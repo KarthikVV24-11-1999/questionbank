@@ -78,8 +78,8 @@ describe('main.tsx — the mounted tree', () => {
     expect(window.location.pathname).toBe('/people');
   });
 
-  it('says in one sentence that there is nothing yet to a reviewer and to Content Operations, with nothing to click but signing out', async () => {
-    for (const role of ['reviewer', 'content_ops']) {
+  it('tells a curator and an exam owner that their own screen is not built yet, in one sentence, with nothing to click but signing out', async () => {
+    for (const [role, said] of [['curriculum_curator', 'the curator'], ['exam_owner', 'the exam owner']] as const) {
       vi.resetModules();
       document.body.innerHTML = '';
       serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', role] } } });
@@ -87,8 +87,19 @@ describe('main.tsx — the mounted tree', () => {
       const root = await mount();
       await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Nothing to open yet'));
       expect(root.querySelector('nav')).toBeNull();
+      expect(root.querySelector('p')?.textContent).toContain(`The screen for ${said} is not built yet`);
+      expect(root.textContent).not.toMatch(/review|publish/iu);
       expect([...root.querySelectorAll('button, a')].map((control) => control.textContent)).toEqual(['Sign out']);
     }
+  });
+
+  it('opens a reviewer on Review and Content operations on Publish, and a person with both roles sees both', async () => {
+    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'reviewer', 'content_ops'], subjects: ['physics'] } }, '/v1/authoring/questions/approved': { status: 200, body: { questions: [] } } });
+    window.history.replaceState(null, '', '/');
+    const root = await mount();
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Review'));
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Review', 'Publish']);
+    expect(window.location.pathname).toBe('/review');
   });
 
   it('shows an administrator the People page, and nobody else', async () => {

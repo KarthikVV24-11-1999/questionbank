@@ -23,16 +23,20 @@ import { createRecordingTelemetry } from '../observability/recording-telemetry.j
 import { createApplication } from './app-factory.js';
 
 /**
- * A teacher's whole round trip in the Studio, in a real Chrome, against the Studio as it is built, the real API and a real Postgres, with nothing between them but a proxy that
- * makes the two share an origin (as a deployment does): an administrator signs in and gives a person Author and physics; that person signs in, writes a question with an equation and
- * a solution, closes the tab and comes back to it, and sends it; My questions shows it waiting; a reviewer asks for changes through the API; the author sees the comment, fixes the
- * same question and sends it again.
+ * The whole path of a question, in a real Chrome, against both apps as they are built, the real API and a real Postgres, with nothing between them but a proxy per app that serves the
+ * build and forwards `/v1/` (as a deployment's front door does): an administrator gives three people their roles on the People page; the author writes a four-option question with an
+ * equation inside a sentence and a number question, and sends both; the reviewer asks for changes on the first, the author fixes it, and the reviewer approves both; Content operations
+ * publishes both, typing the password; and a student is given them in practice, answers, and reads the solutions.
+ *
+ * One step is not a click: the student's practice run is made and started through the API, as the student, and then opened and answered in the learner app. Starting one from the
+ * screen needs the ten-question check first, and the check needs a bank of ten, which this test does not build; the run is the same call the screen makes.
  *
  * What a screen reader would be told, and what the colours do in light and dark, are checked here and not in jsdom, because jsdom cannot see either.
  */
 const PASSWORD = 'correct horse battery staple';
 const CONFIG = { ...COMPOSED_CONFIG, formPackageSigningKey: TEST_SIGNING_SEED };
 const STUDIO = resolve(import.meta.dirname, '../../../../studio');
+const LEARN = resolve(import.meta.dirname, '../../../../learn');
 const SHOTS = process.env['STUDIO_SHOTS'];
 
 const CHROMES = [process.env['CHROME_PATH'], '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].filter((path): path is string => path !== undefined && path.length > 0);
@@ -43,13 +47,17 @@ let database: TestDatabase;
 let app: INestApplication;
 let site: Server;
 let origin = '';
+let learnOrigin = '';
 let dist = '';
+let learnDist = '';
+let learnSite: Server;
+let syllabus: Awaited<ReturnType<typeof seedPublishedSyllabus>>;
 let browser: Browser;
 let apiPort = 0;
 const mail = new MemoryMail();
 
 /** The built Studio, and the API behind the same origin, as a deployment's front door serves them. */
-function serveStudio(): Promise<Server> {
+function serveBuild(dist: string): Promise<Server> {
   const server = createServer((incoming, outgoing) => {
     const url = new URL(incoming.url ?? '/', 'http://x');
     if (url.pathname.startsWith('/v1/')) {
@@ -72,15 +80,20 @@ beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
-  await seedPublishedSyllabus(database, { examCode: 'JEE_MAIN', academicYear: '2026' });
+  syllabus = await seedPublishedSyllabus(database, { examCode: 'JEE_MAIN', academicYear: '2026' });
 
   // What a browser loads is the shipped bundle, not a dev server's rendering of the source: NODE_ENV is set because a test runner sets it to `test`, and a build under that name bundles the development copy of React.
   dist = mkdtempSync(join(tmpdir(), 'studio-dist-'));
   execFileSync(join(STUDIO, 'node_modules/.bin/vite'), ['build', '--outDir', dist, '--emptyOutDir'], { cwd: STUDIO, stdio: 'pipe', env: { ...process.env, NODE_ENV: 'production' } });
 
-  site = await serveStudio();
+  learnDist = mkdtempSync(join(tmpdir(), 'learn-dist-'));
+  execFileSync(join(LEARN, 'node_modules/.bin/vite'), ['build', '--outDir', learnDist, '--emptyOutDir'], { cwd: LEARN, stdio: 'pipe', env: { ...process.env, NODE_ENV: 'production' } });
+
+  site = await serveBuild(dist);
+  learnSite = await serveBuild(learnDist);
   origin = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
-  app = await createApplication({ ...CONFIG, studioUrl: origin }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => new Date() }, identifiers: uuidFactory, mail, limiter: unlimited });
+  learnOrigin = `http://127.0.0.1:${(learnSite.address() as AddressInfo).port}`;
+  app = await createApplication({ ...CONFIG, studioUrl: origin, publicUrl: learnOrigin }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => new Date() }, identifiers: uuidFactory, mail, limiter: unlimited });
   await serveOnLoopback(app);
   apiPort = (app.getHttpServer().address() as AddressInfo).port;
 
@@ -88,13 +101,17 @@ beforeAll(async () => {
   if (executablePath === undefined) throw new Error(`no Chrome found; looked in ${CHROMES.join(', ')} (set CHROME_PATH). This test needs a real browser and does not skip without one.`);
   browser = await chromium.launch({ executablePath, headless: true, args: process.env['CI'] === undefined ? [] : ['--no-sandbox', '--disable-dev-shm-usage'] });
   if (SHOTS !== undefined) mkdirSync(SHOTS, { recursive: true });
-}, 180_000);
+}, 300_000);
 
 afterAll(async () => {
   await browser?.close();
   await new Promise((done) => site?.close(done));
+  await new Promise((done) => learnSite?.close(done));
   await app?.close();
   rmSync(dist, { recursive: true, force: true });
+  rmSync(learnDist, { recursive: true, force: true });
+  // practice deliveries are in a ledger the down-migration will not drop
+  await database?.pool.query('TRUNCATE assessment.exposure_ledger_entry, assessment.slot_check, assessment.response_event, assessment.attempt_slot, assessment.attempt CASCADE');
   await database?.revertMigrations();
   await database?.close();
 }, 60_000);
@@ -146,137 +163,281 @@ async function signIn(page: Page, who: Person): Promise<void> {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-const NO_CODES = /[A-Z]{3,}_[A-Z]{3,}|\b[0-9a-f]{8}-[0-9a-f]{4}-/u;
+const NO_CODES = /[A-Z]{3,}_[A-Z]{3,}|\b[0-9a-f]{8}-[0-9a-f]{4}-|\bR-\d+|\bD\d{2,}\b/u;
+const STEM_ONE = 'A block slides down a frictionless ramp, so that $a = g \\sin\\theta$.';
+const STEM_ONE_FIXED = 'A block slides down a frictionless ramp that slopes at angle θ, so that $a = g \\sin\\theta$.';
+const STEM_TWO = 'A stone falls from rest for 2 seconds. Taking g as 9.8, how fast is it going, in metres per second?';
 
-describe('a teacher writes a question in the Studio, and it comes back for changes and goes again', () => {
-  it('is done by people who were given only what an administrator gave them, in a browser', async () => {
-    const [admin, author, reviewer, nobody] = (await Promise.all(['admin', 'author', 'reviewer', 'learner'].map(signUp))) as [Person, Person, Person, Person];
+/** What an administrator gives a person on the People page, behind the password step the first time it is asked for. */
+async function give(page: Page, who: Person, role: string, subject?: string): Promise<void> {
+  await page.getByLabel('Email of the person').fill(who.email);
+  await page.getByRole('combobox', { name: 'Role' }).selectOption({ label: role });
+  if (subject !== undefined) await page.getByRole('checkbox', { name: subject }).check();
+  await page.getByRole('button', { name: 'Give the role' }).click();
+  const password = page.getByLabel('Your password');
+  if (await password.waitFor({ timeout: 2_500 }).then(() => true, () => false)) {
+    await password.fill(PASSWORD);
+    await page.getByRole('button', { name: 'Go on' }).click();
+  }
+  await expect.poll(async () => page.getByRole('list', { name: `Roles of ${who.email}` }).innerText(), { timeout: 15_000 }).toContain(role);
+  if (subject !== undefined) await page.getByRole('list', { name: `Subjects of ${who.email}` }).getByText(subject).waitFor();
+}
+
+/** Fills the whole form of a four-option question, top to bottom, the way a teacher would. */
+async function writeFourOptions(page: Page): Promise<void> {
+  await page.getByRole('form', { name: 'Write a question' }).waitFor();
+  await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
+  await page.getByLabel('Question', { exact: true }).fill(STEM_ONE);
+  await page.getByLabel(/In words, for someone who cannot see/u).fill('a equals g times sine theta');
+  for (const [n, text] of ['g', 'g sin θ', 'g cos θ', 'zero'].entries()) await page.getByLabel(`Option ${n + 1}`, { exact: true }).fill(text);
+  await page.getByLabel('Option 2 is the right one').check();
+  await page.getByLabel('Why might a student choose option 1?', { exact: true }).fill('Forgot that the ramp takes part of the weight.');
+  await page.getByLabel('Step 1', { exact: true }).fill('Only the component of the weight along the ramp accelerates the block.');
+  await page.getByLabel('My own work').check();
+}
+
+async function writeNumber(page: Page): Promise<void> {
+  await page.getByRole('form', { name: 'Write a question' }).waitFor();
+  await page.getByLabel('The answer is a number').check();
+  await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
+  await page.getByLabel('Question', { exact: true }).fill(STEM_TWO);
+  await page.getByLabel('The right answer, as a number').fill('19.6');
+  await page.getByLabel('How far off may a student be?').fill('0.1');
+  await page.getByLabel('Unit, if there is one').fill('m/s');
+  await page.getByLabel('Step 1', { exact: true }).fill('The speed is g times t, which is 9.8 times 2.');
+  await page.getByLabel('My own work').check();
+}
+
+const sendFromWrite = async (page: Page): Promise<void> => {
+  await page.getByText('Saved to your account.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Send for review' }).click();
+  await page.getByText(/waiting for a reviewer/u).waitFor();
+};
+
+describe('the whole path of a question, in a browser, through both apps as they are built', () => {
+  it('goes from three roles given, to a question written, reviewed, mended, approved and published, to a student reading its solution', async () => {
+    const [admin, author, reviewer, operator, student] = (await Promise.all(['admin', 'author', 'reviewer', 'operator', 'student'].map(signUp))) as [Person, Person, Person, Person, Person];
     const lines: string[] = [];
     expect(await bootstrapAdmin([admin.email], () => ({ ok: true as const, value: { databaseUrl: DATABASE_URL } }), (line) => void lines.push(line))).toBe(0);
-    // the reviewer is given what they hold through the administrator's routes: the Studio has no screen for them until reviewing is built
-    expect((await http().post('/v1/identity/step-up').set(authOf(admin)).send({ password: PASSWORD })).status).toBe(200);
-    expect((await http().post('/v1/identity/roles/assign').set(authOf(admin)).send({ email: reviewer.email, role: 'reviewer' })).status).toBe(200);
-    expect((await http().post('/v1/identity/subjects/assign').set(authOf(admin)).send({ email: reviewer.email, subject: 'physics' })).status).toBe(200);
+    const asAuthor = authOf(author);
 
-    // ---- the administrator gives a person Author and physics, behind the password step ----
+    // ---- the administrator gives three people their roles, on the People page ----
     const boss = await newPerson();
     await signIn(boss.page, admin);
     await boss.page.getByRole('heading', { name: 'People' }).or(boss.page.getByRole('region', { name: 'People' })).first().waitFor();
-    await boss.page.getByLabel('Email of the person').fill(author.email);
-    await boss.page.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Author' });
-    await boss.page.getByRole('checkbox', { name: 'Physics' }).check();
-    await boss.page.getByRole('button', { name: 'Give the role' }).click();
-    await boss.page.getByLabel('Your password').fill(PASSWORD);
-    await boss.page.getByRole('button', { name: 'Go on' }).click();
-    await expect.poll(async () => boss.page.getByRole('list', { name: `Roles of ${author.email}` }).innerText(), { timeout: 15_000 }).toContain('Author');
-    expect(await boss.page.getByRole('list', { name: `Subjects of ${author.email}` }).innerText()).toContain('Physics');
+    await give(boss.page, author, 'Author', 'Physics');
+    await give(boss.page, reviewer, 'Reviewer', 'Physics');
+    await give(boss.page, operator, 'Content operations');
     await scan(boss.page, 'people');
     await boss.context.close();
 
-    // ---- a person with no role in the Studio, and a reviewer, are told so in a sentence ----
-    for (const [who, name] of [[reviewer, 'reviewer'], [nobody, 'learner']] as const) {
-      const other = await newPerson();
-      await signIn(other.page, who);
-      await other.page.getByRole('heading', { level: 1 }).waitFor();
-      expect(await other.page.locator('a[href]').count(), `${name} is offered no link`).toBe(0);
-      await scan(other.page, `nothing-to-open-${name}`);
-      await other.context.close();
-    }
+    // a person with no role in the Studio is told so in a sentence
+    const nobody = await newPerson();
+    await signIn(nobody.page, student);
+    await nobody.page.getByRole('heading', { level: 1 }).waitFor();
+    expect(await nobody.page.locator('a[href]').count()).toBe(0);
+    await scan(nobody.page, 'nothing-to-open');
+    await nobody.context.close();
 
-    // ---- the author signs in and lands on Write ----
+    // ---- the author writes a four-option question with an equation in a sentence, closes the tab, and comes back ----
     const teacher = await newPerson();
     let page = teacher.page;
     await signIn(page, author);
     await page.getByRole('form', { name: 'Write a question' }).waitFor();
     expect(new URL(page.url()).pathname).toBe('/write');
     await scan(page, 'write-blank');
-
     await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
-    await page.getByLabel('Question', { exact: true }).fill('A block slides down a frictionless ramp, so that $a = g \\sin\\theta$.');
+    await page.getByLabel('Question', { exact: true }).fill(STEM_ONE);
     await page.getByLabel(/In words, for someone who cannot see/u).fill('a equals g times sine theta');
-
-    // closed before it could be kept in the account: what was typed is still there
     await page.waitForFunction(() => Object.keys(window.localStorage).some((key) => key.startsWith('qb-write:')));
     await page.close();
     page = await teacher.context.newPage();
     await page.goto(`${origin}/write`);
     await page.getByText('Picked up where you left off').waitFor();
-    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toBe('A block slides down a frictionless ramp, so that $a = g \\sin\\theta$.');
+    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toBe(STEM_ONE);
     expect(await page.getByLabel(/In words, for someone who cannot see/u).inputValue()).toBe('a equals g times sine theta');
-
-    // the rest, in a teacher's order
-    for (const [n, text] of ['g', 'g sin θ', 'g cos θ', 'zero'].entries()) await page.getByLabel(`Option ${n + 1}`, { exact: true }).fill(text);
-    await page.getByLabel('Option 2 is the right one').check();
-    await page.getByLabel('Why might a student choose option 1?', { exact: true }).fill('Forgot that the ramp takes part of the weight.');
-    await page.getByLabel('Step 1', { exact: true }).fill('Only the component of the weight along the ramp accelerates the block.');
-    // Send is refused while the source is missing, and says so beside its field, in words
-    await page.getByRole('button', { name: 'Send for review' }).click();
-    await page.getByText('Say where the question came from.').first().waitFor();
-    await page.getByLabel('My own work').check();
+    await writeFourOptions(page);
     await page.getByText('Saved to your account.', { exact: true }).waitFor();
+    // the address now carries the question, so that a reload finds it
+    await page.waitForURL(/\?question=[0-9a-f-]{36}/u);
+    const firstId = new URL(page.url()).searchParams.get('question') as string;
+    await page.reload();
+    await page.getByRole('form', { name: 'Write a question' }).waitFor();
+    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toBe(STEM_ONE);
     await scan(page, 'write-filled');
 
-    // closed again, once it is in the account: it is found in My questions, as a draft, and opened from there
-    await page.close();
-    page = await teacher.context.newPage();
-    await page.goto(`${origin}/my-questions`);
-    await page.getByText('Draft', { exact: true }).waitFor();
-    await page.getByRole('button', { name: /Keep writing/u }).click();
-    await page.getByRole('form', { name: 'Write a question' }).waitFor();
-    expect(await page.getByLabel('Question', { exact: true }).inputValue()).toContain('$a = g \\sin\\theta$');
-    expect(await page.getByLabel('Step 1', { exact: true }).inputValue()).toContain('component of the weight');
-    const itemId = new URL(page.url()).searchParams.get('question') as string;
-    expect(itemId).toMatch(/^[0-9a-f-]{36}$/u);
+    // a broken equation is named beside its box as it is typed, and nothing is lost by it
+    await page.getByLabel('Step 1', { exact: true }).press('End');
+    await page.getByLabel('Step 1', { exact: true }).pressSequentially(' See $\\frac{1}{$.');
+    await page.getByText(/This equation cannot be drawn/u).waitFor();
     await page.getByRole('button', { name: 'Send for review' }).click();
-    await page.getByText(/waiting for a reviewer/u).waitFor();
+    await page.getByRole('alert', { name: 'Still to do' }).waitFor();
+    await scan(page, 'write-broken-equation');
+    await page.getByLabel('Step 1', { exact: true }).fill('Only the component of the weight along the ramp accelerates the block.');
+    await sendFromWrite(page);
 
+    // ---- and a number question ----
     await page.getByRole('button', { name: 'See my questions' }).click();
     await page.getByText('Waiting for review', { exact: true }).waitFor();
     await scan(page, 'my-questions-waiting');
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await writeNumber(page);
+    await sendFromWrite(page);
+    await page.getByRole('button', { name: 'See my questions' }).click();
+    await page.getByText('Waiting for review', { exact: true }).nth(1).waitFor();
 
-    // ---- a reviewer asks for changes, through the API ----
-    const reviewing = await http().post('/v1/identity/login').send({ email: reviewer.email, password: PASSWORD });
-    const asReviewer = { Authorization: `Bearer ${reviewing.body.sessionToken as string}` };
-    const asAuthor = { Authorization: `Bearer ${(await http().post('/v1/identity/login').send({ email: author.email, password: PASSWORD })).body.sessionToken as string}` };
-    const mine = await http().get(`/v1/authoring/questions?authorId=${author.userId}`).set(asAuthor);
-    const itemVersionId = mine.body.questions[0].question.versions[0].versionId as string;
-    expect((await http().post('/v1/authoring/review/assignments').set(asReviewer).send({ subject: 'physics' })).status).toBe(201);
-    const asked = await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(asReviewer).send({ itemVersionId, outcome: 'request_changes', reasonCode: 'AMBIGUOUS_STEM', justification: 'Say which way the ramp slopes.', candidatesShownIds: [] });
-    expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+    // ---- the reviewer, in the Studio: asks for changes on the first, and comes back to the same question after closing the tab ----
+    const checking = await newPerson();
+    let rpage = checking.page;
+    await signIn(rpage, reviewer);
+    await rpage.getByRole('button', { name: 'Review the next question' }).waitFor();
+    expect(new URL(rpage.url()).pathname).toBe('/review');
+    await scan(rpage, 'review-start');
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    const student0 = rpage.getByRole('region', { name: 'The question as a student sees it' });
+    await student0.waitFor();
+    expect(await student0.innerText()).toContain('A block slides down a frictionless ramp');
+    expect(await student0.locator('math').count()).toBeGreaterThan(0);
+    await rpage.getByRole('heading', { name: 'The right answer' }).waitFor();
+    await rpage.getByText('Only the component of the weight along the ramp accelerates the block.').waitFor();
+    await rpage.getByText('Forgot that the ramp takes part of the weight.').waitFor();
+    await rpage.getByText('The author’s own work.').waitFor();
+    expect(await rpage.locator('main').innerText()).not.toMatch(NO_CODES);
+    await scan(rpage, 'review-question');
 
-    // ---- the author sees the comment, in words, and fixes the same question ----
+    // closed and come back: the same question is held for them
+    await rpage.close();
+    rpage = await checking.context.newPage();
+    await rpage.goto(`${origin}/review`);
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    await rpage.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
+    expect(await rpage.getByRole('region', { name: 'The question as a student sees it' }).innerText()).toContain('A block slides down a frictionless ramp');
+
+    // not accepting, or asking for changes, needs a reason and a comment; nothing is sent without them
+    await rpage.getByLabel('Ask the author for changes').check();
+    await rpage.getByRole('button', { name: 'Send back to the author' }).click();
+    await rpage.getByRole('alert').getByText('Choose the reason.').waitFor();
+    expect(await rpage.getByLabel('Why?').locator('option').allInnerTexts()).not.toContain('It is outside the syllabus.');
+    await scan(rpage, 'review-deciding');
+    await rpage.getByLabel('Why?').selectOption('AMBIGUOUS_STEM');
+    await rpage.getByLabel('Your comment for the author').fill('Say which way the ramp slopes.');
+    await rpage.getByRole('button', { name: 'Send back to the author' }).click();
+    await rpage.getByText('Sent back to the author with your reason and comment.').waitFor();
+    await scan(rpage, 'review-decided');
+
+    // the number question: approved
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    const second = rpage.getByRole('region', { name: 'The question as a student sees it' });
+    await second.waitFor();
+    expect(await second.innerText()).toContain('A stone falls from rest');
+    expect(await rpage.getByRole('heading', { name: 'The right answer' }).locator('xpath=following-sibling::p[1]').innerText()).toContain('19.6');
+    await rpage.getByLabel('Approve it').check();
+    await rpage.getByRole('button', { name: 'Approve' }).click();
+    await rpage.getByText(/Approved\./u).waitFor();
+
+    // ---- the author sees the reason in words, and mends the same question ----
     await page.reload();
     await page.getByText('Changes asked for', { exact: true }).waitFor();
     await page.getByText('Say which way the ramp slopes.').waitFor();
-    const list = (await page.locator('main, body').first().innerText());
-    expect(list).not.toMatch(NO_CODES);
+    await page.getByText('The question can be read two ways.').waitFor();
+    expect(await page.locator('main, body').first().innerText()).not.toMatch(NO_CODES);
     await scan(page, 'my-questions-changes-asked-for');
     await page.getByRole('button', { name: /Fix it/u }).click();
     await page.getByRole('region', { name: 'What the reviewer said' }).waitFor();
     expect(await page.getByRole('region', { name: 'What the reviewer said' }).innerText()).not.toMatch(NO_CODES);
-    await scan(page, 'write-fixing');
-    await page.getByLabel('Question', { exact: true }).fill('A block slides down a frictionless ramp that slopes at angle θ, so that $a = g \\sin\\theta$.');
+    await page.getByLabel('Question', { exact: true }).fill(STEM_ONE_FIXED);
     await page.getByText('Saved to your account.', { exact: true }).waitFor();
     await page.waitForTimeout(1_500);
-
-    // mended in place: the same question, and no second version of it
-    const after = await http().get(`/v1/authoring/items/${itemId}`).set(asAuthor);
+    const after = await http().get(`/v1/authoring/items/${firstId}`).set(asAuthor);
     expect(after.body.versions).toHaveLength(1);
     expect(JSON.stringify(after.body.versions[0].stem)).toContain('slopes at angle');
-
     await page.getByRole('button', { name: 'Send for review' }).click();
     await page.getByText(/waiting for a reviewer/u).waitFor();
-    await page.getByRole('button', { name: 'See my questions' }).click();
-    await page.getByText('Waiting for review', { exact: true }).waitFor();
-    expect(await page.locator('ul.qb-questions > li').count()).toBe(1);
-    const state = await http().get(`/v1/authoring/questions?authorId=${author.userId}`).set(asAuthor);
-    expect(state.body.questions.map((entry: { question: { itemId: string; lifecycleState: string } }) => [entry.question.itemId, entry.question.lifecycleState])).toEqual([[itemId, 'in_review']]);
 
-    // signing out takes what was being written off the computer: here, a second question begun and left
-    await page.getByRole('link', { name: 'Write' }).or(page.getByRole('button', { name: 'Write', exact: true })).first().click();
+    // ---- the reviewer approves it ----
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    await rpage.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
+    expect(await rpage.getByRole('region', { name: 'The question as a student sees it' }).innerText()).toContain('slopes at angle');
+    await rpage.getByLabel('Approve it').check();
+    await rpage.getByRole('button', { name: 'Approve' }).click();
+    await rpage.getByText(/Approved\./u).waitFor();
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    await rpage.getByText('Nothing is waiting for review in physics right now.').waitFor();
+    await scan(rpage, 'review-nothing-waiting');
+    await checking.context.close();
+
+    // ---- Content operations publishes both, typing the password ----
+    const ops = await newPerson();
+    await signIn(ops.page, operator);
+    await ops.page.getByRole('heading', { name: /Waiting to be published \(2\)/u }).waitFor();
+    expect(new URL(ops.page.url()).pathname).toBe('/publish');
+    await ops.page.getByRole('button', { name: /^Open: 1\./u }).click();
+    await ops.page.getByRole('region', { name: /^As a student sees it: 1\./u }).waitFor();
+    await ops.page.getByRole('heading', { name: 'The solution' }).waitFor();
+    expect(await ops.page.locator('main').innerText()).not.toMatch(NO_CODES);
+    await scan(ops.page, 'publish-open');
+    await ops.page.getByRole('button', { name: /^Publish: 1\./u }).click();
+    await ops.page.getByRole('form', { name: 'Password check' }).waitFor();
+    await scan(ops.page, 'publish-password');
+    await ops.page.getByLabel('Your password').fill(PASSWORD);
+    await ops.page.getByRole('button', { name: 'Go on' }).click();
+    await ops.page.getByText(/^Published: /u).waitFor();
+    await ops.page.getByRole('heading', { name: /Waiting to be published \(1\)/u }).waitFor();
+    await ops.page.getByRole('button', { name: /^Publish: 1\./u }).click();
+    await ops.page.getByText(/^Published: /u).waitFor();
+    await ops.page.getByText('Nothing is waiting to be published.').waitFor();
+    await scan(ops.page, 'publish-empty');
+    await ops.context.close();
+
+    // ---- a student is given them in practice, answers, and reads the solutions ----
+    const learner = await newPerson();
+    await learner.page.goto(learnOrigin);
+    await learner.page.getByLabel('Email address').fill(student.email);
+    await learner.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await learner.page.getByRole('button', { name: 'Sign in' }).click();
+    await learner.page.getByRole('link', { name: /Tell us about your exam/u }).click();
+    await learner.page.getByRole('form', { name: 'Your exam' }).waitFor();
+    await learner.page.getByRole('combobox').selectOption(`${syllabus.examCode}|${syllabus.academicYear}`);
+    await learner.page.getByRole('button', { name: 'Continue' }).click();
+    await learner.page.getByRole('form', { name: 'Your class' }).waitFor();
+    await learner.page.getByRole('radio', { name: 'Class 12' }).check();
+    await learner.page.getByRole('button', { name: 'Continue' }).click();
+    await learner.page.getByRole('form', { name: 'What you have studied' }).waitFor();
+    await learner.page.getByRole('checkbox', { name: 'Physics', exact: true }).check();
+    await learner.page.getByRole('button', { name: 'Continue' }).click();
+    await learner.page.getByRole('region', { name: 'Start with a check' }).waitFor();
+
+    const asStudent = authOf((await (async () => {
+      const login = await http().post('/v1/identity/login').send({ email: student.email, password: PASSWORD });
+      return { ...student, auth: `Bearer ${login.body.sessionToken as string}` };
+    })()));
+    const run = await http().post('/v1/assessment/practice-attempts').set(asStudent).set('Idempotency-Key', randomUUID()).send({ examProfileVersionId: syllabus.profileVersionId, selectionStrategy: 'filtered', scopeFilter: {}, difficultyBand: 'moderate', count: 2 });
+    expect(run.status, JSON.stringify(run.body)).toBe(201);
+    const attemptId = run.body.attempt.attemptId as string;
+    expect((await http().post(`/v1/assessment/attempts/${attemptId}/start`).set(asStudent)).status).toBe(200);
+    await learner.page.goto(`${learnOrigin}/?practice=${attemptId}`);
+    const solutions: string[] = [];
+    for (let ordinal = 1; ordinal <= 2; ordinal += 1) {
+      if (ordinal > 1) await learner.page.getByRole('button', { name: new RegExp(`^Question ${ordinal}(,|$)`, 'u') }).click();
+      const question = learner.page.getByRole('region', { name: `Question ${ordinal}` });
+      await question.waitFor();
+      if ((await question.getByRole('radio').count()) > 0) await question.getByRole('radio').nth(1).check();
+      else await question.getByRole('textbox').fill('19.6');
+      await learner.page.getByRole('button', { name: 'Check answer' }).click();
+      const after = learner.page.getByRole('region', { name: 'After checking' });
+      await after.waitFor();
+      await after.getByText('Loading the explanation…').waitFor({ state: 'detached' });
+      solutions.push(await after.innerText());
+    }
+    expect(solutions.join('\n')).toContain('Only the component of the weight along the ramp accelerates the block.');
+    expect(solutions.join('\n')).toContain('The speed is g times t, which is 9.8 times 2.');
+    await learner.context.close();
+
+    // ---- signing out takes what was being written off the computer, and asks first when it is not in the account ----
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('form', { name: 'Write a question' }).waitFor();
     await page.getByLabel('Question', { exact: true }).fill('Begun and left');
     await page.waitForFunction(() => Object.keys(window.localStorage).some((key) => key.startsWith('qb-write:')));
-    // words that are not in the account are not thrown away without asking
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('alertdialog', { name: 'Sign out' }).waitFor();
     await scan(page, 'sign-out-asks');
@@ -285,5 +446,5 @@ describe('a teacher writes a question in the Studio, and it comes back for chang
     expect(await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('qb-write:')))).toEqual([]);
     await scan(page, 'sign-in');
     await teacher.context.close();
-  }, 240_000);
+  }, 420_000);
 });

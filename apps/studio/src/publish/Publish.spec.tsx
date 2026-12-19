@@ -1,0 +1,110 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { accessibilityViolations } from '../testing/accessibility.js';
+import { approvedQuestion, memoryPublish } from '../testing/review-fakes.js';
+import { Publish } from './Publish.js';
+
+const two = [approvedQuestion('a', 'The oldest question.'), approvedQuestion('b', 'The newer question.')];
+
+describe('Publish', () => {
+  it('lists what is approved, oldest first, and says plainly when nothing is', async () => {
+    const { api, stepUp } = memoryPublish({ items: two });
+    const { unmount } = render(<Publish api={api} stepUp={stepUp} />);
+    const headings = await screen.findAllByRole('heading', { level: 3 });
+    expect(headings.map((one) => one.textContent)).toEqual(['1. The oldest question.', '2. The newer question.']);
+    unmount();
+    render(<Publish api={memoryPublish().api} stepUp={stepUp} />);
+    expect(await screen.findByText('Nothing is waiting to be published.')).toBeInTheDocument();
+  });
+
+  it('opens a question as a student sees it, with its answer and solution', async () => {
+    const user = userEvent.setup();
+    const { api, stepUp } = memoryPublish({ items: two });
+    render(<Publish api={api} stepUp={stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Open: 1. The oldest question.' }));
+    const student = await screen.findByRole('region', { name: 'As a student sees it: 1. The oldest question.' });
+    expect(student).toHaveTextContent('The oldest question.');
+    expect(await screen.findByText('Use v = gt.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The right answer' }).nextElementSibling).toHaveTextContent('Option 2');
+  });
+
+  it('asks for the password when it is needed, and then publishes the same question', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two, needPassword: true });
+    render(<Publish api={fake.api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Publish: 2. The newer question.' }));
+    const check = await screen.findByRole('form', { name: 'Password check' });
+    await user.type(within(check).getByLabelText('Your password'), 'wrong');
+    await user.click(within(check).getByRole('button', { name: 'Go on' }));
+    expect(await screen.findByText('That password is not right.')).toBeInTheDocument();
+    await user.clear(within(check).getByLabelText('Your password'));
+    await user.type(within(check).getByLabelText('Your password'), 'right');
+    await user.click(within(check).getByRole('button', { name: 'Go on' }));
+    expect(await screen.findByText('Published: The newer question.')).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.startsWith('publish'))).toEqual(['publish b', 'publish b']);
+    expect(screen.queryByRole('form', { name: 'Password check' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '2. The newer question.' })).toBeNull();
+  });
+
+  it('says a refusal as a sentence and keeps the question in the list', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two, refuseWith: new Error('The solution gives a different final answer from the one marked right, so it cannot be published.') });
+    render(<Publish api={fake.api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Publish: 1. The oldest question.' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot be published');
+    expect(screen.getByRole('heading', { name: '1. The oldest question.' })).toBeInTheDocument();
+  });
+
+  it('lets Content operations send an approved question back with a reason and a comment, so that none is left that can neither be published nor changed', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two });
+    render(<Publish api={fake.api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Send back to the author: 1. The oldest question.' }));
+    const form = screen.getByRole('form', { name: 'Send back: 1. The oldest question.' });
+    expect(within(form).queryByRole('option', { name: 'It is outside the syllabus.' })).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Send it back' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose the reason and write a comment');
+    await user.selectOptions(within(form).getByLabelText('Why?'), 'KEY_WRONG');
+    await user.type(within(form).getByLabelText('Your comment for the author'), 'Option 3 is right.');
+    await user.click(within(form).getByRole('button', { name: 'Send it back' }));
+    expect(await screen.findByText('Sent back to the author: The oldest question.')).toBeInTheDocument();
+    expect(fake.calls).toContain('sendBack a KEY_WRONG Option 3 is right.');
+  });
+
+  it('has nothing an accessibility check can find, with a question open and with the password asked for', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two, needPassword: true });
+    const { container } = render(<Publish api={fake.api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Open: 1. The oldest question.' }));
+    await user.click(screen.getByRole('button', { name: 'Publish: 1. The oldest question.' }));
+    await screen.findByRole('form', { name: 'Password check' });
+    expect(await accessibilityViolations(container)).toEqual([]);
+  });
+
+  it('publishes once however many times Publish is pressed, and checks the password once', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two });
+    let letGo: () => void = () => undefined;
+    const slow = { ...fake.api, publish: (...args: Parameters<typeof fake.api.publish>) => new Promise<void>((done) => { letGo = () => void fake.api.publish(...args).then(done); }) };
+    render(<Publish api={slow} stepUp={fake.stepUp} />);
+    await user.dblClick(await screen.findByRole('button', { name: 'Publish: 1. The oldest question.' }));
+    letGo();
+    expect(await screen.findByText('Published: The oldest question.')).toBeInTheDocument();
+    expect(fake.calls.filter((one) => one.startsWith('publish'))).toHaveLength(1);
+  });
+
+  it('checks the password once when Go on is pressed twice', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two, needPassword: true });
+    let checks = 0;
+    let letGo: () => void = () => undefined;
+    const stepUp = (password: string) => new Promise<void>((done) => { checks += 1; letGo = () => void fake.stepUp(password).then(done); });
+    render(<Publish api={fake.api} stepUp={stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Publish: 1. The oldest question.' }));
+    await user.type(await screen.findByLabelText('Your password'), 'right');
+    await user.dblClick(screen.getByRole('button', { name: 'Go on' }));
+    letGo();
+    await waitFor(() => expect(checks).toBe(1));
+  });
+});
