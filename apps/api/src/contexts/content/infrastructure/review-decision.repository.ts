@@ -127,6 +127,17 @@ export class PostgresReviewDecisionRepository implements ReviewDecisionRepositor
       if (!transitioned.ok) return transitioned;
     }
 
+    // A decision ends every live claim on the version it decides, whoever decided and whether or not they named the claim:
+    // otherwise the claim's holder is handed a question that is no longer in review, for the rest of the lease.
+    if (decision.ownerType === 'item_version') {
+      await client.query(
+        `UPDATE content.review_assignment
+            SET state = 'decided', decided_at = $1, aggregate_version = aggregate_version + 1
+          WHERE item_version_id = $2 AND state = 'claimed'`,
+        [decision.decidedAt, decision.ownerVersionId],
+      );
+    }
+
     return ok(decision);
   }
 

@@ -119,26 +119,27 @@ async function bringTogether(): Promise<Staff> {
   return { admin, author, reviewer, chemist, operator, student };
 }
 
-const sendIt = (staff: Staff, itemId: string) => http().post(`/v1/authoring/questions/${itemId}/review-submission`).set(authOf(staff.author)).send();
+const sendIt = (staff: Staff, itemId: string, by: Person = staff.author) => http().post(`/v1/authoring/questions/${itemId}/review-submission`).set(authOf(by)).send();
 
-async function writeAndSend(staff: Staff, options: { key?: string; send?: boolean } = {}): Promise<{ itemId: string; itemVersionId: string; solutionId: string; sent: Awaited<ReturnType<typeof sendIt>> | undefined }> {
+async function writeAndSend(staff: Staff, options: { key?: string; send?: boolean; by?: Person; subject?: string } = {}): Promise<{ itemId: string; itemVersionId: string; solutionId: string; sent: Awaited<ReturnType<typeof sendIt>> | undefined }> {
   const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
-  const created = await http().post('/v1/authoring/items').set(authOf(staff.author)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: tags, responseSpec: { ...QUESTION.content.responseSpec, correctOptionId: options.key ?? 'b' } } });
+  const by = options.by ?? staff.author;
+  const created = await http().post('/v1/authoring/items').set(authOf(by)).send({ ...QUESTION, content: { ...QUESTION.content, taxonomyTags: tags, responseSpec: { ...QUESTION.content.responseSpec, correctOptionId: options.key ?? 'b' } } });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const itemId = created.body.itemId as string;
   const itemVersionId = created.body.versions[0].versionId as string;
   const solution = await http()
     .post('/v1/authoring/solutions')
-    .set(authOf(staff.author))
+    .set(authOf(by))
     .send({
       itemId,
       targetItemVersionId: itemVersionId,
-      subject: 'physics',
+      subject: options.subject ?? 'physics',
       content: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: paragraph(SOLUTION_TEXT), conceptRefs: [] }] },
     });
   expect(solution.status, JSON.stringify(solution.body)).toBe(201);
   if (options.send === false) return { itemId, itemVersionId, solutionId: solution.body.solutionId as string, sent: undefined };
-  const sent = await sendIt(staff, itemId);
+  const sent = await sendIt(staff, itemId, by);
   return { itemId, itemVersionId, solutionId: solution.body.solutionId as string, sent };
 }
 
@@ -349,5 +350,51 @@ describe('what a real review needs and the first walk found missing', () => {
     expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(subjectless)).send(body)).status).toBe(403);
     expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(staff.chemist)).send(body)).status).toBe(403);
     expect((await http().post(`/v1/authoring/items/${itemId}/review-decisions`).set(authOf(staff.reviewer)).send(body)).status).toBe(200);
+  });
+});
+
+describe('a decision ends the claim on the question it decides', () => {
+  /** Its own subject, so nothing another test left waiting can be what the reviewer is handed. */
+  async function aSubjectOfItsOwn(staff: Staff): Promise<{ author: Person; reviewer: Person }> {
+    const [author, reviewer] = await Promise.all([signUp('maths-author'), signUp('maths-reviewer')]);
+    await typeThePasswordAgain(staff.admin);
+    for (const [who, role] of [[author, 'author'], [reviewer, 'reviewer']] as const) expect((await give(staff.admin, who, role)).status).toBe(200);
+    for (const who of [author, reviewer]) expect((await giveSubject(staff.admin, who, 'mathematics')).status).toBe(200);
+    return { author, reviewer };
+  }
+  const claim = (who: Person) => http().post('/v1/authoring/review/assignments').set(authOf(who)).send({ subject: 'mathematics' });
+  const approve = (who: Person, itemId: string, itemVersionId: string) => http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(who)).send({ itemVersionId, outcome: 'approve', candidatesShownIds: [] });
+
+  it('does not give a reviewer back a question they approved without naming their claim, while another waits', async () => {
+    const staff = await staffed();
+    const { author, reviewer } = await aSubjectOfItsOwn(staff);
+    const first = await writeAndSend(staff, { by: author, subject: 'mathematics' });
+    expect(first.sent?.status, JSON.stringify(first.sent?.body)).toBe(200);
+    const held = await claim(reviewer);
+    expect([held.status, held.body.itemVersionId]).toEqual([201, first.itemVersionId]);
+
+    expect((await approve(reviewer, first.itemId, first.itemVersionId)).status).toBe(200);
+    const second = await writeAndSend(staff, { by: author, subject: 'mathematics' });
+    expect(second.sent?.status).toBe(200);
+
+    const next = await claim(reviewer);
+    expect([next.status, next.body.itemVersionId]).toEqual([201, second.itemVersionId]);
+  });
+
+  it('does the same when Content Operations decides a question that a reviewer holds', async () => {
+    const staff = await staffed();
+    const { author, reviewer } = await aSubjectOfItsOwn(staff);
+    const first = await writeAndSend(staff, { by: author, subject: 'mathematics' });
+    expect((await claim(reviewer)).body.itemVersionId).toBe(first.itemVersionId);
+
+    await typeThePasswordAgain(staff.admin);
+    expect((await give(staff.admin, staff.operator, 'content_ops')).status).toBe(200);
+    const decided = await approve(staff.operator, first.itemId, first.itemVersionId);
+    expect(decided.status, JSON.stringify(decided.body)).toBe(200);
+
+    const nothing = await claim(reviewer);
+    expect(nothing.status).toBe(404);
+    const second = await writeAndSend(staff, { by: author, subject: 'mathematics' });
+    expect((await claim(reviewer)).body.itemVersionId).toBe(second.itemVersionId);
   });
 });

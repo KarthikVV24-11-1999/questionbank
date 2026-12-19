@@ -443,7 +443,9 @@ export class PostgresReviewAssignmentRepository implements ReviewAssignmentRepos
   async findLiveClaimBy(reviewerId: string, subject: string, now: string): Promise<Result<ReviewAssignment | undefined, RepositoryError>> {
     try {
       const found = await this.#pool.query<AssignmentRow>(
-        `${SELECT} WHERE reviewer_id = $1 AND subject = $2 AND state = 'claimed' AND lease_expires_at > $3 ORDER BY claimed_at LIMIT 1`,
+        `${SELECT} ra WHERE ra.reviewer_id = $1 AND ra.subject = $2 AND ra.state = 'claimed' AND ra.lease_expires_at > $3
+            AND EXISTS (SELECT 1 FROM content.item i WHERE i.item_id = ra.item_id AND i.lifecycle_state = 'in_review')
+          ORDER BY ra.claimed_at LIMIT 1`,
         [reviewerId, subject, now],
       );
       return ok(found.rowCount === 0 ? undefined : this.#hydrate(found.rows[0]!));
