@@ -1,0 +1,135 @@
+/*
+ * Studio's own styles, drawn over the shared theme (`@questionbank/theme`), which `main.tsx` imports first. Desktop only: the shell refuses a window under 1280 px, so nothing here is drawn
+ * smaller. Calm and keyboard first: one column of work beside a plain list of places, a focus ring that is always visible, and no motion beyond the theme's own fade.
+ * Only the theme's properties are used; a colour is never named here.
+ */
+
+body {
+  min-height: 100vh;
+}
+
+.qb-studio-shell {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.qb-studio-sidebar {
+  padding: var(--qb-space-300) var(--qb-space-200);
+  background: var(--qb-color-surface-raised);
+  border-right: 1px solid var(--qb-color-border-subtle);
+}
+.qb-studio-sidebar ul {
+  display: grid;
+  gap: var(--qb-space-050);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-studio-sidebar button {
+  justify-content: flex-start;
+  width: 100%;
+  border-color: transparent;
+  color: var(--qb-color-text-primary);
+  font-weight: 400;
+  text-align: left;
+}
+.qb-studio-sidebar button[aria-current='page'] {
+  border-color: var(--qb-color-accent);
+  color: var(--qb-color-accent);
+  font-weight: 600;
+}
+.qb-studio-sidebar__pending {
+  display: block;
+  padding: 0 var(--qb-space-200);
+  color: var(--qb-color-text-muted);
+  font-size: var(--qb-font-size-100);
+}
+
+.qb-studio-main {
+  width: 100%;
+  max-width: 64rem;
+  padding: var(--qb-space-300) var(--qb-space-400) var(--qb-space-400);
+}
+.qb-studio-account {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--qb-space-100);
+}
+.qb-studio-main h1:focus {
+  outline: none;
+}
+
+.qb-studio-access {
+  width: 100%;
+  max-width: 28rem;
+  margin: var(--qb-space-400) auto;
+  padding: var(--qb-page-pad);
+}
+.qb-studio-access label {
+  display: block;
+  margin-top: var(--qb-space-200);
+  font-weight: 600;
+}
+.qb-studio-access input {
+  margin-top: var(--qb-space-050);
+}
+.qb-studio-access button[type='submit'] {
+  margin-top: var(--qb-space-300);
+}
+[role='status'] {
+  padding: var(--qb-page-pad);
+  color: var(--qb-color-text-muted);
+}
+
+.qb-viewport-gate {
+  max-width: 32rem;
+  margin: var(--qb-space-400) auto;
+  padding: var(--qb-page-pad);
+}
+
+.qb-command-palette {
+  position: fixed;
+  top: 12vh;
+  left: 50%;
+  z-index: 10;
+  width: 28rem;
+  max-width: calc(100vw - 2rem);
+  padding: var(--qb-space-200);
+  transform: translateX(-50%);
+  background: var(--qb-color-surface-raised);
+  border: 1px solid var(--qb-color-control-border);
+  border-radius: var(--qb-radius-200);
+}
+.qb-command-palette ul {
+  display: grid;
+  gap: var(--qb-space-050);
+  margin: var(--qb-space-100) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-command-palette label {
+  font-weight: 600;
+}
+.qb-command-palette button {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: transparent;
+  color: var(--qb-color-text-primary);
+  font-weight: 400;
+}
+
+/* a table of people or of questions: quiet rules, the heading row set apart */
+.qb-studio-main table {
+  width: 100%;
+  margin-bottom: var(--qb-space-300);
+}
+.qb-studio-main th {
+  color: var(--qb-color-text-muted);
+  font-size: var(--qb-font-size-100);
+  font-weight: 600;
+}
+.qb-studio-main td button,
+.qb-studio-main td .qb-button {
+  min-height: 2rem;
+}

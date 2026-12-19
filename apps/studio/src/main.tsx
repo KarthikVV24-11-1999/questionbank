@@ -1,3 +1,5 @@
+import '@questionbank/theme/theme.css';
+import './studio.css';
 import { StrictMode, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@questionbank/contracts/client';

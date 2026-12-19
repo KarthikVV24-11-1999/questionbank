@@ -161,7 +161,7 @@ describe('F24 — no colour literal outside the token layer (§9 rule 16, M0-18)
       expect(violations).toEqual([]);
       // non-vacuous: it must have read the learner app's own stylesheet and page
       expect(scannedFiles).toBeGreaterThanOrEqual(2);
-      const read = checkNoColorLiterals(REPO_ROOT, { include: [], styleInclude: ['apps/learn/src/theme.css', 'apps/learn/index.html'] });
+      const read = checkNoColorLiterals(REPO_ROOT, { include: [], styleInclude: ['packages/theme/theme.css', 'apps/learn/index.html'] });
       expect(read.scannedFiles).toBe(2);
     });
 

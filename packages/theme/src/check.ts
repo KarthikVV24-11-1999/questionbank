@@ -2,9 +2,12 @@
  * Whether every `--qb-` custom property the app uses has a value in the theme, in light and in dark (Track Q). An undefined property is not an error in a browser: the declaration that names it is
  * dropped, and what shows is the browser's default. That is how the app stayed unstyled for as long as it did, so it is a check of its own.
  *
- * The theme is the block of `theme.css` between its two markers. A property is defined in light where the block declares it outside the dark `@media` query, and in dark where the query declares it, or where
+ * The theme is the block of the shared `theme.css` between its two markers. A property is defined in light where the block declares it outside the dark `@media` query, and in dark where the query declares it, or where
  * light declares it as another property (`--qb-color-feedback-warning` is `--qb-color-wrong`, which has both). A property that is not a colour needs no dark value: a size is the same in the dark.
  */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
 export const THEME_BEGIN = 'THEME BEGIN';
 export const THEME_END = 'THEME END';
 
@@ -66,4 +69,21 @@ export function checkTheme(stylesheet: string, used: ReadonlySet<string>): Theme
     light,
     dark,
   };
+}
+
+/** The stylesheets and sources under a directory that can name a custom property: not their specs, and not the test support. */
+export function sourcesUnder(directory: string): string[] {
+  return readdirSync(directory).flatMap((entry) => {
+    const path = join(directory, entry);
+    if (entry === 'node_modules' || entry === 'testing') return [];
+    if (statSync(path).isDirectory()) return sourcesUnder(path);
+    return /\.(?:tsx?|css)$/u.test(entry) && !/\.spec\.tsx?$/u.test(entry) ? [path] : [];
+  });
+}
+
+/** Every custom property that the given directories and pages use. */
+export function propertiesUsedBy(directories: readonly string[], pages: readonly string[]): Set<string> {
+  const used = new Set<string>();
+  for (const file of [...directories.flatMap(sourcesUnder), ...pages]) for (const name of propertiesUsed(readFileSync(file, 'utf8'))) used.add(name);
+  return used;
 }

@@ -170,9 +170,9 @@ export function checkNoColorLiterals(
 }
 
 /** The stylesheets and pages the colour rule reads, beyond the sources: a directory is walked for `.css`, and an `index.html` is read for its `<style>`. */
-export const STYLE_INCLUDES = ['apps/learn/src', 'apps/learn/index.html', 'apps/studio/src', 'apps/studio/index.html', 'packages/content-renderer/src'] as const;
+export const STYLE_INCLUDES = ['apps/learn/src', 'apps/learn/index.html', 'apps/studio/src', 'apps/studio/index.html', 'packages/theme', 'packages/content-renderer/src'] as const;
 
-/** The one place a stylesheet may name a colour: between these two comments, which is where the theme's values are (`apps/learn/src/theme.css`). */
+/** The one place a stylesheet may name a colour: between these two comments, which is where the theme's values are (`packages/theme/theme.css`). */
 export const THEME_BEGIN = 'THEME BEGIN';
 export const THEME_END = 'THEME END';
 

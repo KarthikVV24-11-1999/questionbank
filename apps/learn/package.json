@@ -13,6 +13,7 @@
     "@questionbank/attempt-engine": "workspace:*",
     "@questionbank/content-renderer": "workspace:*",
     "@questionbank/contracts": "workspace:*",
+    "@questionbank/theme": "workspace:*",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.4.3"

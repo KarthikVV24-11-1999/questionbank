@@ -131,6 +131,9 @@ importers:
       '@questionbank/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@questionbank/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       react:
         specifier: ^19.1.0
         version: 19.2.8
@@ -195,6 +198,9 @@ importers:
       '@questionbank/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@questionbank/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       react:
         specifier: ^19.1.0
         version: 19.2.8
@@ -331,6 +337,18 @@ importers:
         version: 2.9.0
 
   packages/domain-types:
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.1
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7(@types/node@22.20.1)(jsdom@25.0.1)(lightningcss@1.33.0)(yaml@2.9.0)
+
+  packages/theme:
     devDependencies:
       '@types/node':
         specifier: ^22
