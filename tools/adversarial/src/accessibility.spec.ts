@@ -270,7 +270,14 @@ async function answer(route: Route, answers: Readonly<Record<string, Answer>>): 
 
 async function violations(page: Page): Promise<string[]> {
   // a screen fades in over a tenth of a second (Track Q); axe reads the colours of what it is shown, so it is shown what a person sees once it has settled
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+  // A screen that changes state (a failing server's message replacing "loading") is drawn again and fades in again, after the first fade has finished: so wait, look again, and go on only when nothing is moving.
+  await page.evaluate(async () => {
+    for (let looks = 0; looks < 20; looks += 1) {
+      await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (document.getAnimations().length === 0) return;
+    }
+  });
   await page.addScriptTag({ path: AXE });
   const result = await page.evaluate(async (tags) => {
     const axe = (window as unknown as { axe: { run(context: Document, options: object): Promise<{ violations: Array<{ id: string; help: string; nodes: Array<{ target: unknown[]; failureSummary?: string }> }>; passes: unknown[] }> } }).axe;
@@ -494,7 +501,14 @@ describe('nothing touches, measured', () => {
     await page.goto(`${server.origin}${screen.path}`);
     if (screen.practice === true) await page.getByRole('region', { name: 'Question 1' }).waitFor();
     await screen.ready(page);
-    await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+    // A screen that changes state (a failing server's message replacing "loading") is drawn again and fades in again, after the first fade has finished: so wait, look again, and go on only when nothing is moving.
+  await page.evaluate(async () => {
+    for (let looks = 0; looks < 20; looks += 1) {
+      await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (document.getAnimations().length === 0) return;
+    }
+  });
     return { page, run };
   };
   const box = async (locator: ReturnType<Page['locator']>) => (await locator.first().boundingBox())!;
