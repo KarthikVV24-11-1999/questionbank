@@ -171,7 +171,7 @@ describe('the page a teacher writes a question on', () => {
     await user.click(screen.getByLabelText('Question'));
     await user.paste('Find $\\frac{1}{2}mv^2$ now.');
     const words = screen.getByLabelText(/In words, for someone who cannot see/u);
-    expect(words).toHaveValue('1 over 2 mv to the power 2');
+    expect(words).toHaveValue('1 over 2 m v squared');
     await user.clear(words);
     await user.type(words, 'kinetic energy');
     await fillIn(user);

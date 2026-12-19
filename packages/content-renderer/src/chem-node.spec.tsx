@@ -44,12 +44,12 @@ describe('each notation class renders through the MathML pipeline', () => {
     const result = chemToMathML('SO4^2-');
     expect(result.ok && result.mathml).toContain('<msubsup>');
     expect(result.ok && result.mathml).toContain('<mn>4</mn>');
-    expect(result.ok && result.mathml).toContain('<mo>2-</mo>');
+    expect(result.ok && result.mathml).toContain('<mo>2−</mo>');
   });
 
   it('accepts the braced charge form as well', () => {
     const result = chemToMathML('SO4^{2-}');
-    expect(result.ok && result.mathml).toContain('<mo>2-</mo>');
+    expect(result.ok && result.mathml).toContain('<mo>2−</mo>');
   });
 
   it('renders a stoichiometric coefficient as a number, not an element', () => {

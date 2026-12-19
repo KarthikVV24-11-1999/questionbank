@@ -1,6 +1,7 @@
 import { chemToMathML } from '@questionbank/content-renderer/chem-to-mathml';
 import type { Block, Inline } from '@questionbank/content-renderer/content-body';
 import { latexToMathML } from '@questionbank/content-renderer/latex-to-mathml';
+import { sayMathML } from './describe.js';
 
 /**
  * The words a teacher types for a question, an option or a step of a solution, and the document the server keeps, read in both directions.
@@ -68,7 +69,16 @@ function pieces(text: string): Piece[] & { unclosed?: boolean } {
       const block = text[at + 1] === '$';
       const fence = block ? '$$' : '$';
       let end = at + fence.length;
-      while (end < text.length && !(text.startsWith(fence, end) && text[end - 1] !== '\\')) end += 1;
+      if (block) {
+        while (end < text.length && !(text.startsWith(fence, end) && text[end - 1] !== '\\')) end += 1;
+      } else {
+        // A closing dollar sign never follows a space and never comes before a digit, so that "it costs $5 and $10" is a price and not an equation. A dollar sign met on the
+        // way that cannot close is not skipped: an equation does not hold one, so the one that opened has nothing to close it.
+        while (end < text.length && !(text[end] === '$' && text[end - 1] !== '\\')) end += 1;
+        const before = text[end - 1] ?? ' ';
+        const after = text[end + 1] ?? ' ';
+        if (/\s/u.test(text[at + 1] ?? ' ') || /\s/u.test(before) || /[0-9]/u.test(after)) end = text.length;
+      }
       if (end < text.length) {
         const raw = text.slice(at + fence.length, end);
         if (raw.trim().length > 0) {
@@ -100,28 +110,15 @@ export function findEquations(text: string): Equation[] {
   return list;
 }
 
-const NAMES: Readonly<Record<string, string>> = { sin: 'sine', cos: 'cosine', tan: 'tangent', log: 'log', ln: 'natural log', theta: 'theta', alpha: 'alpha', beta: 'beta', gamma: 'gamma', delta: 'delta', Delta: 'delta', lambda: 'lambda', mu: 'mu', omega: 'omega', Omega: 'omega', pi: 'pi', rho: 'rho', sigma: 'sigma', phi: 'phi', epsilon: 'epsilon', cdot: 'times', times: 'times', pm: 'plus or minus', leq: 'is at most', geq: 'is at least', infty: 'infinity', vec: 'vector', hbar: 'h bar' };
-
 /** A first reading of an equation in words, for the teacher to correct: a student who cannot see it is read this. */
 export function describeEquation(equation: Pick<Equation, 'kind' | 'source'>): string {
-  if (equation.kind === 'chem') return `the chemical formula ${equation.source}`;
-  let words = equation.source;
-  for (let again = 0; again < 4; again += 1) {
-    words = words.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/gu, ' $1 over $2 ').replace(/\\sqrt\{([^{}]*)\}/gu, ' square root of $1 ');
+  if (equation.kind === 'chem') {
+    const drawn = chemToMathML(equation.source);
+    const said = drawn.ok ? sayMathML(drawn.mathml, { chemistry: true }) : equation.source;
+    return `${/→|⇌|←|↔|⇒/u.test(drawn.ok ? drawn.mathml : '') ? 'the reaction' : 'the chemical formula'} ${said}`;
   }
-  words = words
-    .replace(/\^\{([^{}]*)\}/gu, ' to the power $1 ')
-    .replace(/\^(\w)/gu, ' to the power $1 ')
-    .replace(/_\{([^{}]*)\}/gu, ' sub $1 ')
-    .replace(/_(\w)/gu, ' sub $1 ')
-    .replace(/\\([A-Za-z]+)/gu, (_match, name: string) => ` ${NAMES[name] ?? name} `)
-    .replace(/=/gu, ' equals ')
-    .replace(/\+/gu, ' plus ')
-    .replace(/-/gu, ' minus ')
-    .replace(/[{}]/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  return words;
+  const drawn = latexToMathML(equation.source);
+  return drawn.ok ? sayMathML(drawn.mathml) : equation.source.replace(/\\/gu, ' ').replace(/[{}]/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
 /** What is wrong with an equation, in plain words, or `null` when it can be drawn. */
@@ -131,7 +128,10 @@ export function checkEquation(equation: Pick<Equation, 'kind' | 'source'>): stri
     return drawn.ok ? null : 'This chemical formula cannot be drawn. Check it for a missing bracket or a symbol that is not chemistry.';
   }
   const drawn = latexToMathML(equation.source);
-  return drawn.ok ? null : 'This equation cannot be drawn. Check that every bracket is closed and every \\frac or \\sqrt has what it needs.';
+  if (drawn.ok) return null;
+  if (drawn.command !== undefined) return `${drawn.reason}`;
+  if (/too long|longer than|too many/u.test(drawn.reason)) return 'This equation is too long, or has too many brackets inside brackets, to draw. Split it in two.';
+  return 'This equation cannot be drawn. Check that every bracket is closed and every \\frac or \\sqrt has what it needs.';
 }
 
 /** Dollar signs that open and never close: the words keep them as they are, and the page can say so. */

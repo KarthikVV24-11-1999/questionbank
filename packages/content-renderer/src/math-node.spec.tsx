@@ -37,9 +37,9 @@ describe('LaTeX becomes real MathML, not HTML that looks like mathematics', () =
     expect(result.ok && result.mathml).toBe('<mn>9.81</mn>');
   });
 
-  it('renders a delimited group as a row', () => {
+  it('draws the brackets of a delimited group, inside a row', () => {
     const result = latexToMathML('\\left( a + b \\right)');
-    expect(result.ok && result.mathml).toBe('<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>');
+    expect(result.ok && result.mathml).toBe('<mrow><mo>(</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo>)</mo></mrow>');
   });
 
   it('renders a whole equation of the kind an item actually asks', () => {

@@ -8,7 +8,8 @@
     "./surface-profile": "./src/surface-profile.ts",
     "./render-validation": "./src/render-validation.ts",
     "./latex-to-mathml": "./src/latex-to-mathml.ts",
-    "./chem-to-mathml": "./src/chem-to-mathml.ts"
+    "./chem-to-mathml": "./src/chem-to-mathml.ts",
+    "./testing/equations-in-use": "./src/testing/equations-in-use.ts"
   },
   "scripts": {
     "test": "vitest run",

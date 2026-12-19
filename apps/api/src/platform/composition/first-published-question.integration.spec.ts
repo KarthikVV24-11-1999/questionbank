@@ -1,3 +1,4 @@
+import { CHEMISTRY_IN_USE, MATH_IN_USE } from '@questionbank/content-renderer/testing/equations-in-use';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -352,6 +353,26 @@ describe('what a real review needs and the first walk found missing', () => {
     expect([refused.status, refused.body.reason, refused.body.location]).toEqual([400, 'EQUATION_UNREADABLE', 'stem']);
     expect((await mend(paragraph('Fine now.'))).status).toBe(200);
     expect((await sendIt(staff, itemId)).status).toBe(200);
+  });
+
+  it('accepts every equation JEE and NEET papers use, and refuses one it does not know, by name', async () => {
+    const staff = await staffed();
+    const { itemId } = await writeAndSend(staff, { send: false });
+    const tags = [{ conceptIdentityId: syllabus.concepts.mechanics, taxonomyVersionId: syllabus.taxonomyVersionId, weight: 1, isPrimary: true }];
+    const mend = (stem: unknown) => http().patch(`/v1/authoring/items/${itemId}`).set(authOf(staff.author)).send({ content: { ...QUESTION.content, stem, taxonomyTags: tags }, idempotencyKey: randomUUID() });
+    const inlines = [
+      ...MATH_IN_USE.map((latex) => ({ kind: 'MATH_BLOCK', latex, textAlternative: 'an equation' })),
+      ...CHEMISTRY_IN_USE.map((notation) => ({ kind: 'CHEM_BLOCK', notation, textAlternative: 'a formula' })),
+    ];
+    expect((await mend({ schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value: 'Read these.', marks: [] }] }, ...inlines] })).status).toBe(200);
+    const sent = await sendIt(staff, itemId);
+    expect([sent.status, sent.body.reason]).toEqual([200, undefined]);
+
+    const other = await writeAndSend(staff, { send: false });
+    const unknown = (stem: unknown) => http().patch(`/v1/authoring/items/${other.itemId}`).set(authOf(staff.author)).send({ content: { ...QUESTION.content, stem, taxonomyTags: tags }, idempotencyKey: randomUUID() });
+    expect((await unknown({ schemaVersion: 1, blocks: [{ kind: 'MATH_BLOCK', latex: '\\foo + 1', textAlternative: 'foo' }] })).status).toBe(200);
+    const refused = await sendIt(staff, other.itemId);
+    expect([refused.status, refused.body.reason]).toEqual([400, 'EQUATION_UNREADABLE']);
   });
 
   it('holds the older decision route to a reviewer\'s subject too', async () => {

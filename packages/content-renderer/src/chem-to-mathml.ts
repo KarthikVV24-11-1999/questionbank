@@ -26,6 +26,7 @@ const ARROWS: readonly (readonly [string, string])[] = Object.freeze([
   ['<=>>', '⇌'],
   ['<<=>', '⇌'],
   ['<=>', '⇌'],
+  ['<->', '↔'],
   ['->', '→'],
   ['<-', '←'],
   ['=>', '⇒'],
@@ -33,6 +34,9 @@ const ARROWS: readonly (readonly [string, string])[] = Object.freeze([
 
 /** State symbols, set upright and parenthesised as chemistry writes them. */
 const STATES = new Set(['s', 'l', 'g', 'aq']);
+
+const MAX_NOTATION_LENGTH = 600;
+const MAX_DEPTH = 12;
 
 /**
  * Markers that mean somebody is drawing a structure rather than writing a
@@ -60,94 +64,246 @@ function unwrap(source: string): string | undefined {
   return match === null ? undefined : (match[1] as string);
 }
 
-interface Emitter {
-  readonly parts: string[];
+
+class NotChemistry extends Error {}
+
+interface Cursor {
+  readonly w: string;
+  i: number;
+  depth: number;
 }
 
-function emitFormula(emitter: Emitter, token: string): boolean {
-  let index = 0;
-  let emitted = false;
+const rest = (c: Cursor): string => c.w.slice(c.i);
+const upright = (symbol: string): string => `<mi mathvariant="normal">${symbol}</mi>`;
+const SIGN = { '+': '+', '-': '−' } as const;
 
-  while (index < token.length) {
-    const char = token[index] as string;
+interface Scripts {
+  sub?: string;
+  sup?: string;
+}
 
-    // An element symbol: one capital, then lowercase letters.
-    if (/[A-Z]/u.test(char)) {
-      let symbol = char;
-      index += 1;
-      while (index < token.length && /[a-z]/u.test(token[index] as string)) {
-        symbol += token[index] as string;
-        index += 1;
-      }
+/** What stands after a charge or a count in braces: a charge, a number, or words. */
+function scriptContent(raw: string): string {
+  const charge = /^(\d*)([+-])$/u.exec(raw);
+  if (charge !== null) return `<mo>${charge[1] as string}${SIGN[charge[2] as '+' | '-']}</mo>`;
+  if (/^\d+$/u.test(raw)) return `<mn>${raw}</mn>`;
+  throw new NotChemistry(`"${raw}" is not a count or a charge`);
+}
 
-      // Digits after a symbol are ambiguous: in `H2O` they are a subscript, in
-      // `Ca2+` they are the magnitude of a charge. What disambiguates is
-      // whether a sign follows them immediately — so the lookahead decides,
-      // and a charge that also needs a subscript is written with an explicit
-      // `^`, as `SO4^2-`.
-      let count = '';
-      const digits = /^[0-9]+/u.exec(token.slice(index))?.[0] ?? '';
-      const signFollowsDigits = /^[0-9]+[+-]/u.test(token.slice(index));
-      if (digits !== '' && !signFollowsDigits) {
-        count = digits;
-        index += digits.length;
-      }
-
-      let charge = '';
-      const explicit = /^\^\{?(\d*)([+-])\}?/u.exec(token.slice(index));
-      const bare = /^(\d*)([+-])/u.exec(token.slice(index));
-      const chargeMatch = explicit ?? bare;
-      if (chargeMatch !== null) {
-        charge = `${chargeMatch[1] as string}${chargeMatch[2] as string}`;
-        index += chargeMatch[0].length;
-      }
-
-      const base = `<mi mathvariant="normal">${symbol}</mi>`;
-      if (count !== '' && charge !== '') {
-        emitter.parts.push(`<msubsup>${base}<mn>${count}</mn><mo>${escapeXml(charge)}</mo></msubsup>`);
-      } else if (count !== '') {
-        emitter.parts.push(`<msub>${base}<mn>${count}</mn></msub>`);
-      } else if (charge !== '') {
-        emitter.parts.push(`<msup>${base}<mo>${escapeXml(charge)}</mo></msup>`);
-      } else {
-        emitter.parts.push(base);
-      }
-      emitted = true;
-      continue;
-    }
-
-    // A leading stoichiometric coefficient.
-    if (/[0-9]/u.test(char)) {
-      let digits = char;
-      index += 1;
-      while (index < token.length && /[0-9]/u.test(token[index] as string)) {
-        digits += token[index] as string;
-        index += 1;
-      }
-      emitter.parts.push(`<mn>${digits}</mn>`);
-      emitted = true;
-      continue;
-    }
-
-    if (char === '(' || char === ')') {
-      emitter.parts.push(`<mo>${char}</mo>`);
-      index += 1;
-      emitted = true;
-      continue;
-    }
-
-    if (char === '.') {
-      // A hydrate dot, as in CuSO4.5H2O.
-      emitter.parts.push('<mo>⋅</mo>');
-      index += 1;
-      emitted = true;
-      continue;
-    }
-
-    return false;
+function braced(c: Cursor): string {
+  if (c.w[c.i] === '{') {
+    const end = c.w.indexOf('}', c.i);
+    if (end < 0) throw new NotChemistry('an unclosed {');
+    const inner = c.w.slice(c.i + 1, end);
+    c.i = end + 1;
+    return inner;
   }
+  const digits = /^[+-]?\d*[+-]?/u.exec(rest(c))?.[0] ?? '';
+  if (digits === '') throw new NotChemistry('a ^ or _ with nothing after it');
+  c.i += digits.length;
+  return digits;
+}
 
-  return emitted;
+/** The count and the charge that follow an element or a bracketed group. */
+function scriptsAfter(c: Cursor): Scripts {
+  const found: Scripts = {};
+  for (;;) {
+    const char = c.w[c.i];
+    if (char === '_') {
+      c.i += 1;
+      found.sub = scriptContent(braced(c));
+      continue;
+    }
+    if (char === '^') {
+      c.i += 1;
+      found.sup = scriptContent(braced(c));
+      continue;
+    }
+    // A bare run of digits is a count, unless a sign follows it, which makes it the size of a charge: `H2O` and `Ca2+`.
+    const digits = /^\d+/u.exec(rest(c))?.[0] ?? '';
+    const charge = /^(\d*)(\+|-(?![A-Z(\[]))/u.exec(rest(c));
+    if (charge !== null && found.sup === undefined) {
+      c.i += charge[0].length;
+      found.sup = `<mo>${charge[1] as string}${SIGN[charge[2] as '+' | '-']}</mo>`;
+      continue;
+    }
+    if (digits !== '' && found.sub === undefined && found.sup === undefined) {
+      c.i += digits.length;
+      found.sub = `<mn>${digits}</mn>`;
+      continue;
+    }
+    return found;
+  }
+}
+
+function compose(base: string, scripts: Scripts, before?: Scripts): string {
+  if (before !== undefined && (before.sub !== undefined || before.sup !== undefined)) {
+    return `<mmultiscripts>${base}${scripts.sub ?? '<none/>'}${scripts.sup ?? '<none/>'}<mprescripts/>${before.sub ?? '<none/>'}${before.sup ?? '<none/>'}</mmultiscripts>`;
+  }
+  if (scripts.sub !== undefined && scripts.sup !== undefined) return `<msubsup>${base}${scripts.sub}${scripts.sup}</msubsup>`;
+  if (scripts.sub !== undefined) return `<msub>${base}${scripts.sub}</msub>`;
+  if (scripts.sup !== undefined) return `<msup>${base}${scripts.sup}</msup>`;
+  return base;
+}
+
+/** Scripts written in front of an element, for an isotope: `^{14}_{6}C`. */
+function scriptsBefore(c: Cursor): Scripts {
+  const found: Scripts = {};
+  while ((c.w[c.i] === '^' || c.w[c.i] === '_') && /^[_^][{\d]/u.test(rest(c))) {
+    const which = c.w[c.i] === '^' ? 'sup' : 'sub';
+    c.i += 1;
+    found[which] = scriptContent(braced(c));
+  }
+  return found;
+}
+
+/** A run of units: elements, groups, coefficients, bonds, states, the electron. Stops before `closer`. */
+function sequence(c: Cursor, closer: ')' | ']' | null): string {
+  if (c.depth > MAX_DEPTH) throw new NotChemistry('brackets inside brackets too deep');
+  const out: string[] = [];
+  let lastIsBase = false;
+  while (c.i < c.w.length) {
+    const char = c.w[c.i] as string;
+    if (char === closer) break;
+
+    const fraction = /^(\d+)\/(\d+)/u.exec(rest(c));
+    if (fraction !== null) {
+      c.i += fraction[0].length;
+      out.push(`<mfrac><mn>${fraction[1] as string}</mn><mn>${fraction[2] as string}</mn></mfrac>`);
+      lastIsBase = false;
+      continue;
+    }
+    if (/[0-9]/u.test(char)) {
+      const digits = /^\d+/u.exec(rest(c))?.[0] as string;
+      c.i += digits.length;
+      out.push(`<mn>${digits}</mn>`);
+      lastIsBase = false;
+      continue;
+    }
+    const state = /^\(([a-z]{1,2})\)/u.exec(rest(c));
+    if (state !== null && STATES.has(state[1] as string)) {
+      c.i += state[0].length;
+      out.push(`<mo>(</mo>${upright(state[1] as string)}<mo>)</mo>`);
+      lastIsBase = false;
+      continue;
+    }
+    if (char === '(' || char === '[') {
+      c.i += 1;
+      c.depth += 1;
+      const inner = sequence(c, char === '(' ? ')' : ']');
+      c.depth -= 1;
+      if (c.w[c.i] !== (char === '(' ? ')' : ']')) throw new NotChemistry(`an unclosed ${char}`);
+      c.i += 1;
+      const group = `<mrow><mo>${char}</mo>${inner}<mo>${char === '(' ? ')' : ']'}</mo></mrow>`;
+      out.push(compose(group, scriptsAfter(c)));
+      lastIsBase = true;
+      continue;
+    }
+    if (char === '.' || char === '*') {
+      // A hydrate dot, as in CuSO4.5H2O.
+      out.push('<mo>⋅</mo>');
+      c.i += 1;
+      lastIsBase = false;
+      continue;
+    }
+    if ((char === '-' || char === '=' || char === '#') && lastIsBase && /^[-=#][A-Z(\[]/u.test(rest(c))) {
+      out.push(`<mo>${char === '-' ? '−' : char === '=' ? '=' : '≡'}</mo>`);
+      c.i += 1;
+      lastIsBase = false;
+      continue;
+    }
+    const before = scriptsBefore(c);
+    const symbol = /^[A-Z][a-z]*/u.exec(rest(c))?.[0];
+    if (symbol !== undefined) {
+      c.i += symbol.length;
+      out.push(compose(upright(symbol), scriptsAfter(c), before));
+      lastIsBase = true;
+      continue;
+    }
+    if (before.sub === undefined && before.sup === undefined && /^e(?![a-z])/u.test(rest(c))) {
+      c.i += 1;
+      out.push(compose('<mi>e</mi>', scriptsAfter(c)));
+      lastIsBase = true;
+      continue;
+    }
+    throw new NotChemistry(`"${rest(c).slice(0, 8)}" is not chemical notation`);
+  }
+  return out.join('');
+}
+
+function formula(word: string): string {
+  const c: Cursor = { w: word, i: 0, depth: 0 };
+  const out = sequence(c, null);
+  if (c.i < word.length) throw new NotChemistry(`"${word}" is not chemical notation`);
+  if (out === '') throw new NotChemistry(`"${word}" is not chemical notation`);
+  return out;
+}
+
+interface Piece {
+  readonly kind: 'word' | 'arrow';
+  readonly text: string;
+  readonly above?: string;
+  readonly below?: string;
+}
+
+/** Splits the notation into words and arrows; an arrow takes the `[words]` written on it, which may hold spaces. */
+function pieces(source: string): Piece[] {
+  const list: Piece[] = [];
+  let i = 0;
+  while (i < source.length) {
+    if (/\s/u.test(source[i] as string)) {
+      i += 1;
+      continue;
+    }
+    const here = source.slice(i);
+    const arrow = ARROWS.find(([symbol]) => here.startsWith(symbol) && !/^[A-Za-z0-9(]/u.test(here.slice(symbol.length, symbol.length + 1)) );
+    if (arrow !== undefined && (i === 0 || /\s/u.test(source[i - 1] as string))) {
+      i += arrow[0].length;
+      const labels: string[] = [];
+      while (labels.length < 2 && source[i] === '[') {
+        const end = source.indexOf(']', i);
+        if (end < 0) throw new NotChemistry('an unclosed [ on an arrow');
+        labels.push(source.slice(i + 1, end));
+        i = end + 1;
+      }
+      list.push({ kind: 'arrow', text: arrow[1], ...(labels[0] === undefined ? {} : { above: labels[0] }), ...(labels[1] === undefined ? {} : { below: labels[1] }) });
+      continue;
+    }
+    let end = i;
+    while (end < source.length && !/\s/u.test(source[end] as string)) end += 1;
+    list.push({ kind: 'word', text: source.slice(i, end) });
+    i = end;
+  }
+  return list;
+}
+
+/** What is written on an arrow: a formula if it is one, and words if it is not (`heat`). */
+function label(text: string): string {
+  try {
+    return `<mrow>${convert(text)}</mrow>`;
+  } catch (error) {
+    if (!(error instanceof NotChemistry)) throw error;
+    return `<mtext>${escapeXml(text.trim())}</mtext>`;
+  }
+}
+
+function convert(source: string): string {
+  const out: string[] = [];
+  for (const piece of pieces(source)) {
+    if (piece.kind === 'arrow') {
+      const mark = `<mo${piece.above === undefined ? '' : ' stretchy="true"'}>${piece.text}</mo>`;
+      if (piece.above === undefined) out.push(mark);
+      else if (piece.below === undefined) out.push(`<mover>${mark}${label(piece.above)}</mover>`);
+      else out.push(`<munderover>${mark}${label(piece.below)}${label(piece.above)}</munderover>`);
+      continue;
+    }
+    if (piece.text === '+') {
+      out.push('<mo>+</mo>');
+      continue;
+    }
+    out.push(formula(piece.text));
+  }
+  return out.join('');
 }
 
 /**
@@ -161,6 +317,7 @@ export function chemToMathML(notation: string): ChemMLResult {
   if (source.trim().length === 0) {
     return { ok: false, reason: 'the notation is empty', useDiagramAsset: false };
   }
+  if (source.length > MAX_NOTATION_LENGTH) return { ok: false, reason: `the notation is longer than ${MAX_NOTATION_LENGTH} characters`, useDiagramAsset: false };
 
   for (const [pattern, description] of STRUCTURE_MARKERS) {
     if (pattern.test(source)) {
@@ -172,41 +329,10 @@ export function chemToMathML(notation: string): ChemMLResult {
     }
   }
 
-  const emitter: Emitter = { parts: [] };
-  const tokens = source.trim().split(/\s+/u);
-
-  for (const token of tokens) {
-    const arrow = ARROWS.find(([symbol]) => symbol === token);
-    if (arrow !== undefined) {
-      emitter.parts.push(`<mo>${arrow[1]}</mo>`);
-      continue;
-    }
-
-    if (token === '+') {
-      emitter.parts.push('<mo>+</mo>');
-      continue;
-    }
-
-    const state = /^\(([a-z]{1,2})\)$/u.exec(token);
-    if (state !== null && STATES.has(state[1] as string)) {
-      emitter.parts.push(`<mo>(</mo><mi mathvariant="normal">${state[1] as string}</mi><mo>)</mo>`);
-      continue;
-    }
-
-    // A formula may carry a trailing state, as in `H2O(l)`.
-    const trailingState = /^(.*?)\(([a-z]{1,2})\)$/u.exec(token);
-    if (trailingState !== null && STATES.has(trailingState[2] as string)) {
-      if (!emitFormula(emitter, trailingState[1] as string)) {
-        return { ok: false, reason: `"${token}" is not chemical notation`, useDiagramAsset: false };
-      }
-      emitter.parts.push(`<mo>(</mo><mi mathvariant="normal">${trailingState[2] as string}</mi><mo>)</mo>`);
-      continue;
-    }
-
-    if (!emitFormula(emitter, token)) {
-      return { ok: false, reason: `"${token}" is not chemical notation`, useDiagramAsset: false };
-    }
+  try {
+    return { ok: true, mathml: convert(source) };
+  } catch (error) {
+    if (error instanceof NotChemistry) return { ok: false, reason: error.message, useDiagramAsset: false };
+    throw error;
   }
-
-  return { ok: true, mathml: emitter.parts.join('') };
 }

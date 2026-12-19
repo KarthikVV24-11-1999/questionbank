@@ -324,7 +324,9 @@ today that takes a person with database access; it is not a path the application
 a stored pass its scores do not support. The work is to have the gate read through the domain, not the column.
 **Cited** `infra/migrations/20260906100000_ai_evaluation_run.sql`
 
-### D52 — The renderability check accepts an unterminated optional argument
+### D52 — The renderability check accepts an unterminated optional argument *(closed, M8 Track T)*
+
+**Closed.** The equation grammar was rewritten (DEC-M8-45) and `\sqrt[` is now refused as "an unclosed ["; the corpus's two misses are caught and the catch rate is 97 of 100, the three left being the difficulty mislabels no check can see. What follows is the record as it stood.
 
 The evaluation corpus (M5-44) plants twelve unrenderable stems; the battery catches ten. The two it lets
 through carry `\sqrt[` — an optional argument opened and never closed, which is malformed TeX and which the

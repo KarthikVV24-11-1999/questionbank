@@ -39,16 +39,9 @@ const PROMPT_OF_CHECK: PromptOfCheck = Object.fromEntries(Object.entries(CONFIG)
 const corpus: EvalCorpus = buildEvalCorpus();
 
 /**
- * The two misses nobody planted. `\sqrt[` — an optional argument opened and never closed — is malformed
- * TeX, and the renderability check accepts it (D52). They stay in the corpus: dropping a miss to reach a
- * number is the narrowing this milestone is not allowed to do. Asserted as a set, so if the renderer starts
- * rejecting them this fails and the number is updated on purpose.
+ * The two misses nobody planted used to be `\sqrt[`, an optional argument opened and never closed, which the renderability check accepted (D52). The equation grammar now refuses it,
+ * so the corpus is caught in full: the number went from 95 to 97 on purpose, and what is left missed is the difficulty mislabels no check can see.
  */
-const UNTERMINATED_OPTIONAL_ARGUMENT = '\\sqrt[';
-const renderabilityMisses = corpus.knownBad
-  .filter((item) => item.defect === 'unrenderable_notation')
-  .filter((item) => (item.body['stem'] as { blocks: { latex?: string }[] }).blocks.some((block) => block.latex === UNTERMINATED_OPTIONAL_ARGUMENT))
-  .map((item) => item.id);
 const machine = principalWith(['generation_pipeline', 'subject:physics'], 'system');
 const ops = principalWith(['content_ops']);
 
@@ -111,19 +104,19 @@ describe('F34 — the verification catch rate, as a number', () => {
     expect(baseline.report.catchRate).toBeGreaterThanOrEqual(0.95);
   });
 
-  it('is 95 of 100, exactly — and the five it missed are named: three it has no check for, two it should have caught', () => {
-    expect(baseline.report.caught).toBe(95);
-    expect(baseline.report.catchRate).toBe(0.95);
+  it('is 97 of 100, exactly — and the three it missed are named: the ones it has no check for', () => {
+    expect(baseline.report.caught).toBe(97);
+    expect(baseline.report.catchRate).toBe(0.97);
     const mislabels = corpus.knownBad.filter((item) => item.defect === 'difficulty_mislabel').map((item) => item.id);
-    expect(renderabilityMisses).toHaveLength(2);
-    expect([...baseline.report.missed].sort()).toEqual([...mislabels, ...renderabilityMisses].sort());
+    expect(mislabels).toHaveLength(3);
+    expect([...baseline.report.missed].sort()).toEqual([...mislabels].sort());
   });
 
   it('catches every defect it has a check for, each by the check that owns it', () => {
     for (const result of baseline.known) {
       const defect = result.item.defect!;
       const owner = DEFECT_PLAN[defect].caughtBy;
-      if (owner === undefined || renderabilityMisses.includes(result.item.id)) continue;
+      if (owner === undefined) continue;
       expect(result.disposition, `${result.item.id} (${defect})`).toBe('rejected');
       expect(result.failedBlocking, `${result.item.id} (${defect})`).toContain(owner);
     }
@@ -132,8 +125,7 @@ describe('F34 — the verification catch rate, as a number', () => {
   it('accounts for every defect: the breakdown is the plan, caught for the checkable and none for the uncheckable', () => {
     for (const defect of DEFECTS) {
       const expected = DEFECT_PLAN[defect];
-      const missedHere = defect === 'unrenderable_notation' ? renderabilityMisses.length : 0;
-      expect(baseline.report.byDefect[defect], defect).toEqual({ total: expected.count, caught: expected.caughtBy === undefined ? 0 : expected.count - missedHere });
+      expect(baseline.report.byDefect[defect], defect).toEqual({ total: expected.count, caught: expected.caughtBy === undefined ? 0 : expected.count });
     }
   });
 
@@ -148,7 +140,7 @@ describe('F34 — the verification catch rate, as a number', () => {
     expect(baseline.report.officialItems).toBe(0);
     expect(words).toContain('0 official items');
     expect(words).toContain('not a validated run');
-    expect(words).toContain('95 of 100 = 95.0%');
+    expect(words).toContain('97 of 100 = 97.0%');
     expect(words).toContain('missed:');
     expect(words).toContain('oracle');
     expect(words).toContain('not first-pass reviewer acceptance');
@@ -166,7 +158,7 @@ describe('F34 feeds F31: the measured numbers are the evidence a version is prom
     await ensureVersions(database.pool, pin, { evaluated: false });
     const recorded = expectValue(await evaluate({ kind: 'prompt', versionId: pin.promptVersionId }, scores()));
     expect(recorded.outcome).toBe('pass');
-    expect(recorded.scores.verification_catch_rate).toBe(0.95);
+    expect(recorded.scores.verification_catch_rate).toBe(0.97);
   });
 
   it('refuses to promote a version whose measured catch rate misses the floor, and blocks it — not a warning', async () => {
@@ -192,7 +184,7 @@ describe('the catch rate is red when a check stops working — seen, not assumed
     const blinded = await runCorpus();
 
     expect(blinded.report.catchRate).toBeLessThan(0.95);
-    expect(blinded.report.catchRate).toBeCloseTo((95 - 14 - 9) / 100, 10);
+    expect(blinded.report.catchRate).toBeCloseTo((97 - 14 - 9) / 100, 10);
     expect(blinded.report.byDefect.wrong_key.caught).toBe(0);
     expect(blinded.report.byDefect.unsafe_content.caught).toBe(0);
     // Structural defects are untouched: they never depended on the oracle.
