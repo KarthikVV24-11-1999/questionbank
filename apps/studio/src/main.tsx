@@ -13,6 +13,8 @@ import { Access } from './session/Access.js';
 import { createStaffApi } from './session/staff-api.js';
 import { People } from './people/People.js';
 import { MyQuestions } from './write/MyQuestions.js';
+import { Upload } from './upload/Upload.js';
+import { createUploadApi } from './upload/upload-api.js';
 import { Write } from './write/Write.js';
 import { Review } from './review/Review.js';
 import { createReviewApi } from './review/review-api.js';
@@ -37,6 +39,7 @@ const csrfEcho = (): Record<string, string> => {
 const client = createClient({ baseUrl: window.location.origin, getToken: () => null, credentials: 'include', extraHeaders: csrfEcho });
 const staff = createStaffApi(client);
 const write = createWriteApi(client);
+const upload = createUploadApi(client);
 const review = createReviewApi(client);
 const publish = createPublishApi(client);
 
@@ -64,7 +67,8 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
   return (
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
       {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
-      {shown === 'my-questions' ? <MyQuestions api={write} userId={myUserId} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
+      {shown === 'upload' ? <Upload api={upload} topics={write.topics} userId={myUserId} subjects={subjects} onOpenMine={(batchId) => navigate('my-questions', { search: `?upload=${encodeURIComponent(batchId)}` })} /> : null}
+      {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} /> : null}
       {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}

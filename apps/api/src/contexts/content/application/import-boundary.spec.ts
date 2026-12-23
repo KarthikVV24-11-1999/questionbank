@@ -90,7 +90,7 @@ class StubItems implements ItemRepository {
 const clock: Clock = { now: () => new Date('2026-08-11T09:00:00.000Z') };
 
 function deps(identifiers: IdentifierFactory): ImportDependencies {
-  return { items: new StubItems(), clock, identifiers, audit: new InMemoryAuditRecorder() };
+  return { items: new StubItems(), solutions: {} as never, fingerprints: {} as never, idempotency: { seen: async () => false, remember: async () => undefined }, clock, identifiers, audit: new InMemoryAuditRecorder() };
 }
 
 describe('a record the handler cannot name is rejected, not half-written', () => {

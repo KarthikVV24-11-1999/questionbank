@@ -13,9 +13,14 @@ export interface MyQuestionsProps {
   readonly userId: string;
   readonly onOpen: (itemId: string) => void;
   readonly onWrite: () => void;
+  /** An upload to show on its own when the page opens, as the page that kept it asks. */
+  readonly upload?: string | null;
 }
 
 const LABEL_LENGTH = 90;
+export const PAGE_SIZE = 20;
+
+const uploadOf = (entry: AuthoringMyQuestion): string | null => entry.question.versions.at(-1)?.provenance.importBatchId ?? null;
 
 /** The first words of the question, which is all a teacher needs to know which it is. */
 export function labelOf(entry: AuthoringMyQuestion): string {
@@ -24,7 +29,11 @@ export function labelOf(entry: AuthoringMyQuestion): string {
   return text.length > LABEL_LENGTH ? `${text.slice(0, LABEL_LENGTH)}…` : text;
 }
 
-export function MyQuestions({ api, userId, onOpen, onWrite }: MyQuestionsProps): JSX.Element {
+export function MyQuestions({ api, userId, onOpen, onWrite, upload = null }: MyQuestionsProps): JSX.Element {
+  const [which, setWhich] = useState<string>(upload ?? 'all');
+  const [inState, setInState] = useState<string>('all');
+  const [page, setPage] = useState(0);
+  const [sending, setSending] = useState(false);
   const [questions, setQuestions] = useState<readonly AuthoringMyQuestion[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -46,6 +55,41 @@ export function MyQuestions({ api, userId, onOpen, onWrite }: MyQuestionsProps):
     );
   };
 
+  const all = questions ?? [];
+  const uploads = [...new Set(all.map(uploadOf).filter((id): id is string => id !== null))].map((id) => {
+    const made = all.filter((entry) => uploadOf(entry) === id);
+    const day = made.map((entry) => entry.question.versions.at(-1)?.createdAt ?? '').sort()[0] ?? '';
+    return { id, label: `Upload of ${day.slice(0, 10)} (${made.length} ${made.length === 1 ? 'question' : 'questions'})` };
+  });
+  const inUpload = all.filter((entry) => (which === 'all' ? true : which === 'none' ? uploadOf(entry) === null : uploadOf(entry) === which));
+  const states = [...new Set(inUpload.map((entry) => entry.question.lifecycleState))];
+  const shown = inUpload.filter((entry) => inState === 'all' || entry.question.lifecycleState === inState);
+  const first = Math.min(page, Math.max(0, Math.ceil(shown.length / PAGE_SIZE) - 1)) * PAGE_SIZE;
+  const onPage = shown.slice(first, first + PAGE_SIZE);
+  const drafts = inUpload.filter((entry) => entry.question.lifecycleState === 'draft');
+
+  /** Sends every draft of the chosen upload for review, one at a time, and names those that were not ready, with why: the server says what is ready. */
+  const sendAll = (): void => {
+    setSending(true);
+    setProblem(null);
+    setSaid(null);
+    void (async () => {
+      const notReady: string[] = [];
+      let sent = 0;
+      for (const entry of drafts) {
+        try {
+          await api.send(entry.question.itemId);
+          sent += 1;
+        } catch (error) {
+          notReady.push(`${labelOf(entry)} — ${error instanceof Error ? error.message : 'it could not be sent'}`);
+        }
+      }
+      setSaid(`${sent} sent for review.${notReady.length > 0 ? ` ${notReady.length} not ready: ${notReady.join('; ')}` : ''}`);
+      setSending(false);
+      load();
+    })();
+  };
+
   return (
     <section aria-label="My questions" className="qb-studio-stack">
       {problem === null ? null : <p role="alert">{problem}</p>}
@@ -60,44 +104,89 @@ export function MyQuestions({ api, userId, onOpen, onWrite }: MyQuestionsProps):
           </button>
         </div>
       ) : (
-        <ul className="qb-questions">
-          {questions.map((entry) => {
-            const state = entry.question.lifecycleState;
-            const comment = entry.latestComment;
-            const label = labelOf(entry);
-            return (
-              <li key={entry.question.itemId} className="qb-card">
-                <h2>{label}</h2>
-                <p>
-                  <strong>{stateWords(state)}</strong>
-                </p>
-                {(state === 'changes_requested' || state === 'rejected') && comment !== undefined ? (
-                  <div role="note" aria-label="What the reviewer said">
-                    {reasonWords(comment.reasonCode) === null ? null : <p>{reasonWords(comment.reasonCode)}</p>}
-                    {comment.justification === undefined ? null : <p>{comment.justification}</p>}
+        <>
+          {uploads.length === 0 ? null : (
+            <div className="qb-inline">
+              <div className="qb-field">
+                <label htmlFor="qb-which-upload">Which questions</label>
+                <select id="qb-which-upload" value={which} onChange={(event) => (setWhich(event.target.value), setPage(0))}>
+                  <option value="all">All of them</option>
+                  <option value="none">The ones I wrote here</option>
+                  {uploads.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="qb-field">
+                <label htmlFor="qb-which-state">Where they stand</label>
+                <select id="qb-which-state" value={inState} onChange={(event) => (setInState(event.target.value), setPage(0))}>
+                  <option value="all">Any</option>
+                  {states.map((one) => (
+                    <option key={one} value={one}>
+                      {stateWords(one)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+          {drafts.length > 0 && which !== 'all' && which !== 'none' ? (
+            <button type="button" disabled={sending} onClick={sendAll}>
+              {`Send all for review (${drafts.length})`}
+            </button>
+          ) : null}
+          <p role="status">{`${shown.length} ${shown.length === 1 ? 'question' : 'questions'}${shown.length > PAGE_SIZE ? `, ${first + 1} to ${Math.min(first + PAGE_SIZE, shown.length)} shown` : ''}`}</p>
+          <ul className="qb-questions">
+            {onPage.map((entry) => {
+              const state = entry.question.lifecycleState;
+              const comment = entry.latestComment;
+              const label = labelOf(entry);
+              return (
+                <li key={entry.question.itemId} className="qb-card">
+                  <h2>{label}</h2>
+                  <p>
+                    <strong>{stateWords(state)}</strong>
+                  </p>
+                  {(state === 'changes_requested' || state === 'rejected') && comment !== undefined ? (
+                    <div role="note" aria-label="What the reviewer said">
+                      {reasonWords(comment.reasonCode) === null ? null : <p>{reasonWords(comment.reasonCode)}</p>}
+                      {comment.justification === undefined ? null : <p>{comment.justification}</p>}
+                    </div>
+                  ) : null}
+                  <div className="qb-inline">
+                    {state === 'changes_requested' ? (
+                      <button type="button" className="qb-button--main" aria-label={`Fix it: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
+                        Fix it
+                      </button>
+                    ) : null}
+                    {state === 'draft' || state === 'rejected' ? (
+                      <button type="button" aria-label={`Keep writing: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
+                        Keep writing
+                      </button>
+                    ) : null}
+                    {state === 'in_review' ? (
+                      <button type="button" aria-label={`Take it back: ${label}`} onClick={() => takeBack(entry.question.itemId)}>
+                        Take it back
+                      </button>
+                    ) : null}
                   </div>
-                ) : null}
-                <div className="qb-inline">
-                  {state === 'changes_requested' ? (
-                    <button type="button" className="qb-button--main" aria-label={`Fix it: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
-                      Fix it
-                    </button>
-                  ) : null}
-                  {state === 'draft' || state === 'rejected' ? (
-                    <button type="button" aria-label={`Keep writing: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
-                      Keep writing
-                    </button>
-                  ) : null}
-                  {state === 'in_review' ? (
-                    <button type="button" aria-label={`Take it back: ${label}`} onClick={() => takeBack(entry.question.itemId)}>
-                      Take it back
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+          {shown.length > PAGE_SIZE ? (
+            <nav aria-label="Pages of questions" className="qb-inline">
+              <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                Earlier ones
+              </button>
+              <button type="button" disabled={first + PAGE_SIZE >= shown.length} onClick={() => setPage(page + 1)}>
+                Later ones
+              </button>
+            </nav>
+          ) : null}
+        </>
       )}
     </section>
   );

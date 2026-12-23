@@ -152,6 +152,9 @@ export interface Content {
   readonly licensing: Record<string, unknown>;
 }
 
+/** Whom a licensed question credits: who asked to be named, or else the licence, since a licence cannot be recorded with no one to credit. */
+const credited = (draft: WriteDraft): string => (draft.credit.trim().length > 0 ? draft.credit.trim() : draft.licenceReference.trim());
+
 export function toItemContent(draft: WriteDraft): Content {
   const responseSpec: Record<string, unknown> =
     draft.kind === 'SINGLE_CORRECT_MCQ'
@@ -176,10 +179,11 @@ export function toItemContent(draft: WriteDraft): Content {
     responseSpec,
     taxonomyTags: [{ conceptIdentityId: draft.topicId, taxonomyVersionId: draft.taxonomyVersionId, weight: 1, isPrimary: true }],
     difficultyEstimate: draft.difficulty,
-    provenance: { sourceType: draft.source === 'licensed' ? 'licensed' : 'original' },
+    // licensed work names whom to credit, which the server asks of it: the person asked for if one was named, and otherwise the licence itself
+    provenance: draft.source === 'licensed' ? { sourceType: 'licensed', authorRef: credited(draft) } : { sourceType: 'original' },
     licensing:
       draft.source === 'licensed'
-        ? { status: 'licensed', licenseRef: draft.licenceReference.trim(), ...(draft.credit.trim().length > 0 ? { attribution: draft.credit.trim() } : {}) }
+        ? { status: 'licensed', licenseRef: draft.licenceReference.trim(), attribution: credited(draft) }
         : { status: 'owned' },
   };
 }

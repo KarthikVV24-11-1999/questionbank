@@ -66,7 +66,8 @@ describe('what is sent to the server', () => {
     expect(content.taxonomyTags).toEqual([{ conceptIdentityId: 'c-mech', taxonomyVersionId: 'tv-1', weight: 1, isPrimary: true }]);
     expect(content.provenance).toEqual({ sourceType: 'original' });
     expect(content.licensing).toEqual({ status: 'owned' });
-    expect(toItemContent({ ...whole(), source: 'licensed', licenceReference: ' CC BY 4.0 ', credit: 'A. Teacher' })).toMatchObject({ provenance: { sourceType: 'licensed' }, licensing: { status: 'licensed', licenseRef: 'CC BY 4.0', attribution: 'A. Teacher' } });
+    expect(toItemContent({ ...whole(), source: 'licensed', licenceReference: ' CC BY 4.0 ', credit: '' })).toMatchObject({ provenance: { sourceType: 'licensed', authorRef: 'CC BY 4.0' }, licensing: { status: 'licensed', attribution: 'CC BY 4.0' } });
+    expect(toItemContent({ ...whole(), source: 'licensed', licenceReference: ' CC BY 4.0 ', credit: 'A. Teacher' })).toMatchObject({ provenance: { sourceType: 'licensed', authorRef: 'A. Teacher' }, licensing: { status: 'licensed', licenseRef: 'CC BY 4.0', attribution: 'A. Teacher' } });
   });
 
   it('makes a numeric answer with its tolerance and unit only when they were given', () => {

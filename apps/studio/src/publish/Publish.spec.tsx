@@ -138,4 +138,41 @@ describe('Publish', () => {
     await waitFor(() => expect(about).toHaveTextContent('Physics › Mechanics › Kinematics'));
     expect(about).toHaveTextContent('Moderate');
   });
+
+  it('publishes the ticked ones behind one password, and says which were published', async () => {
+    const user = userEvent.setup();
+    const { api, calls, stepUp } = memoryPublish({ items: [...two, approvedQuestion('c', 'A third question.')], needPassword: true });
+    render(<Publish api={api} stepUp={stepUp} />);
+    await user.click(await screen.findByLabelText('Tick: 1. The oldest question.'));
+    await user.click(screen.getByLabelText('Tick: 3. A third question.'));
+    await user.click(screen.getByRole('button', { name: 'Publish the 2 ticked' }));
+    await user.type(await screen.findByLabelText('Your password'), 'right');
+    await user.click(screen.getByRole('button', { name: 'Go on' }));
+    expect(await screen.findByText('Published 2.')).toBeInTheDocument();
+    expect(calls.filter((one) => one.startsWith('stepUp'))).toHaveLength(1);
+    expect(calls.filter((one) => one.startsWith('publish'))).toEqual(['publish a', 'publish a', 'publish c']);
+    expect(screen.queryByRole('heading', { name: /The oldest question/u })).toBeNull();
+    expect(screen.getByRole('heading', { name: /The newer question/u })).toBeInTheDocument();
+  });
+
+  it('names a ticked question that could not be published and publishes the rest', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two });
+    const api = { ...fake.api, publish: async (itemId: string, versionId: string) => (itemId === 'a' ? Promise.reject(new Error('This question has no worked solution, so it cannot be published.')) : fake.api.publish(itemId, versionId)) };
+    render(<Publish api={api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Tick all' }));
+    await user.click(screen.getByRole('button', { name: 'Publish the 2 ticked' }));
+    expect(await screen.findByText(/Published 1\. 1 not published: The oldest question\. — This question has no worked solution/u)).toBeInTheDocument();
+  });
+
+  it('publishes nothing when nothing is ticked, and unticks all when all are ticked', async () => {
+    const user = userEvent.setup();
+    const { api, calls, stepUp } = memoryPublish({ items: two });
+    render(<Publish api={api} stepUp={stepUp} />);
+    expect(await screen.findByRole('button', { name: 'Publish the 0 ticked' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Tick all' }));
+    await user.click(screen.getByRole('button', { name: 'Untick all' }));
+    expect(screen.getByRole('button', { name: 'Publish the 0 ticked' })).toBeDisabled();
+    expect(calls.filter((one) => one.startsWith('publish'))).toEqual([]);
+  });
 });

@@ -35,6 +35,8 @@ const KEY_BEARING_FEATURES = [
   // What a reviewer and Content operations read to decide on a question: the right answer is
   // shown beside it. Only those two screens use it, and the shell offers them to those two roles.
   join('src', 'questions'),
+  // The spreadsheet an author uploads: the right answer is a column of it, and each row is made into the same thing Write holds. Reachable only to a person who holds the Author role.
+  join('src', 'upload'),
 ] as const;
 
 /** The field names that are the key, or name it, by whatever spelling. */

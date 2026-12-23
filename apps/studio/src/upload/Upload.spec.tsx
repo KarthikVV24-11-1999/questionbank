@@ -1,0 +1,149 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { accessibilityViolations } from '../testing/accessibility.js';
+import { memoryUpload } from '../testing/upload-fakes.js';
+import { TOPICS } from '../testing/write-fakes.js';
+import { Upload } from './Upload.js';
+
+const HEADINGS = 'Topic,Difficulty,Question,Option 1,Option 2,Option 3,Option 4,Right answer,How far off,Unit,Why option 1 tempts,Why option 2 tempts,Why option 3 tempts,Why option 4 tempts,Solution';
+const line = (cells: Record<string, string>): string => {
+  const base: Record<string, string> = { Topic: 'Kinematics', Difficulty: 'medium', Question: 'A ball falls.', 'Option 1': 'a1', 'Option 2': 'a2', 'Option 3': 'a3', 'Option 4': 'a4', 'Right answer': 'B', Solution: 'Use $v = g t$.', ...cells };
+  return HEADINGS.split(',').map((heading) => `"${(base[heading] ?? '').replace(/"/gu, '""')}"`).join(',');
+};
+const csv = (...lines: string[]): File => new File([[HEADINGS, ...lines].join('\n')], 'questions.csv', { type: 'text/csv' });
+
+const setup = (options: Parameters<typeof memoryUpload>[0] = {}) => {
+  const fake = memoryUpload(options);
+  const saved: string[] = [];
+  const opened: string[] = [];
+  const view = render(<Upload api={fake.api} topics={async () => TOPICS} userId="u-1" subjects={['physics']} onOpenMine={(id) => opened.push(id)} saveAs={(_blob, name) => void saved.push(name)} />);
+  return { ...fake, saved, opened, view };
+};
+const declare = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByLabelText('My own work'));
+const choose = async (user: ReturnType<typeof userEvent.setup>, file: File) => user.upload(screen.getByLabelText('The spreadsheet (.xlsx or .csv)'), file);
+
+describe('Upload', () => {
+  it('says whose the questions are first, never preselected, and does not read a file before that is said', async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(screen.getByLabelText('My own work')).not.toBeChecked();
+    expect(screen.getByLabelText('Licensed from someone else')).not.toBeChecked();
+    await user.click(screen.getByLabelText('The spreadsheet (.xlsx or .csv)'));
+    expect(await screen.findByText('Say whose these questions are before you choose the file.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Licensed from someone else'));
+    expect(screen.getByLabelText('The licence or permission that covers them')).toBeInTheDocument();
+    expect(screen.queryByText(/past papers?/iu)).toBeNull();
+  });
+
+  it('lists every row before anything is kept: as a student will see it, or what is wrong and in which column', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    await declare(user);
+    await choose(user, csv(line({}), line({ Question: 'A second question.', 'Option 3': '' }), line({ Question: 'A third question.', Topic: 'Kinematic' })));
+    expect(await screen.findByText('1 can be added, 2 need mending.')).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem', { name: /^Row \d$/u });
+    expect(rows.map((one) => within(one).getByRole('heading').textContent)).toEqual(['Row 2: ready to add', 'Row 3: needs mending', 'Row 4: needs mending']);
+    expect(within(rows[0]!).getByRole('region', { name: 'Row 2 as a student will see it' })).toHaveTextContent('A ball falls.');
+    expect(within(rows[1]!).getByText('Option 3:')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Option 3 is empty.')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Topic:')).toBeInTheDocument();
+    await waitFor(() => expect(calls).toContain('check 1'));
+    expect(calls.filter((one) => one.startsWith('keep'))).toEqual([]);
+  });
+
+  it('offers the nearest topics for one that matches none, and a topic picked makes the row good', async () => {
+    const user = userEvent.setup();
+    setup();
+    await declare(user);
+    await choose(user, csv(line({ Topic: 'Kinematic' })));
+    await user.click(await screen.findByRole('button', { name: 'Use “Physics › Mechanics › Kinematics” for row 2' }));
+    expect(await screen.findByText('1 can be added.')).toBeInTheDocument();
+  });
+
+  it('names a question the bank already holds and one twice in the file, and leaves them out unless they are chosen', async () => {
+    const user = userEvent.setup();
+    setup({ holds: [3] });
+    await declare(user);
+    await choose(user, csv(line({}), line({ Question: 'Held already.' }), line({})));
+    expect(await screen.findByText('The bank already has this question.')).toBeInTheDocument();
+    expect(screen.getByText('Row 2 of this file is the same question.')).toBeInTheDocument();
+    expect(screen.getByText('1 can be added.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Add row 3 anyway'));
+    expect(screen.getByText('2 can be added.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add the 2 good ones' })).toBeEnabled();
+  });
+
+  it('adds the good ones, each on its own, with progress, and then goes to My questions for that upload', async () => {
+    const user = userEvent.setup();
+    const { calls, opened, kept } = setup({ refuse: { 3: 'The solution gives a different final answer from the one marked right. Change one so that they agree.' } });
+    await declare(user);
+    await choose(user, csv(line({}), line({ Question: 'Second.' }), line({ Question: 'Third.' })));
+    expect(await screen.findByText('Row 3: needs mending')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add the 2 good ones' }));
+    expect(await screen.findByText('Added 2.')).toBeInTheDocument();
+    expect(calls.filter((one) => one.startsWith('keep'))).toEqual(['keep 2']);
+    expect(kept.size).toBe(2);
+    await user.click(screen.getByRole('button', { name: 'See them in My questions' }));
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatch(/^[0-9a-f-]{36}$/u);
+  });
+
+  it('when the connection is lost, says how many were kept and adds only the rest', async () => {
+    const user = userEvent.setup();
+    const { kept } = setup({ loseOnKeep: 1 });
+    await declare(user);
+    await choose(user, csv(line({}), line({ Question: 'Second.' })));
+    await user.click(await screen.findByRole('button', { name: 'Add the 2 good ones' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The connection was lost after 0 were added.');
+    await user.click(screen.getByRole('button', { name: 'Add the rest (2)' }));
+    expect(await screen.findByText('Added 2.')).toBeInTheDocument();
+    expect(kept.size).toBe(2);
+  });
+
+  it('hands back only the rows that need mending, with the reason beside each, and a template on request', async () => {
+    const user = userEvent.setup();
+    const { saved } = setup();
+    await user.click(screen.getByRole('button', { name: 'Download the template' }));
+    await waitFor(() => expect(saved).toContain('question-template.xlsx'));
+    await declare(user);
+    await choose(user, csv(line({}), line({ 'Option 1': '' })));
+    await user.click(await screen.findByRole('button', { name: 'Download the rows to mend' }));
+    await waitFor(() => expect(saved).toContain('rows-to-mend-questions.xlsx'));
+  });
+
+  it('asks the server about a long file a piece at a time, as many rows as are kept at once', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    await declare(user);
+    await choose(user, csv(...Array.from({ length: 45 }, (_, at) => line({ Question: `Question number ${at}.` }))));
+    await screen.findByText('45 can be added.');
+    await waitFor(() => expect(calls.filter((one) => one.startsWith('check'))).toEqual(['check 20', 'check 20', 'check 5']));
+  });
+
+  it('offers to add nothing when no row is good', async () => {
+    const user = userEvent.setup();
+    setup();
+    await declare(user);
+    await choose(user, csv(line({ 'Option 1': '' })));
+    expect(await screen.findByRole('button', { name: 'Add the 0 good ones' })).toBeDisabled();
+  });
+
+  it('says in a sentence when a file cannot be read, and offers nothing to add', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    setup();
+    await declare(user);
+    await choose(user, new File(['hello'], 'notes.pdf'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Upload an .xlsx file from Excel or Google Sheets, or a .csv file.');
+    expect(screen.queryByRole('button', { name: /^Add the/u })).toBeNull();
+  });
+
+  it('has nothing an accessibility scan finds, with the rows listed', async () => {
+    const user = userEvent.setup();
+    const { view } = setup();
+    await declare(user);
+    await choose(user, csv(line({}), line({ 'Option 1': '' })));
+    await screen.findByText('1 can be added, 1 need mending.');
+    expect(await accessibilityViolations(view.container)).toEqual([]);
+  });
+});

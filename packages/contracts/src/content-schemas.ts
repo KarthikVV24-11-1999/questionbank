@@ -562,7 +562,14 @@ export const AuthoringImportReportSchema = z.object({
     "message": z.string(),
     "location": z.string().optional(),
   }).strict()),
-  "duplicateCheckState": z.enum(["deferred"]),
+  "alreadyInBank": z.array(z.object({
+    "lineNumber": z.number().int(),
+    "recordId": z.string(),
+    "itemId": z.string(),
+    "inThisBatch": z.boolean(),
+  }).strict()),
+  "valid": z.array(z.string()),
+  "duplicateCheckState": z.enum(["deferred", "checked"]),
 }).strict();
 
 export type AuthoringImportReport = z.infer<typeof AuthoringImportReportSchema>;

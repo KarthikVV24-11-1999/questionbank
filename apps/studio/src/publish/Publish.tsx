@@ -34,7 +34,8 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
   const [solutions, setSolutions] = useState<Readonly<Record<string, AuthoringSolutionForQuestion | null>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [needing, setNeeding] = useState<AuthoringItem | null>(null);
+  const [needing, setNeeding] = useState<AuthoringItem | 'ticked' | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
@@ -82,6 +83,41 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
     setBusy(false);
   };
 
+  /** Publishes every question ticked, one after another, behind the one password: the first that needs it asks, and the rest go through on the same answer. */
+  const publishTicked = async (): Promise<void> => {
+    if (busy || list === null) return;
+    const chosen = list.filter((item) => ticked.has(item.itemId));
+    if (chosen.length === 0) return;
+    setBusy(true);
+    setProblem(null);
+    setDone(null);
+    const published: string[] = [];
+    const notPublished: string[] = [];
+    for (const item of chosen) {
+      const version = item.versions.at(-1);
+      if (version === undefined) continue;
+      try {
+        await api.publish(item.itemId, version.versionId);
+        published.push(item.itemId);
+      } catch (error) {
+        if (error instanceof PasswordNeeded) {
+          setNeeding('ticked');
+          setTicked((was) => new Set([...was].filter((id) => !published.includes(id))));
+          if (published.length > 0) setDone(`Published ${published.length}. Type your password again for the rest.`);
+          setBusy(false);
+          load();
+          return;
+        }
+        notPublished.push(`${startOf(item)} — ${error instanceof Error ? error.message : 'it could not be published'}`);
+      }
+    }
+    setNeeding(null);
+    setTicked(new Set());
+    setDone(`Published ${published.length}.${notPublished.length > 0 ? ` ${notPublished.length} not published: ${notPublished.join('; ')}` : ''}`);
+    setBusy(false);
+    load();
+  };
+
   const sendBack = async (item: AuthoringItem): Promise<void> => {
     const version = item.versions.at(-1);
     if (version === undefined || busy) return;
@@ -110,7 +146,7 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
       () => {
         setPassword('');
         setBusy(false);
-        void publish(item);
+        void (item === 'ticked' ? publishTicked() : publish(item));
       },
       (error: unknown) => {
         setBusy(false);
@@ -125,7 +161,7 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
       {done === null ? null : <p role="status">{done}</p>}
       {needing === null ? null : (
         <form onSubmit={check} aria-label="Password check" className="qb-card">
-          <p>To publish this question, type your password again.</p>
+          <p>{needing === 'ticked' ? 'To publish these questions, type your password once.' : 'To publish this question, type your password again.'}</p>
           <label htmlFor={passwordId} className="qb-field">
             Your password
             <input id={passwordId} type="password" autoComplete="current-password" required autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
@@ -141,12 +177,29 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
       {list === null || list.length === 0 ? null : (
         <>
           <h2>{`Waiting to be published (${list.length})`}</h2>
+          <div className="qb-inline">
+            <button type="button" className="qb-button--main" disabled={busy || ticked.size === 0} onClick={() => void publishTicked()}>
+              {`Publish the ${ticked.size} ticked`}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setTicked(ticked.size === list.length ? new Set() : new Set(list.map((item) => item.itemId)))}>
+              {ticked.size === list.length ? 'Untick all' : 'Tick all'}
+            </button>
+          </div>
           <ul className="qb-list">
             {list.map((item, index) => {
               const version = item.versions.at(-1);
               const label = `${index + 1}. ${startOf(item)}`;
               return (
                 <li key={item.itemId} className="qb-card">
+                  <label className="qb-choice">
+                    <input
+                      type="checkbox"
+                      checked={ticked.has(item.itemId)}
+                      disabled={busy}
+                      onChange={() => setTicked((was) => (was.has(item.itemId) ? new Set([...was].filter((id) => id !== item.itemId)) : new Set([...was, item.itemId])))}
+                    />
+                    <span className="qb-visually-hidden">{`Tick: ${label}`}</span>
+                  </label>
                   <h3>{label}</h3>
                   <div className="qb-inline">
                     <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>

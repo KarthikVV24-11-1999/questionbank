@@ -113,6 +113,8 @@ describe('the sidebar (FRONTEND §2)', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Write' })).toHaveFocus();
     await user.tab();
+    expect(screen.getByRole('button', { name: 'Upload' })).toHaveFocus();
+    await user.tab();
     expect(screen.getByRole('button', { name: 'My questions' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Authoring' })).toHaveFocus();
@@ -304,14 +306,14 @@ describe('what a person is offered (Track R)', () => {
   const ids = (roles: readonly string[]) => visibleDestinations(roles).map((destination) => destination.id);
 
   it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {
-    expect(ids(['author'])).toEqual(['write', 'my-questions']);
+    expect(ids(['author'])).toEqual(['write', 'upload', 'my-questions']);
     expect(ids(['reviewer'])).toEqual(['review-queue']);
     expect(ids(['content_ops'])).toEqual(['publish']);
     // a person with several roles sees every screen their roles open, once
-    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'my-questions', 'review-queue', 'publish']);
+    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'upload', 'my-questions', 'review-queue', 'publish']);
     expect(ids(['curriculum_curator'])).toEqual([]);
     expect(ids(['admin'])).toEqual(['people']);
-    expect(ids(['admin', 'author'])).toEqual(['write', 'my-questions', 'people']);
+    expect(ids(['admin', 'author'])).toEqual(['write', 'upload', 'my-questions', 'people']);
     expect(ids(['learner'])).toEqual([]);
     expect(ids([])).toEqual([]);
     for (const destination of visibleDestinations(['admin', 'author', 'reviewer', 'content_ops', 'curriculum_curator', 'exam_owner', 'ops'])) {

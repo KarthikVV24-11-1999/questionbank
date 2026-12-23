@@ -5,6 +5,7 @@ import type { DifficultyBand } from '../../domain/item-version.js';
 import type { CreateLicensingStatusProps } from '../../domain/licensing-status.js';
 import type { CreateResponseSpecificationProps, ItemType } from '../../domain/response-specification.js';
 import type { CreateTaxonomyTagProps } from '../../domain/taxonomy-tag.js';
+import type { AuthoredSolutionContent } from '../commands/solution-commands.js';
 
 /**
  * The batch format (DEC-7): JSON Lines, with a **header record first** carrying
@@ -31,6 +32,13 @@ import type { CreateTaxonomyTagProps } from '../../domain/taxonomy-tag.js';
 
 export interface ImportBatchHeader {
   readonly kind: 'batch_header';
+  /**
+   * `previous_year` (the default, and the only thing this path took until the Studio's upload): a corpus of past papers, with no solutions. `authored`: a teacher's own or licensed
+   * questions with their solutions, entering as that teacher's drafts (FR-TCH-11, FR-QM-10), which the licensing declaration says rights to.
+   */
+  readonly origin?: ImportOrigin;
+  /** Judge every record exactly as a real batch would, and keep nothing: the author's check before anything is kept. */
+  readonly checkOnly?: boolean;
   readonly batchId: string;
   readonly source: string;
   /** Inherited by every record in the batch (FR-QM-10 rule 2). */
@@ -38,6 +46,8 @@ export interface ImportBatchHeader {
   /** The subject the batch is authored under, scoped like any other authoring. */
   readonly subject: string;
 }
+
+export type ImportOrigin = 'previous_year' | 'authored';
 
 /** One item, optionally with its stimulus reference and its solution. */
 export interface ImportItemRecord {
@@ -55,6 +65,10 @@ export interface ImportItemRecord {
   readonly sourceExam?: string;
   readonly sourceYear?: number;
   readonly sourceSession?: string;
+  /** An `authored` record carries its worked solution, which is made with the question and checked against its key. */
+  readonly solution?: AuthoredSolutionContent;
+  /** The author has seen that the bank already holds this question and chose to add it anyway. */
+  readonly allowCopy?: boolean;
 }
 
 export type ImportRecord = ImportItemRecord;
@@ -92,7 +106,8 @@ export type BatchHeaderErrorCode =
   | 'BATCH_ID_MISSING'
   | 'SOURCE_MISSING'
   | 'SUBJECT_MISSING'
-  | 'LICENSING_UNDECLARED';
+  | 'LICENSING_UNDECLARED'
+  | 'ORIGIN_UNKNOWN';
 
 export type BatchHeaderError = ContentError<BatchHeaderErrorCode>;
 
@@ -171,8 +186,15 @@ export function parseImportBatch(contents: string): Result<ParsedBatch, BatchHea
     );
   }
 
+  const origin = parsedHeader['origin'] ?? 'previous_year';
+  if (origin !== 'previous_year' && origin !== 'authored') {
+    return err(validationError('ORIGIN_UNKNOWN', 'a batch is either previous-year papers or authored questions', 'batch.header.origin'));
+  }
+
   const header: ImportBatchHeader = Object.freeze({
     kind: 'batch_header',
+    origin,
+    ...(parsedHeader['checkOnly'] === true ? { checkOnly: true } : {}),
     batchId: parsedHeader['batchId'] as string,
     source: parsedHeader['source'] as string,
     subject: parsedHeader['subject'] as string,
@@ -214,7 +236,8 @@ export function parseImportBatch(contents: string): Result<ParsedBatch, BatchHea
       continue;
     }
 
-    const missing = REQUIRED_ITEM_FIELDS.filter((field) => record[field] === undefined);
+    const required = origin === 'authored' ? [...REQUIRED_ITEM_FIELDS, 'solution'] : REQUIRED_ITEM_FIELDS;
+    const missing = required.filter((field) => record[field] === undefined);
     if (missing.length > 0) {
       malformed.push({
         lineNumber: line.lineNumber,
@@ -257,13 +280,29 @@ export interface ImportedRecord {
  */
 export const IMPORT_DUPLICATE_CHECK_STATE = 'deferred';
 
+/** What an `authored` batch reports: the check has run, on each record, before it was kept. */
+export const IMPORT_DUPLICATE_CHECK_RAN = 'checked';
+
+/** A record left out because the bank already holds the same question (FR-QM-04): said, never silent, and added only if the author says so. */
+export interface AlreadyInBank {
+  readonly lineNumber: number;
+  readonly recordId: string;
+  /** The question already held; named so a re-sent record of this batch is told from another's. */
+  readonly itemId: string;
+  /** True when that question came from this very batch, which is what a resumed upload finds. */
+  readonly inThisBatch: boolean;
+}
+
 export interface ImportReport {
   readonly batchId: string;
   readonly source: string;
   readonly totalRecords: number;
   readonly imported: readonly ImportedRecord[];
   readonly rejected: readonly RejectedRecord[];
-  readonly duplicateCheckState: typeof IMPORT_DUPLICATE_CHECK_STATE;
+  readonly alreadyInBank: readonly AlreadyInBank[];
+  /** For a batch that only checks: the records that would be kept, by their own identifiers. */
+  readonly valid: readonly string[];
+  readonly duplicateCheckState: typeof IMPORT_DUPLICATE_CHECK_STATE | 'checked';
 }
 
 export function describeImportDuplicateCheck(): string {

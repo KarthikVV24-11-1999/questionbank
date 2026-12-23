@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDatabase, type TestDatabase } from '../database.js';
 import { expectValue } from '../expect-result.js';
 import { PostgresItemRepository } from '../../contexts/content/infrastructure/item.repository.js';
+import { PostgresSolutionRepository } from '../../contexts/content/infrastructure/solution.repository.js';
+import { PostgresFingerprintRepository } from '../../contexts/content/infrastructure/review/fingerprint.repository.js';
 import {
   ImportItemBatchHandler,
   type ImportDependencies,
@@ -12,6 +14,7 @@ import {
 import type { ImportReport } from '../../contexts/content/application/import/import-batch.js';
 import {
   InMemoryAuditRecorder,
+  InMemoryIdempotencyStore,
   type ApplicationContext,
   type Clock,
   type IdentifierFactory,
@@ -40,12 +43,16 @@ const CORPUS_PATH = fileURLToPath(new URL('./corpus-500.jsonl', import.meta.url)
 
 let database: TestDatabase;
 let items: PostgresItemRepository;
+let solutions: PostgresSolutionRepository;
+let fingerprints: PostgresFingerprintRepository;
 
 beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
   items = new PostgresItemRepository(database.pool);
+  solutions = new PostgresSolutionRepository(database.pool);
+  fingerprints = new PostgresFingerprintRepository(database.pool);
 });
 
 afterAll(async () => {
@@ -64,7 +71,7 @@ const clock: Clock = { now: () => NOW };
 const identifiers: IdentifierFactory = { next: freshUuid };
 
 function bench(): ImportDependencies {
-  return { items, clock, identifiers, audit: new InMemoryAuditRecorder() };
+  return { items, solutions, fingerprints, idempotency: new InMemoryIdempotencyStore(), clock, identifiers, audit: new InMemoryAuditRecorder() };
 }
 
 const contentOps: PrincipalRef = {

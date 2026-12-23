@@ -1886,7 +1886,7 @@ components:
     AuthoringImportReport:
       type: object
       additionalProperties: false
-      required: [batchId, source, totalRecords, imported, rejected, duplicateCheckState]
+      required: [batchId, source, totalRecords, imported, rejected, alreadyInBank, valid, duplicateCheckState]
       properties:
         batchId: { type: string }
         source: { type: string }
@@ -1913,7 +1913,23 @@ components:
               code: { type: string }
               message: { type: string }
               location: { type: string }
-        duplicateCheckState: { type: string, enum: [deferred] }
+        alreadyInBank:
+          type: array
+          description: Records left out because the bank already holds the same question.
+          items:
+            type: object
+            additionalProperties: false
+            required: [lineNumber, recordId, itemId, inThisBatch]
+            properties:
+              lineNumber: { type: integer }
+              recordId: { type: string }
+              itemId: { type: string, format: uuid }
+              inThisBatch: { type: boolean }
+        valid:
+          type: array
+          description: For a batch that only checks, the records that would be kept.
+          items: { type: string }
+        duplicateCheckState: { type: string, enum: [deferred, checked] }
 
     DeliveryOption:
       type: object

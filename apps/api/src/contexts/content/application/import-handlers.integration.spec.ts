@@ -6,6 +6,8 @@ import { itemOption, singleCorrectSpec, textBody } from '../../../testing/conten
 import type { Result } from '../domain/result.js';
 import type { ApplicationError } from './authorization.js';
 import { PostgresItemRepository } from '../infrastructure/item.repository.js';
+import { PostgresSolutionRepository } from '../infrastructure/solution.repository.js';
+import { PostgresFingerprintRepository } from '../infrastructure/review/fingerprint.repository.js';
 import {
   describeImportDuplicateCheck,
   parseImportBatch,
@@ -13,7 +15,7 @@ import {
   type ImportItemRecord,
 } from './import/import-batch.js';
 import { ImportItemBatchHandler, type ImportDependencies } from './handlers/import-handlers.js';
-import { InMemoryAuditRecorder, type ApplicationContext, type Clock, type IdentifierFactory } from './ports.js';
+import { InMemoryAuditRecorder, InMemoryIdempotencyStore, type ApplicationContext, type Clock, type IdentifierFactory } from './ports.js';
 
 /**
  * FR-TCH-11 and FR-QM-10 against a real database. The criteria that carry the
@@ -24,12 +26,16 @@ import { InMemoryAuditRecorder, type ApplicationContext, type Clock, type Identi
 
 let database: TestDatabase;
 let items: PostgresItemRepository;
+let solutions: PostgresSolutionRepository;
+let fingerprints: PostgresFingerprintRepository;
 
 beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
   items = new PostgresItemRepository(database.pool);
+  solutions = new PostgresSolutionRepository(database.pool);
+  fingerprints = new PostgresFingerprintRepository(database.pool);
 });
 
 afterAll(async () => {
@@ -67,7 +73,7 @@ const clock: Clock = { now: () => NOW };
 const identifiers: IdentifierFactory = { next: () => freshUuid() };
 
 function bench(): ImportDependencies & { readonly audit: InMemoryAuditRecorder } {
-  return { items, clock, identifiers, audit: new InMemoryAuditRecorder() };
+  return { items, solutions, fingerprints, idempotency: new InMemoryIdempotencyStore(), clock, identifiers, audit: new InMemoryAuditRecorder() };
 }
 
 function header(overrides: Partial<ImportBatchHeader> = {}): ImportBatchHeader {
@@ -513,7 +519,7 @@ describe('every authored body is reconstructed through the domain constructor', 
   it('accepts a well-formed body, so the reconstruction is not refusing everything', async () => {
     const report = await importOne(itemRecord({ recordId: 'well-formed' }));
     expect(report.imported).toHaveLength(1);
-    expect(report.rejected).toEqual([]);
+    expect(report.rejected.map((one) => one.message)).toEqual([]);
   });
 });
 
@@ -590,5 +596,105 @@ describe('the shapes a record may or may not carry', () => {
       await new ImportItemBatchHandler(bench()).handle({ contents }, as(contentOps)),
     );
     expect(report.rejected[0]).toMatchObject({ code: 'RECORD_NOT_JSON' });
+  });
+});
+
+describe('an author\'s own questions, with their solutions (the Studio\'s upload)', () => {
+  const solutionFor = (optionId = 'b') => ({ finalAnswerAssertion: { kind: 'OPTION', optionId }, steps: [{ ordinal: 1, body: textBody('Use v = gt.'), conceptRefs: [] }] });
+  const own = (overrides: Partial<ImportItemRecord> = {}): ImportItemRecord => itemRecord({ solution: solutionFor() as never, sourceYear: undefined as never, ...overrides });
+  const ownHeader = (overrides: Partial<ImportBatchHeader> = {}): ImportBatchHeader => header({ origin: 'authored', source: 'My own questions', ...overrides });
+  const stemOf = (text: string) => ({ stem: textBody(text) });
+
+  it('keeps each question as the author\'s own draft with its solution, the batch named in its provenance, and one audit row for the batch', async () => {
+    const deps = bench();
+    const mine = ownHeader();
+    const report = expectValue(await new ImportItemBatchHandler(deps).handle({ contents: batch([own({ recordId: 'row-2', ...stemOf('First own question about a ramp?') }), own({ recordId: 'row-3', ...stemOf('Second own question about a lift?') })], mine) }, as(physicsAuthor)));
+    expect(report.imported.map((one) => one.recordId)).toEqual(['row-2', 'row-3']);
+    expect(report.duplicateCheckState).toBe('checked');
+    const kept = expectValue(await items.findById(report.imported[0]!.itemId));
+    expect(kept).toMatchObject({ lifecycleState: 'draft', authoringSubject: 'physics' });
+    expect(kept.versions[0]!.authoredBy.id).toBe(physicsAuthor.id);
+    expect(kept.versions[0]!.provenance).toMatchObject({ sourceType: 'original', importBatchId: mine.batchId });
+    const solved = await database.pool.query(`SELECT count(*)::int AS n FROM content.solution WHERE item_id = $1`, [kept.itemId]);
+    expect(solved.rows[0].n).toBe(1);
+    expect(deps.audit.entries.filter((entry) => entry.action === 'ImportItemBatch')).toHaveLength(1);
+  });
+
+  it('records licensed work as licensed, with the licence the batch declared', async () => {
+    const mine = ownHeader({ licensing: { status: 'licensed', licenseRef: 'Publisher letter 2026', attribution: 'Pearson Education' } as never });
+    const report = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own({ recordId: 'l-1', ...stemOf('A licensed question about heat?') })], mine) }, as(physicsAuthor)));
+    expect(report.rejected.map((one) => one.message)).toEqual([]);
+    const kept = expectValue(await items.findById(report.imported[0]!.itemId));
+    expect(kept.versions[0]!.provenance).toMatchObject({ sourceType: 'licensed', authorRef: 'Pearson Education' });
+    expect(kept.versions[0]!.licensing).toMatchObject({ status: 'licensed' });
+  });
+
+  it('leaves out a question the bank already holds, says which and whether it came from this batch, and adds it only when told to', async () => {
+    const mine = ownHeader();
+    const record = own({ recordId: 'once', ...stemOf('A question that is uploaded twice about optics?') });
+    const first = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([record], mine) }, as(physicsAuthor)));
+    expect(first.imported).toHaveLength(1);
+    const again = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([record], mine) }, as(physicsAuthor)));
+    expect(again.imported).toEqual([]);
+    expect(again.alreadyInBank).toEqual([{ lineNumber: 2, recordId: 'once', itemId: first.imported[0]!.itemId, inThisBatch: true }]);
+    const elsewhere = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([record], ownHeader()) }, as(physicsAuthor)));
+    expect(elsewhere.alreadyInBank[0]).toMatchObject({ inThisBatch: false });
+    const chosen = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([{ ...record, allowCopy: true }], ownHeader()) }, as(physicsAuthor)));
+    expect(chosen.imported).toHaveLength(1);
+  });
+
+  it('refuses a solution that disagrees with the key, and takes its question with it so that no half stays behind', async () => {
+    const wrongHeader = ownHeader();
+    const report = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own({ recordId: 'wrong', ...stemOf('A question whose solution says another answer?'), solution: solutionFor('c') as never })], wrongHeader) }, as(physicsAuthor)));
+    expect(report.imported).toEqual([]);
+    expect(report.rejected[0]).toMatchObject({ recordId: 'wrong' });
+    const left = await database.pool.query(`SELECT count(*)::int AS n FROM content.item i JOIN content.item_version v ON v.item_id = i.item_id JOIN content.item_provenance p ON p.item_version_id = v.item_version_id WHERE i.deleted_at IS NULL AND p.import_batch_id = $1`, [wrongHeader.batchId]);
+    expect(left.rows[0].n).toBe(0);
+  });
+
+  it('judges each row on its own: a bad row does not stop the good ones', async () => {
+    const report = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own({ recordId: 'ok-1', ...stemOf('An independent first row about waves?') }), own({ recordId: 'bad', ...stemOf('An independent bad row?'), taxonomyTags: [] }), own({ recordId: 'ok-2', ...stemOf('An independent third row about sound?') })], ownHeader()) }, as(physicsAuthor)));
+    expect(report.imported.map((one) => one.recordId)).toEqual(['ok-1', 'ok-2']);
+    expect(report.rejected.map((one) => one.recordId)).toEqual(['bad']);
+  });
+
+  it('checks a batch exactly as it would keep it, and keeps nothing and writes no audit row', async () => {
+    const deps = bench();
+    const held = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own({ recordId: 'held', ...stemOf('A question already in the bank about gravity?') })], ownHeader()) }, as(physicsAuthor)));
+    const checking = ownHeader({ checkOnly: true });
+    const before = (await database.pool.query(`SELECT count(*)::int AS n FROM content.item`)).rows[0].n;
+    const report = expectValue(await new ImportItemBatchHandler(deps).handle({ contents: batch([own({ recordId: 'fine', ...stemOf('A question that is fine about tides?') }), own({ recordId: 'held', ...stemOf('A question already in the bank about gravity?') }), own({ recordId: 'disagrees', ...stemOf('A question whose solution disagrees about tides?'), solution: solutionFor('d') as never }), own({ recordId: 'no-topic', ...stemOf('A question with no topic about tides?'), taxonomyTags: [] })], checking) }, as(physicsAuthor)));
+    expect(report.valid).toEqual(['fine']);
+    expect(report.imported).toEqual([]);
+    expect(report.alreadyInBank.map((one) => one.recordId)).toEqual(['held']);
+    expect(report.alreadyInBank[0]!.itemId).toBe(held.imported[0]!.itemId);
+    expect(report.rejected.map((one) => one.recordId).sort()).toEqual(['disagrees', 'no-topic']);
+    expect((await database.pool.query(`SELECT count(*)::int AS n FROM content.item`)).rows[0].n).toBe(before);
+    expect(deps.audit.entries).toEqual([]);
+  });
+
+  it('asks for the solution of every authored row, names a batch kind it does not know, and holds to the subject rule', async () => {
+    const { solution: _dropped, ...without } = own({ recordId: 'no-solution' });
+    const report = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([without], ownHeader()) }, as(physicsAuthor)));
+    expect(report.rejected[0]).toMatchObject({ code: 'RECORD_FIELD_MISSING' });
+    expect(expectError(parseImportBatch(JSON.stringify({ ...ownHeader(), origin: 'stolen' }))).code).toBe('ORIGIN_UNKNOWN');
+    expect(expectError(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own()], ownHeader()) }, as(chemistryAuthor))).kind).toBe('Authorization');
+  });
+
+  it('checks a previous-year batch too, with nothing kept, and reports a failed look at the bank as a failure of that row alone', async () => {
+    const deps = bench();
+    const checked = expectValue(await new ImportItemBatchHandler(deps).handle({ contents: batch([itemRecord({ recordId: 'py-1', ...stemOf('A previous year question about orbits?') })], header({ checkOnly: true })) }, as(physicsAuthor)));
+    expect(checked.imported).toEqual([]);
+    expect(deps.audit.entries).toEqual([]);
+
+    // a solution that cannot be built at all (no steps) is refused in the check, as it would be on keeping
+    const stepless = expectValue(await new ImportItemBatchHandler(bench()).handle({ contents: batch([own({ recordId: 'no-steps', ...stemOf('A question with an empty solution about orbits?'), solution: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [] } as never })], ownHeader({ checkOnly: true })) }, as(physicsAuthor)));
+    expect(stepless.valid).toEqual([]);
+    expect(stepless.rejected.map((one) => one.recordId)).toEqual(['no-steps']);
+
+    const failing = { ...bench(), fingerprints: { ...fingerprints, findByExactHash: async () => ({ ok: false as const, error: { kind: 'Internal', code: 'STORE_DOWN', message: 'the store is down', location: 'test' } }) } } as unknown as ImportDependencies;
+    const report = expectValue(await new ImportItemBatchHandler(failing).handle({ contents: batch([own({ recordId: 'down', ...stemOf('A question while the store is down?') })], ownHeader()) }, as(physicsAuthor)));
+    expect(report.imported).toEqual([]);
+    expect(report.rejected[0]).toMatchObject({ recordId: 'down', code: 'STORE_DOWN' });
   });
 });

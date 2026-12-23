@@ -80,7 +80,7 @@ async function targetVersion(
     : ok(version);
 }
 
-function checkAgreement(
+export function checkAgreement(
   version: SolutionVersion,
   target: ItemVersion,
 ): Result<true, ApplicationError> {

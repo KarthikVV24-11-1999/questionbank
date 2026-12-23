@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { REVIEWER_SAID, memoryWrite, myQuestion } from '../testing/write-fakes.js';
-import { MyQuestions } from './MyQuestions.js';
+import { MyQuestions, PAGE_SIZE } from './MyQuestions.js';
 
-const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void } = {}) => {
+const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void; upload?: string | null } = {}) => {
   const fake = memoryWrite(items);
-  const view = render(<MyQuestions api={fake.api} userId="u-1" onOpen={handlers.onOpen ?? (() => undefined)} onWrite={handlers.onWrite ?? (() => undefined)} />);
+  const view = render(<MyQuestions api={fake.api} userId="u-1" upload={handlers.upload ?? null} onOpen={handlers.onOpen ?? (() => undefined)} onWrite={handlers.onWrite ?? (() => undefined)} />);
   return { ...fake, view };
 };
 
@@ -94,5 +94,61 @@ describe('the list of a teacher\'s own questions', () => {
     const { view } = show({ items: [myQuestion('changes_requested', REVIEWER_SAID), myQuestion('in_review', undefined, 'q2')] });
     await screen.findAllByRole('listitem');
     expect(await accessibilityViolations(view.container)).toEqual([]);
+  });
+
+  describe('what was uploaded', () => {
+    const fromUpload = (state: Parameters<typeof myQuestion>[0], itemId: string, stem: string, batch: string | null) => {
+      const entry = myQuestion(state, undefined, itemId, stem);
+      const [version] = entry.question.versions;
+      return batch === null ? entry : { ...entry, question: { ...entry.question, versions: [{ ...version!, provenance: { sourceType: 'original' as const, importBatchId: batch } }] } };
+    };
+
+    it('can be shown one upload at a time, and one state at a time, beside what was written here', async () => {
+      const user = userEvent.setup();
+      show({ items: [fromUpload('draft', 'a1', 'Uploaded first', 'batch-1'), fromUpload('in_review', 'a2', 'Uploaded second', 'batch-1'), fromUpload('draft', 'b1', 'From another file', 'batch-2'), fromUpload('draft', 'w1', 'Written here', null)] });
+      await screen.findByText('Written here');
+      expect(screen.getAllByRole('listitem')).toHaveLength(4);
+      await user.selectOptions(screen.getByLabelText('Which questions'), screen.getByRole('option', { name: /Upload of .* \(2 questions\)/u }));
+      expect(screen.getAllByRole('listitem').map((one) => within(one).getByRole('heading').textContent)).toEqual(['Uploaded first', 'Uploaded second']);
+      await user.selectOptions(screen.getByLabelText('Where they stand'), 'in_review');
+      expect(screen.getAllByRole('listitem').map((one) => within(one).getByRole('heading').textContent)).toEqual(['Uploaded second']);
+      await user.selectOptions(screen.getByLabelText('Which questions'), 'none');
+      expect(screen.queryAllByRole('listitem')).toEqual([]);
+      expect(screen.getByRole('status')).toHaveTextContent('0 questions');
+    });
+
+    it('opens on the upload it is asked to', async () => {
+      show({ items: [fromUpload('draft', 'a1', 'Uploaded first', 'batch-1'), fromUpload('draft', 'w1', 'Written here', null)] }, { upload: 'batch-1' });
+      await screen.findByText('Uploaded first');
+      expect(screen.queryByText('Written here')).toBeNull();
+    });
+
+    it(`is shown ${PAGE_SIZE} to a page, with the way to the others`, async () => {
+      const user = userEvent.setup();
+      show({ items: Array.from({ length: PAGE_SIZE + 5 }, (_, at) => fromUpload('draft', `q${at}`, `Question ${at}`, 'batch-1')) });
+      await screen.findByText('Question 0');
+      expect(screen.getAllByRole('listitem')).toHaveLength(PAGE_SIZE);
+      expect(screen.getByRole('status')).toHaveTextContent(`${PAGE_SIZE + 5} questions, 1 to ${PAGE_SIZE} shown`);
+      expect(screen.getByRole('button', { name: 'Earlier ones' })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Later ones' }));
+      expect(screen.getAllByRole('listitem')).toHaveLength(5);
+      expect(screen.getByRole('button', { name: 'Later ones' })).toBeDisabled();
+    });
+
+    it('can all be sent for review at once: the ready ones go, and those that are not are named with why', async () => {
+      const user = userEvent.setup();
+      const fake = memoryWrite({ items: [fromUpload('draft', 'a1', 'Ready one', 'batch-1'), fromUpload('draft', 'a2', 'Not ready one', 'batch-1'), fromUpload('in_review', 'a3', 'Already sent', 'batch-1'), fromUpload('draft', 'b1', 'Another file', 'batch-2')] });
+      const api = { ...fake.api, send: async (itemId: string) => (fake.calls.push(`send ${itemId}`), itemId === 'a2' ? Promise.reject(new Error('The question needs its worked solution before it can be sent.')) : undefined) };
+      render(<MyQuestions api={api} userId="u-1" upload="batch-1" onOpen={() => undefined} onWrite={() => undefined} />);
+      await user.click(await screen.findByRole('button', { name: 'Send all for review (2)' }));
+      expect(await screen.findByText(/1 sent for review\. 1 not ready: Not ready one — The question needs its worked solution/u)).toBeInTheDocument();
+      expect(fake.calls.filter((one) => one.startsWith('send'))).toEqual(['send a1', 'send a2']);
+    });
+
+    it('offers no choice of upload when nothing was uploaded', async () => {
+      show({ items: [myQuestion('draft', undefined, 'q1', 'Only mine')] });
+      await screen.findByText('Only mine');
+      expect(screen.queryByLabelText('Which questions')).toBeNull();
+    });
   });
 });

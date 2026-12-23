@@ -63,7 +63,7 @@ describe('main.tsx — the mounted tree', () => {
     await vi.waitFor(() => expect(root.querySelector('.qb-studio-shell')).not.toBeNull());
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Write'));
     expect(window.location.pathname).toBe('/write');
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Write', 'My questions']);
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Write', 'Upload', 'My questions']);
     expect([...root.querySelectorAll('button')].some((button) => button.textContent === 'Sign out')).toBe(true);
     // an author with one subject is not asked which
     await vi.waitFor(() => expect(root.querySelector('form[aria-label="Write a question"]')).not.toBeNull());
