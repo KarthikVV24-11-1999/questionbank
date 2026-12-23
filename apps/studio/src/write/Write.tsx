@@ -98,6 +98,7 @@ export function Write(props: WriteProps): JSX.Element {
   const [topics, setTopics] = useState<readonly Topic[]>([]);
   const [topicsFailed, setTopicsFailed] = useState(false);
   const [search, setSearch] = useState('');
+  const [chosenExam, setChosenExam] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [kept, setKept] = useState<Kept>('nothing');
   const [problem, setProblem] = useState<string | null>(null);
@@ -372,8 +373,11 @@ export function Write(props: WriteProps): JSX.Element {
     );
   }
 
-  const topicChoices = topics.filter((topic) => (draft.subject === '' ? true : topic.subject === null || topic.subject === draft.subject)).filter((topic) => topic.path.toLowerCase().includes(search.trim().toLowerCase()));
   const picked = topics.find((topic) => topic.conceptIdentityId === draft.topicId);
+  // the exam is the person's to choose, as the two syllabi share names; it is not guessed unless there is only one, and a question already given a topic is in that topic's exam
+  const exams = [...new Set(topics.map((topic) => topic.exam))].sort();
+  const exam = exams.length === 1 ? (exams[0] as string) : (picked?.exam ?? chosenExam);
+  const topicChoices = topics.filter((topic) => topic.exam === exam).filter((topic) => (draft.subject === '' ? true : topic.subject === null || topic.subject === draft.subject)).filter((topic) => topic.path.toLowerCase().includes(search.trim().toLowerCase()));
   const locked = draft.itemId !== null;
   const setOption = (optionId: string, change: (option: OptionDraft) => OptionDraft): void => edit((current) => ({ ...current, options: current.options.map((option) => (option.optionId === optionId ? change(option) : option)) }));
   const setStep = (stepId: string, body: string): void => edit((current) => ({ ...current, steps: current.steps.map((step) => (step.stepId === stepId ? { ...step, body } : step)) }));
@@ -457,6 +461,18 @@ export function Write(props: WriteProps): JSX.Element {
 
       <section aria-labelledby="topic-heading">
         <h2 id="topic-heading">Topic</h2>
+        {exams.length > 1 ? (
+          <Field id="exam" label="Which exam is it for?">
+            <select id="exam" value={exam} disabled={locked} onChange={(event) => (setChosenExam(event.target.value), edit((current) => ({ ...current, topicId: '', taxonomyVersionId: '' })))}>
+              <option value="">Choose the exam</option>
+              {exams.map((one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
         <Field id={searchId} label="Search for the topic by name">
           <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
         </Field>
@@ -465,7 +481,7 @@ export function Write(props: WriteProps): JSX.Element {
             const chosen = topics.find((topic) => topic.conceptIdentityId === event.target.value);
             edit((current) => ({ ...current, topicId: event.target.value, taxonomyVersionId: chosen?.taxonomyVersionId ?? '' }));
           }}>
-            <option value="">{topicChoices.length === 0 ? 'No topic matches' : 'Choose a topic'}</option>
+            <option value="">{exam === '' ? 'Choose the exam first' : topicChoices.length === 0 ? 'No topic matches' : 'Choose a topic'}</option>
             {picked !== undefined && !topicChoices.includes(picked) ? <option value={picked.conceptIdentityId}>{picked.path}</option> : null}
             {topicChoices.map((topic) => (
               <option key={topic.conceptIdentityId} value={topic.conceptIdentityId}>

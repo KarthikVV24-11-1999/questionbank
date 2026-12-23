@@ -95,14 +95,14 @@ describe('the topic', () => {
   });
   it('that matches none is answered with the nearest, and one picked is used for the row', () => {
     const first = check(row({ Topic: 'Kinematic' }));
-    expect(said(first.rows)[0]).toBe('Topic: “Kinematic” is not a topic. The nearest are shown below.');
+    expect(said(first.rows)[0]).toBe('Topic: “Kinematic” is not a topic in the syllabus. The nearest are shown below.');
     expect(first.rows[0]!.suggestions.map((one) => one.conceptIdentityId)).toEqual(['c-kin']);
-    const mended = checkFile([HEADINGS, row({ Topic: 'Kinematic' })], new Set(), TOPICS, null, ['physics'], new Map([[2, TOPICS[1]!]]));
+    const mended = checkFile([HEADINGS, row({ Topic: 'Kinematic' })], new Set(), TOPICS, null, ['physics'], new Map([['kinematic', TOPICS[1]!]]));
     expect(mended.rows[0]!.problems).toEqual([]);
-    expect(said(check(row({ Topic: 'Zebras' })).rows)[0]).toMatch(/is not a topic. The sheet “Topics” in the template lists them/u);
+    expect(said(check(row({ Topic: 'Zebras' })).rows)[0]).toMatch(/is not a topic in the syllabus. The sheet “Topics” in the template lists them/u);
     expect(said(check(row({ Topic: '' })).rows)[0]).toBe('Topic: The topic is empty.');
   });
-  it('offers only the topics of the author\'s own subjects', () => {
-    expect(said(check(row({ Topic: 'Organic chemistry' })).rows)[0]).toMatch(/is not a topic/u);
+  it('of another subject says so, and is not offered', () => {
+    expect(said(check(row({ Topic: 'Organic chemistry' })).rows)[0]).toBe('Topic: “Organic chemistry” is a chemistry topic, and you have not been given chemistry. Ask an administrator, or write to the subjects you have.');
   });
 });

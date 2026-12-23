@@ -5,18 +5,18 @@ import { SolutionDisagrees, StaleSave } from '../write/write-api.js';
 import { toItemContent, toSolutionContent, solutionDisagrees, type WriteDraft } from '../write/write-model.js';
 
 export const TOPICS: readonly Topic[] = [
-  { conceptIdentityId: 'c-mech', taxonomyVersionId: 'tv-1', name: 'Mechanics', path: 'Physics › Mechanics', subject: 'physics' },
-  { conceptIdentityId: 'c-kin', taxonomyVersionId: 'tv-1', name: 'Kinematics', path: 'Physics › Mechanics › Kinematics', subject: 'physics' },
-  { conceptIdentityId: 'c-org', taxonomyVersionId: 'tv-1', name: 'Organic chemistry', path: 'Chemistry › Organic chemistry', subject: 'chemistry' },
+  { conceptIdentityId: 'c-mech', taxonomyVersionId: 'tv-1', name: 'Mechanics', path: 'Physics › Mechanics', subject: 'physics', exam: 'JEE' },
+  { conceptIdentityId: 'c-kin', taxonomyVersionId: 'tv-1', name: 'Kinematics', path: 'Physics › Mechanics › Kinematics', subject: 'physics', exam: 'JEE' },
+  { conceptIdentityId: 'c-org', taxonomyVersionId: 'tv-1', name: 'Organic chemistry', path: 'Chemistry › Organic chemistry', subject: 'chemistry', exam: 'JEE' },
 ];
 
 /** A `WriteApi` that holds its questions in memory, as the server does: written once, mended in place, sent and taken back. */
-export function memoryWrite(options: { failKeeping?: () => boolean; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
+export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: () => boolean; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
   const calls: string[] = [];
   const kept: WriteDraft[] = [];
   const mine: AuthoringMyQuestion[] = [...(options.items ?? [])];
   const api: WriteApi = {
-    topics: async () => (calls.push('topics'), TOPICS),
+    topics: async () => (calls.push('topics'), options.topics ?? TOPICS),
     open: async (itemId) => {
       calls.push(`open ${itemId}`);
       if (options.opened === undefined) throw new Error('That question could not be found.');

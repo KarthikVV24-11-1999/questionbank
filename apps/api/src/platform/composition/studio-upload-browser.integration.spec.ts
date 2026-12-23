@@ -24,10 +24,13 @@ import { createRecordingTelemetry } from '../observability/recording-telemetry.j
 import { createApplication } from './app-factory.js';
 
 /**
- * An author uploads a spreadsheet, in a real Chrome, against both apps as they are built, the real API and a real Postgres (Track T, DEC-M8-47): eight rows, two of them bad; the two are named,
+ * An author uploads a spreadsheet, in a real Chrome, against both apps as they are built, the real API and a real Postgres, so that a teacher's spreadsheet is judged the way a teacher will meet it (DEC-M8-47): eight rows, two of them bad; the two are named,
  * in the words of the column they are in; the six good ones are added as drafts and sent for review together; the two bad ones are downloaded as a spreadsheet with the reason beside each,
  * mended, uploaded and sent; the same file uploaded again adds nothing; one is reviewed, approved and published from a tick-box behind the password; and a student is given it in practice and
  * sees the equations drawn. Two hundred rows are then checked and added, and the time each takes is written down.
+ *
+ * Two exams are seeded, and both have a topic called Kinematics, as the real JEE and NEET syllabi share names: the author says which exam the file is for, once, and is never asked which
+ * Kinematics is meant. The template, downloaded and uploaded as it is, passes.
  *
  * What a screen reader would be told, and what the colours do in light and dark, are checked here and not in jsdom, because jsdom cannot see either.
  */
@@ -79,6 +82,8 @@ beforeAll(async () => {
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
   syllabus = await seedPublishedSyllabus(database, { examCode: 'JEE_MAIN', academicYear: '2026' });
+  // a second exam whose syllabus has a topic of the same name ("Kinematics"), as the real two do: a teacher has to say which exam a file is for, and "Kinematics" has to be found in it
+  await seedPublishedSyllabus(database, { examCode: 'NEET_UG', examFamily: 'NEET', academicYear: '2026', withProfile: false });
 
   // What a browser loads is the shipped bundle, not a dev server's rendering of the source: NODE_ENV is set because a test runner sets it to `test`, and a build under that name bundles the development copy of React.
   dist = mkdtempSync(join(tmpdir(), 'studio-dist-'));
@@ -224,16 +229,23 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await page.getByRole('region', { name: 'Upload questions' }).waitFor();
     expect(await page.getByLabel('My own work').isChecked()).toBe(false);
     expect(await page.getByLabel('Licensed from someone else').isChecked()).toBe(false);
+    // the exam is the author's to say: nothing is chosen for them, and the template waits for it
+    expect(await page.getByLabel('JEE', { exact: true }).isChecked()).toBe(false);
+    expect(await page.getByLabel('NEET', { exact: true }).isChecked()).toBe(false);
+    expect(await page.getByRole('button', { name: 'Download the template' }).isDisabled()).toBe(true);
     await scan(page, 'upload-blank');
+    await page.getByLabel('JEE', { exact: true }).check();
 
-    // the template: three worked examples and a sheet of topics
+    // the template: three worked examples and a sheet of topics; uploaded as it is, it passes
     const [templateDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the template' }).click()]);
     const template = await rowsOfXlsx(readFileSync((await templateDownload.path()) as string) as Buffer);
     expect(template[0]).toEqual(HEADINGS);
     expect(template).toHaveLength(4);
+    await page.getByLabel('My own work').check();
+    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'question-template.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync((await templateDownload.path()) as string) });
+    await page.getByText('3 can be added.', { exact: true }).waitFor();
 
     // ---- eight rows, two bad: the file is read, and every row said, before anything is kept ----
-    await page.getByLabel('My own work').check();
     const first = await xlsxOf([mcq(1), mcq(2), mcq(3, { 'Option 3': '' }), mcq(4), numeric(5), mcq(6, { Topic: 'Zebras' }), mcq(7), mcq(8)]);
     await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
     await page.getByText('6 can be added, 2 need mending.', { exact: true }).waitFor();
@@ -245,6 +257,11 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     expect(await page.getByRole('region', { name: 'Row 2 as a student will see it' }).locator('math').count()).toBeGreaterThan(0);
     expect(await page.locator('main').innerText()).not.toMatch(NO_CODES);
     await scan(page, 'upload-checked');
+    // the same word is a topic of the other exam too, and is found there when that is the exam chosen; the file is for JEE, so it goes back
+    await page.getByLabel('NEET', { exact: true }).check();
+    await page.getByText('6 can be added, 2 need mending.', { exact: true }).waitFor();
+    await page.getByLabel('JEE', { exact: true }).check();
+    await page.getByText('6 can be added, 2 need mending.', { exact: true }).waitFor();
 
     // ---- the six are added, each a draft of this author's, and sent together ----
     await page.getByRole('button', { name: 'Add the 6 good ones' }).click();
@@ -258,6 +275,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
 
     // ---- the same file twice adds nothing twice ----
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    await page.getByLabel('JEE', { exact: true }).check();
     await page.getByLabel('My own work').check();
     await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
     await page.getByText('0 can be added, 2 need mending.', { exact: true }).waitFor({ timeout: 30_000 });
@@ -341,6 +359,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
 
     // ---- two hundred rows: checked, and added; the time each takes is written down ----
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    await page.getByLabel('JEE', { exact: true }).check();
     await page.getByLabel('My own work').check();
     const big = await xlsxOf(Array.from({ length: 200 }, (_, at) => (at % 10 === 9 ? numeric(1000 + at) : mcq(1000 + at, { Question: `Big ${at}: a cart of mass ${at + 3} kg moves at $v = ${at + 7}\\ \\mathrm{m/s}$. What is its momentum $p = m v$, in kg m/s?`, 'Option 1': `${at}`, 'Option 2': `${(at + 3) * (at + 7)}`, 'Option 3': `${at + 5}`, 'Option 4': `${at * 2}` }))));
     let started = Date.now();

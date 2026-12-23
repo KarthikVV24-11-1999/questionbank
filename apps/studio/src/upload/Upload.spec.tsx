@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { memoryUpload } from '../testing/upload-fakes.js';
+import { BOTH_SYLLABI } from '../testing/syllabi.js';
 import { TOPICS } from '../testing/write-fakes.js';
 import { Upload } from './Upload.js';
 
@@ -13,11 +14,11 @@ const line = (cells: Record<string, string>): string => {
 };
 const csv = (...lines: string[]): File => new File([[HEADINGS, ...lines].join('\n')], 'questions.csv', { type: 'text/csv' });
 
-const setup = (options: Parameters<typeof memoryUpload>[0] = {}) => {
+const setup = (options: Parameters<typeof memoryUpload>[0] = {}, topics: readonly (typeof TOPICS)[number][] = TOPICS, subjects: readonly string[] = ['physics']) => {
   const fake = memoryUpload(options);
   const saved: string[] = [];
   const opened: string[] = [];
-  const view = render(<Upload api={fake.api} topics={async () => TOPICS} userId="u-1" subjects={['physics']} onOpenMine={(id) => opened.push(id)} saveAs={(_blob, name) => void saved.push(name)} />);
+  const view = render(<Upload api={fake.api} topics={async () => topics} userId="u-1" subjects={subjects} onOpenMine={(id) => opened.push(id)} saveAs={(_blob, name) => void saved.push(name)} />);
   return { ...fake, saved, opened, view };
 };
 const declare = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByLabelText('My own work'));
@@ -57,7 +58,7 @@ describe('Upload', () => {
     setup();
     await declare(user);
     await choose(user, csv(line({ Topic: 'Kinematic' })));
-    await user.click(await screen.findByRole('button', { name: 'Use “Physics › Mechanics › Kinematics” for row 2' }));
+    await user.click(await screen.findByRole('button', { name: 'Use “Physics › Mechanics › Kinematics” for every “Kinematic”' }));
     expect(await screen.findByText('1 can be added.')).toBeInTheDocument();
   });
 
@@ -145,5 +146,66 @@ describe('Upload', () => {
     await choose(user, csv(line({}), line({ 'Option 1': '' })));
     await screen.findByText('1 can be added, 1 need mending.');
     expect(await accessibilityViolations(view.container)).toEqual([]);
+  });
+
+  describe('with two syllabi that share names', () => {
+    const both = (options: Parameters<typeof memoryUpload>[0] = {}, subjects: readonly string[] = ['physics']) => setup(options, BOTH_SYLLABI, subjects);
+
+    it('asks which exam the file is for, never preselected, before the file can be read and before the template can be downloaded', async () => {
+      const user = userEvent.setup();
+      both();
+      const jee = await screen.findByLabelText('JEE');
+      expect(jee).not.toBeChecked();
+      expect(screen.getByLabelText('NEET')).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Download the template' })).toBeDisabled();
+      await user.click(screen.getByLabelText('My own work'));
+      await user.click(screen.getByLabelText('The spreadsheet (.xlsx or .csv)'));
+      expect(await screen.findByText('Choose the exam and say whose these questions are before you choose the file.')).toBeInTheDocument();
+      await user.click(jee);
+      expect(screen.getByRole('button', { name: 'Download the template' })).toBeEnabled();
+    });
+
+    it('finds "Kinematics" in the syllabus of the exam chosen, and the same word in the other when that is chosen', async () => {
+      const user = userEvent.setup();
+      both();
+      await user.click(await screen.findByLabelText('NEET'));
+      await declare(user);
+      await choose(user, csv(line({ Topic: 'Kinematics' })));
+      expect(await screen.findByText('1 can be added.')).toBeInTheDocument();
+      await user.click(screen.getByLabelText('JEE'));
+      expect(await screen.findByText('1 can be added.')).toBeInTheDocument();
+    });
+
+    it('one choice of place fixes every row with that name, and the places are named', async () => {
+      const user = userEvent.setup();
+      both({}, ['physics', 'chemistry']);
+      await user.click(await screen.findByLabelText('JEE'));
+      await declare(user);
+      await choose(user, csv(line({ Topic: 'First law of thermodynamics' }), line({ Topic: 'first law of thermodynamics', Question: 'A second question.' }), line({ Topic: 'First law of thermodynamics', Question: 'A third question.' })));
+      expect(await screen.findByText('0 can be added, 3 need mending.')).toBeInTheDocument();
+      expect(screen.getAllByText(/is in 2 places in the JEE syllabus/u)).toHaveLength(3);
+      await user.click(screen.getAllByRole('button', { name: 'Use “Chemistry › Chemical Thermodynamics › First law of thermodynamics” for every “First law of thermodynamics”' })[0]!);
+      expect(await screen.findByText('3 can be added.')).toBeInTheDocument();
+    });
+
+    it('says of a topic in a subject the author is not given which subject it is', async () => {
+      const user = userEvent.setup();
+      both();
+      await user.click(await screen.findByLabelText('JEE'));
+      await declare(user);
+      await choose(user, csv(line({ Topic: 'Chemical Thermodynamics' })));
+      expect(await screen.findByText(/is a chemistry topic, and you have not been given chemistry/u)).toBeInTheDocument();
+    });
+
+    it('names an unclosed dollar sign beside its column, and does not refuse the row for it', async () => {
+      const user = userEvent.setup();
+      both();
+      await user.click(await screen.findByLabelText('JEE'));
+      await declare(user);
+      await choose(user, csv(line({ Topic: 'Kinematics', Question: 'It costs $5 and moves how fast?' })));
+      expect(await screen.findByText('1 can be added.')).toBeInTheDocument();
+      expect(screen.getByText(/A dollar sign is opened and never closed/u)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add the 1 good ones' })).toBeEnabled();
+    });
   });
 });

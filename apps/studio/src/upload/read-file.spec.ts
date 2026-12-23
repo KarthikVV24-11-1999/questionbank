@@ -67,10 +67,10 @@ describe('a cell the spreadsheet made a date of', () => {
 
 describe('the spreadsheets handed back, and read again', () => {
   it('hands over a template of three worked questions and a sheet of topics, which reads back as they were written', async () => {
-    const read = await readUpload('template.xlsx', await asBytes(await templateFile(TOPICS)));
+    const read = await readUpload('template.xlsx', await asBytes(await templateFile(TOPICS, ['physics'], 'JEE')));
     expect(read.rows[0]).toEqual(['Topic', 'Difficulty', 'Question', 'Option 1', 'Option 2', 'Option 3', 'Option 4', 'Right answer', 'How far off', 'Unit', 'Why option 1 tempts', 'Why option 2 tempts', 'Why option 3 tempts', 'Why option 4 tempts', 'Solution']);
     expect(read.rows).toHaveLength(4);
-    expect(read.rows[1]?.[2]).toContain('$t$');
+    expect(read.rows[1]?.[2]).toContain('$x = 3$');
     expect(read.rows[3]?.[7]).toBe('20');
   });
 

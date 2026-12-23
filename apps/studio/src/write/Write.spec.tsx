@@ -6,6 +6,7 @@ import { REVIEWER_SAID, memoryStorage, memoryWrite, myQuestion, serverQuestion, 
 import { SolutionDisagrees } from './write-api.js';
 import { copyHash } from './remembered.js';
 import { blankDraft, draftFromServer, toItemContent } from './write-model.js';
+import { BOTH_SYLLABI } from '../testing/syllabi.js';
 import { STORAGE_PREFIX, Write } from './Write.js';
 
 const setup = (options: Parameters<typeof memoryWrite>[0] = {}, props: Partial<Parameters<typeof Write>[0]> = {}) => {
@@ -25,6 +26,43 @@ async function fillIn(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await user.type(screen.getByLabelText('Step 1'), 'Use v = gt.');
   await user.click(screen.getByLabelText('My own work'));
 }
+
+describe('the exam, when there are two syllabi that share names', () => {
+  it('is asked first, never preselected, and the topics are those of that syllabus alone', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({ topics: BOTH_SYLLABI }, { subjects: ['physics'] });
+    const exam = await screen.findByLabelText('Which exam is it for?');
+    expect(exam).toHaveValue('');
+    const topic = screen.getByRole('combobox', { name: 'Topic' });
+    expect(within(topic).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose the exam first']);
+    await user.selectOptions(exam, 'JEE');
+    const jee = within(topic).getAllByRole('option').map((option) => option.textContent ?? '');
+    expect(jee).toContain('Physics › Kinematics');
+    expect(jee).not.toContain('Physics › Mechanics › Kinematics');
+    await user.selectOptions(exam, 'NEET');
+    const neet = within(screen.getByRole('combobox', { name: 'Topic' })).getAllByRole('option').map((option) => option.textContent ?? '');
+    expect(neet).toContain('Physics › Mechanics › Kinematics');
+    expect(neet).not.toContain('Physics › Kinematics');
+    expect(calls.filter((call) => call === 'topics')).toHaveLength(1);
+  });
+
+  it('is not asked when there is only one, and a question with a topic is in that topic\'s exam', async () => {
+    setup();
+    await screen.findByRole('form', { name: 'Write a question' });
+    expect(screen.queryByLabelText('Which exam is it for?')).toBeNull();
+  });
+
+  it('changing it clears a topic chosen under the other, so that a topic is never filed under the wrong exam', async () => {
+    const user = userEvent.setup();
+    setup({ topics: BOTH_SYLLABI }, { subjects: ['physics'] });
+    await user.selectOptions(await screen.findByLabelText('Which exam is it for?'), 'JEE');
+    const jeeKinematics = BOTH_SYLLABI.find((topic) => topic.exam === 'JEE' && topic.path === 'Physics › Kinematics')!;
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Topic' }), jeeKinematics.conceptIdentityId);
+    expect(screen.getByRole('combobox', { name: 'Topic' })).toHaveValue(jeeKinematics.conceptIdentityId);
+    await user.selectOptions(screen.getByLabelText('Which exam is it for?'), 'NEET');
+    expect(screen.getByRole('combobox', { name: 'Topic' })).toHaveValue('');
+  });
+});
 
 describe('the page a teacher writes a question on', () => {
   it('asks for the subject only when the person has more than one, and never lists a subject they lack', async () => {

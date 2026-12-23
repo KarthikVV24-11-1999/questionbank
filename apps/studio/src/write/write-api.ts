@@ -15,6 +15,8 @@ export interface Topic {
   readonly path: string;
   /** The subject whose branch it is under, when the branch's name is one of ours. */
   readonly subject: string | null;
+  /** The exam whose syllabus it is in, as its family is called: "JEE", "NEET". Both syllabi use many of the same names. */
+  readonly exam: string;
 }
 
 export interface Kept {
@@ -118,12 +120,16 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
     async topics() {
       const exams = await call({ path: '/v1/exams', responseSchema: Exams });
       const found: Topic[] = [];
+      const seenVersions = new Set<string>();
       // A syllabus belongs to a family of exams ("JEE"), not to one exam ("JEE_MAIN"), and nothing links the two but the name: so each exam is asked for under its whole code and under the word before the first underscore
       const families = [...new Set(exams.flatMap((exam) => [exam.code, exam.code.split('_')[0] ?? exam.code]))];
       for (const family of families) {
         const versions = await call({ path: '/v1/taxonomy-versions', query: { examFamily: family }, responseSchema: Versions });
         const published = versions.filter((version) => version.state === 'published').sort((a, b) => b.academicYear.localeCompare(a.academicYear))[0];
         if (published === undefined) continue;
+        // an exam and its family can both be asked for and both answer with the same syllabus: it is listed once
+        if (seenVersions.has(published.taxonomyVersionId)) continue;
+        seenVersions.add(published.taxonomyVersionId);
         const detail = await call({ path: `/v1/taxonomy-versions/${published.taxonomyVersionId}`, responseSchema: Nodes });
         const byNode = new Map(detail.nodes.map((node) => [node.conceptNodeId, node]));
         for (const node of detail.nodes) {
@@ -137,6 +143,7 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
             name: node.displayName,
             path: chain.join(' › '),
             subject: SUBJECT_NAMES.includes(root) ? root : null,
+            exam: family.split('_')[0] ?? family,
           });
         }
       }

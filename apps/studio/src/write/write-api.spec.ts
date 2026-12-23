@@ -165,8 +165,22 @@ describe('what is asked of the server', () => {
       };
     });
     expect(await createWriteApi(client).topics()).toEqual([
-      { conceptIdentityId: 'c-m', taxonomyVersionId: 'tv-1', name: 'Mechanics', path: 'Physics › Mechanics', subject: 'physics' },
-      { conceptIdentityId: 'c-x', taxonomyVersionId: 'tv-1', name: 'Odd', path: 'Other things › Odd', subject: null },
+      { conceptIdentityId: 'c-m', taxonomyVersionId: 'tv-1', name: 'Mechanics', path: 'Physics › Mechanics', subject: 'physics', exam: 'JEE' },
+      { conceptIdentityId: 'c-x', taxonomyVersionId: 'tv-1', name: 'Odd', path: 'Other things › Odd', subject: null, exam: 'JEE' },
     ]);
+  });
+
+  it('says which exam each topic is in, and lists a syllabus once when its exam and its family both answer with it', async () => {
+    const { client } = clientAnswering((options) => {
+      if (options.path === '/v1/exams') return [{ code: 'NEET_UG' }, { code: 'JEE_MAIN' }];
+      if (options.path === '/v1/taxonomy-versions') {
+        const family = options.query?.['examFamily'];
+        return family === 'JEE' || family === 'JEE_MAIN' ? [{ taxonomyVersionId: 'tv-jee', state: 'published', academicYear: '2026' }] : family === 'NEET' ? [{ taxonomyVersionId: 'tv-neet', state: 'published', academicYear: '2026' }] : [];
+      }
+      const id = String(options.path).split('/').at(-1);
+      return { taxonomyVersionId: id, nodes: [{ conceptNodeId: `${id}-1`, conceptIdentityId: `${id}-p`, parentNodeId: null, displayName: 'Physics' }, { conceptNodeId: `${id}-2`, conceptIdentityId: `${id}-k`, parentNodeId: `${id}-1`, displayName: 'Kinematics' }] };
+    });
+    const topics = await createWriteApi(client).topics();
+    expect(topics.map((topic) => `${topic.exam}:${topic.name}:${topic.taxonomyVersionId}`).sort()).toEqual(['JEE:Kinematics:tv-jee', 'NEET:Kinematics:tv-neet']);
   });
 });

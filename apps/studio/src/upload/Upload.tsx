@@ -3,7 +3,7 @@ import { AsAStudentSees, type Version } from '../questions/QuestionView.js';
 import { wordsOf } from '../questions/words-of.js';
 import type { Topic } from '../write/write-api.js';
 import { toItemContent, type Source } from '../write/write-model.js';
-import { checkFile, headingRowOf, type CheckedRow, type Declaration } from './check.js';
+import { checkFile, headingRowOf, topicKey, type CheckedRow, type Declaration } from './check.js';
 import { mendFile, templateFile } from './files.js';
 import { bytesOfFile, readUpload, UnreadableFile } from './read-file.js';
 import { batchIdOf, CHUNK, InterruptedUpload, keepInChunks, type Batch, type KeepProgress, type UploadApi, type Verdict } from './upload-api.js';
@@ -60,10 +60,11 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
   const [licenceReference, setLicenceReference] = useState('');
   const [credit, setCredit] = useState('');
   const [attempted, setAttempted] = useState(false);
+  const [chosenExam, setChosenExam] = useState('');
   const [opened, setOpened] = useState<Opened | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' });
   const [problem, setProblem] = useState<string | null>(null);
-  const [chosenTopics, setChosenTopics] = useState<ReadonlyMap<number, Topic>>(new Map());
+  const [chosenTopics, setChosenTopics] = useState<ReadonlyMap<string, Topic>>(new Map());
   const [addAnyway, setAddAnyway] = useState<ReadonlySet<number>>(new Set());
   const [said, setSaid] = useState<Said>({ refused: new Map(), held: new Map() });
   const batch = useRef<string>('');
@@ -81,10 +82,13 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
     };
   }, [loadTopics]);
 
+  // the exam is chosen once for the whole file, as the syllabi share names; it is not guessed unless there is only one
+  const exams = [...new Set(topics.map((topic) => topic.exam))].sort();
+  const exam = exams.length === 1 ? (exams[0] as string) : chosenExam;
   const declaration: Declaration | null = source === null ? null : { source, licenceReference, credit };
-  const declared = source !== null && (source === 'own' || licenceReference.trim().length > 0);
+  const declared = source !== null && (source === 'own' || licenceReference.trim().length > 0) && exam !== '';
 
-  const file = useMemo(() => (opened === null ? null : checkFile(opened.rows, opened.dates, topics, declaration, subjects, chosenTopics)), [opened, topics, source, licenceReference, credit, subjects, chosenTopics]); // eslint-disable-line react-hooks/exhaustive-deps
+  const file = useMemo(() => (opened === null ? null : checkFile(opened.rows, opened.dates, topics, declaration, subjects, chosenTopics, exam)), [opened, topics, exam, source, licenceReference, credit, subjects, chosenTopics]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** How each row stands: good, or what is wrong, or left out because it is a copy of one already held. */
   const standing = (row: CheckedRow): { readonly state: 'good' | 'bad' | 'left-out'; readonly why: readonly { readonly column: string; readonly text: string }[]; readonly note: string | null } => {
@@ -182,7 +186,7 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
     return [{ cells: row.cells, reason: now.why.map((one) => `${one.column}: ${one.text}`).join(' ') }];
   });
 
-  const chooseTopic = (row: CheckedRow, topic: Topic): void => setChosenTopics((was) => new Map(was).set(row.rowNumber, topic));
+  const chooseTopic = (row: CheckedRow, topic: Topic): void => setChosenTopics((was) => new Map(was).set(topicKey(row.topicTyped), topic));
   const toggleAnyway = (row: CheckedRow): void =>
     setAddAnyway((was) => {
       const next = new Set(was);
@@ -196,13 +200,31 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
       <h2>Upload questions from a spreadsheet</h2>
       <p>One question on each row. Every one you add is a draft of yours, and goes through review like one you wrote here.</p>
       <p>
-        <button type="button" onClick={() => void templateFile(topics).then((blob) => saveAs(blob, 'question-template.xlsx'))}>
+        <button type="button" disabled={exam === '' || topics.length === 0} aria-describedby={exam === '' ? `${sourceName}-template` : undefined} onClick={() => void templateFile(topics, subjects, exam).then((blob) => saveAs(blob, 'question-template.xlsx'))}>
           Download the template
         </button>
+        {exam === '' ? (
+          <span id={`${sourceName}-template`} className="qb-hint">
+            {' '}
+            Choose the exam first: the template's examples are in its syllabus.
+          </span>
+        ) : null}
       </p>
       {topicsFailed ? <p role="alert">The topics could not be loaded, so a file cannot be checked yet. Reload the page.</p> : null}
 
-      <fieldset aria-describedby={attempted && source === null ? `${sourceName}-note` : undefined}>
+      {exams.length > 1 ? (
+        <fieldset>
+          <legend>Which exam are these questions for?</legend>
+          {exams.map((one) => (
+            <label key={one} className="qb-choice">
+              <input type="radio" name={`${sourceName}-exam`} checked={exam === one} disabled={wait} onChange={() => (setChosenExam(one), setChosenTopics(new Map()))} />
+              {one}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+
+      <fieldset aria-describedby={attempted && (source === null || exam === '') ? `${sourceName}-note` : undefined}>
         <legend>Whose are these questions?</legend>
         {(
           [
@@ -215,9 +237,9 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
             {label}
           </label>
         ))}
-        {attempted && source === null ? (
+        {attempted && (source === null || exam === '') ? (
           <p id={`${sourceName}-note`} className="qb-note" role="note">
-            Say whose these questions are before you choose the file.
+            {exam === '' ? 'Choose the exam and say whose these questions are before you choose the file.' : 'Say whose these questions are before you choose the file.'}
           </p>
         ) : null}
         {source === 'licensed' ? (
@@ -279,10 +301,10 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
                       </ul>
                       {row.suggestions.length > 0 ? (
                         <p>
-                          {'The nearest topics: '}
+                          {row.suggestions.length > 1 && row.problems.some((one) => /places in/u.test(one.text)) ? 'The places: ' : 'The nearest topics: '}
                           {row.suggestions.map((topic) => (
                             <button key={topic.conceptIdentityId} type="button" disabled={wait} onClick={() => chooseTopic(row, topic)}>
-                              {`Use “${topic.path}” for row ${row.rowNumber}`}
+                              {`Use “${topic.path}” for every “${row.topicTyped}”`}
                             </button>
                           ))}
                         </p>
@@ -292,6 +314,15 @@ export function Upload({ api, topics: loadTopics, userId, subjects, onOpenMine, 
                     <>
                       <AsAStudentSees version={{ stem: content.stem, responseSpec: content.responseSpec } as unknown as Version} label={`Row ${row.rowNumber} as a student will see it`} />
                       {now.note === null ? null : <p>{now.note}</p>}
+                      {row.notes.length === 0 ? null : (
+                        <ul>
+                          {row.notes.map((one) => (
+                            <li key={`${one.column}-${one.text}`}>
+                              <strong>{one.column}:</strong> {one.text}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {now.state === 'left-out' || addAnyway.has(row.rowNumber) ? (
                         <label className="qb-choice">
                           <input type="checkbox" checked={addAnyway.has(row.rowNumber)} disabled={wait} onChange={() => toggleAnyway(row)} />

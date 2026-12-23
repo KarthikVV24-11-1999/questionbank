@@ -29,13 +29,13 @@ export interface PublishedSyllabus {
  * A published syllabus with a hierarchy a learner can pick from, and an exam with a profile version active for a year (inserting an active profile is what activates it for the year it names), written through curriculum's own repositories. Physics has
  * Mechanics and Optics under it and Kinematics under Mechanics, so that picking a chapter stands for the chapter and the topic under it.
  */
-export async function seedPublishedSyllabus(database: TestDatabase, options: { readonly examCode?: string; readonly academicYear?: string; readonly publishTaxonomy?: boolean } = {}): Promise<PublishedSyllabus> {
+export async function seedPublishedSyllabus(database: TestDatabase, options: { readonly examCode?: string; readonly examFamily?: string; readonly academicYear?: string; readonly publishTaxonomy?: boolean; /** `false` for an exam that has a published syllabus and no profile yet: its topics can be listed, and nothing can be practised on it. */ readonly withProfile?: boolean } = {}): Promise<PublishedSyllabus> {
   const examCode = options.examCode ?? 'JEE_MAIN';
   const academicYear = options.academicYear ?? '2027';
   const identities = new DrizzleConceptIdentityRepository(database.db);
   const versions = new DrizzleTaxonomyVersionRepository(database.db);
   const taxonomyVersionId = randomUUID();
-  let version = expectValue(TaxonomyVersion.createDraft({ taxonomyVersionId, examFamily: 'JEE', academicYear }));
+  let version = expectValue(TaxonomyVersion.createDraft({ taxonomyVersionId, examFamily: options.examFamily ?? 'JEE', academicYear }));
   expectValue(await versions.insert(version));
 
   const concepts = { physics: randomUUID(), mechanics: randomUUID(), optics: randomUUID(), kinematics: randomUUID() };
@@ -61,6 +61,7 @@ export async function seedPublishedSyllabus(database: TestDatabase, options: { r
   const examRepo = new DrizzleExamRepository(database.db);
   expectValue(await examRepo.insert(exam));
   const profileVersionId = randomUUID();
+  if (options.withProfile === false) return { examCode, academicYear, profileVersionId, taxonomyVersionId, nodes, concepts };
   const draft = expectValue(ExamProfileVersion.createDraft(jeeMainProfileProps({ profileVersionId, examId: exam.examId, taxonomyVersionId, academicYear })));
   if (options.publishTaxonomy !== false) {
     const published = expectValue(draft.publish({ taxonomyVersionIsPublished: true, publishedBy: staff, publishedAt: new Date('2026-08-05T09:00:00.000Z') }));

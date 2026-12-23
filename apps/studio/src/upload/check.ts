@@ -1,5 +1,5 @@
 import type { DifficultyBand } from '@questionbank/contracts/content-schemas';
-import { whatIsMissing, blankDraft, FIELDS, optionField, OPTION_IDS, type Source, type WriteDraft } from '../write/write-model.js';
+import { dollarProblem, whatIsMissing, blankDraft, FIELDS, optionField, OPTION_IDS, type Source, type WriteDraft } from '../write/write-model.js';
 import type { Topic } from '../write/write-api.js';
 import { COLUMNS, readHeadings, type Column, type ColumnKey } from './columns.js';
 
@@ -19,6 +19,10 @@ export interface Suggestion {
 }
 
 export interface CheckedRow {
+  /** Said of the row that is not a reason to refuse it: what it will look like is not what was meant. */
+  readonly notes: readonly Problem[];
+  /** The topic as it was typed in the sheet. */
+  readonly topicTyped: string;
   /** The number the spreadsheet shows the row under. */
   readonly rowNumber: number;
   readonly cells: readonly string[];
@@ -65,18 +69,23 @@ function likeness(a: string, b: string): number {
   return (2 * shared) / (left.size + right.size);
 }
 
-/** The topic a cell names: its own name, or the whole path it is listed under; or, failing that, the nearest few. */
-export function matchTopic(typed: string, topics: readonly Topic[]): { readonly topic: Topic | null; readonly nearest: readonly Topic[] } {
+/**
+ * The topic a cell names: its own name, or the whole path it is listed under. A name that is in more than one place is not guessed at: the places are handed back as `several`, and the
+ * nearest few are offered when it is none of them.
+ */
+export function matchTopic(typed: string, topics: readonly Topic[]): { readonly topic: Topic | null; readonly several: readonly Topic[]; readonly nearest: readonly Topic[] } {
   const wanted = squash(typed);
   const exact = wanted === '' ? [] : topics.filter((topic) => squash(topic.name) === wanted || squash(topic.path) === wanted);
-  if (exact.length >= 1 && exact.length === new Set(exact.map((one) => one.conceptIdentityId)).size && exact.length === 1) return { topic: exact[0] as Topic, nearest: [] };
-  const nearest = [...(exact.length > 1 ? exact : topics)]
+  const places = [...new Map(exact.map((topic) => [topic.conceptIdentityId, topic])).values()];
+  if (places.length === 1) return { topic: places[0] as Topic, several: [], nearest: [] };
+  if (places.length > 1) return { topic: null, several: places, nearest: [] };
+  const nearest = topics
     .map((topic) => ({ topic, score: Math.max(likeness(wanted, squash(topic.name)), likeness(wanted, squash(topic.path))) }))
     .filter((one) => one.score >= 0.25)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
     .map((one) => one.topic);
-  return { topic: null, nearest };
+  return { topic: null, several: [], nearest };
 }
 
 const FIELD_COLUMN: Readonly<Record<string, string>> = {
@@ -120,6 +129,22 @@ function optionAnswered(answer: string, options: readonly string[]): number {
   return options.findIndex((option) => squash(option) === said);
 }
 
+/** Why a topic as typed is not usable, in words, naming the syllabus and what the author has been given. */
+function whyNoTopic(typed: string, match: ReturnType<typeof matchTopic>, inExam: readonly Topic[], all: readonly Topic[], subjects: readonly string[], exam: string | null): string {
+  const syllabus = exam === null ? 'the syllabus' : `the ${exam} syllabus`;
+  if (match.several.length > 0) return `“${typed}” is in ${match.several.length} places in ${syllabus}: ${match.several.map((one) => one.path).join('; ')}. Choose one below; it is used for every row that says “${typed}”.`;
+  const elsewhere = matchTopic(typed, inExam.filter((topic) => topic.subject !== null && !subjects.includes(topic.subject)));
+  const others = elsewhere.topic === null ? elsewhere.several : [elsewhere.topic];
+  if (others.length > 0) {
+    const subject = others[0]?.subject ?? '';
+    return `“${typed}” is a ${subject} topic, and you have not been given ${subject}. Ask an administrator, or write to the subjects you have.`;
+  }
+  const otherExam = exam === null ? matchTopic('', []) : matchTopic(typed, all.filter((topic) => topic.exam !== exam));
+  const there = otherExam.topic === null ? otherExam.several : [otherExam.topic];
+  if (there.length > 0) return `“${typed}” is in the ${there[0]?.exam ?? 'other'} syllabus, and this file is for ${exam}. Choose the exam this file is for, or the topic it belongs to in ${syllabus}.`;
+  return match.nearest.length > 0 ? `“${typed}” is not a topic in ${syllabus}. The nearest are shown below.` : `“${typed}” is not a topic in ${syllabus}. The sheet “Topics” in the template lists them.`;
+}
+
 /**
  * Where the headings are: the first of the top few rows that names every column that is needed, and else the first row with anything in it. Some programs put a title above the table
  * (Numbers writes the name of the table, "Table 1"), and a teacher may have a line of their own; the row numbers said afterwards are the sheet's, so the title rows still count.
@@ -129,14 +154,21 @@ export function headingRowOf(rows: readonly (readonly string[])[]): number {
   return found >= 0 ? found : rows.findIndex((row) => row.some((cell) => cell.trim() !== ''));
 }
 
-/** `chosen` holds the topic a person picked, by row number, for a row whose own topic matched none. */
-export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlySet<string>, topics: readonly Topic[], declaration: Declaration | null, subjects: readonly string[], chosen: ReadonlyMap<number, Topic> = new Map()): CheckedFile {
+/** The key a topic as typed is chosen by: one choice applies to every row that names it the same way. */
+export const topicKey = (typed: string): string => squash(typed);
+
+/**
+ * `exam` is the one the file is for: topics are matched within its syllabus only, because the syllabi share names. `chosen` holds the topic a person picked, by the topic as typed
+ * (`topicKey`), for a name that matched none or several.
+ */
+export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlySet<string>, topics: readonly Topic[], declaration: Declaration | null, subjects: readonly string[], chosen: ReadonlyMap<string, Topic> = new Map(), exam: string | null = null): CheckedFile {
   const headingAt = headingRowOf(rows);
   if (headingAt < 0) return { rows: [], problem: 'This file has nothing in it.' };
   const { at, missing } = readHeadings(rows[headingAt] as readonly string[]);
   if (missing.length > 0) return { rows: [], problem: `The first row must name the columns. These are missing: ${missing.map((column: Column) => column.title).join(', ')}. Download the template to see them all.` };
 
-  const mine = topics.filter((topic) => topic.subject === null || subjects.includes(topic.subject));
+  const inExam = topics.filter((topic) => exam === null || topic.exam === exam);
+  const mine = inExam.filter((topic) => topic.subject === null || subjects.includes(topic.subject));
   const checked: CheckedRow[] = [];
   const seen = new Map<string, number>();
   rows.forEach((cells, index) => {
@@ -154,10 +186,11 @@ export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlyS
     const optionTexts = (['option1', 'option2', 'option3', 'option4'] as const).map(get);
     const isNumber = optionTexts.every((text) => text === '');
     const draftBase = blankDraft('');
-    const picked = chosen.get(rowNumber);
-    const topic = picked === undefined ? matchTopic(get('topic'), mine) : { topic: picked, nearest: [] };
-    if (picked === undefined && get('topic') === '') say('Topic', 'The topic is empty.');
-    else if (topic.topic === null) say('Topic', topic.nearest.length > 0 ? `“${get('topic')}” is not a topic. The nearest are shown below.` : `“${get('topic')}” is not a topic. The sheet “Topics” in the template lists them.`);
+    const typedTopic = get('topic');
+    const picked = chosen.get(topicKey(typedTopic));
+    const topic = picked === undefined ? matchTopic(typedTopic, mine) : { topic: picked, several: [] as readonly Topic[], nearest: [] as readonly Topic[] };
+    if (picked === undefined && typedTopic === '') say('Topic', 'The topic is empty.');
+    else if (topic.topic === null) say('Topic', whyNoTopic(typedTopic, topic, inExam, topics, subjects, exam));
 
     const difficulty = DIFFICULTIES[squash(get('difficulty'))];
     if (get('difficulty') === '') say('Difficulty', 'The difficulty is empty. Use easy, medium, hard or advanced.');
@@ -188,6 +221,14 @@ export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlyS
       credit: declaration?.credit ?? '',
     };
 
+    // an unclosed dollar sign is not refused (it is kept as one), but it is said, beside the column, as Write says it under the box
+    const notes: Problem[] = [];
+    const dollars: [string, string][] = [['Question', draft.stem], ...draft.options.map((option, number): [string, string] => [`Option ${number + 1}`, option.body]), ...draft.steps.map((step): [string, string] => ['Solution', step.body])];
+    for (const [column, text] of dollars) {
+      const said = dollarProblem(text);
+      if (said !== null && !notes.some((one) => one.column === column)) notes.push({ column, text: said });
+    }
+
     const already = new Set(problems.map((one) => one.column));
     for (const one of whatIsMissing(draft, 1)) {
       if (one.field === FIELDS.source || one.field === FIELDS.licence) continue;
@@ -201,7 +242,7 @@ export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlyS
     const key = sameQuestionKey(draft);
     const repeats = problems.length === 0 ? (seen.get(key) ?? null) : null;
     if (problems.length === 0 && !seen.has(key)) seen.set(key, rowNumber);
-    checked.push({ rowNumber, cells, problems, suggestions: topic.topic === null ? topic.nearest : [], draft, repeatsRow: repeats });
+    checked.push({ rowNumber, cells, problems, suggestions: topic.topic === null ? (topic.several.length > 0 ? topic.several : topic.nearest) : [], draft, repeatsRow: repeats, notes, topicTyped: typedTopic });
   });
   if (checked.length === 0) return { rows: [], problem: 'This file has a row of column names and no questions.' };
   return { rows: checked, problem: null };
