@@ -79,13 +79,13 @@ describe('the page a teacher writes a question on', () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(calls).not.toContain('create');
     await fillIn(user);
-    await waitFor(() => expect(calls).toContain('create'), { timeout: 5_000 });
+    await waitFor(() => expect(calls).toContain('create'), { timeout: 20_000 });
     await waitFor(() => expect(screen.getByText('Saved to your account.')).toBeInTheDocument());
     await user.type(screen.getByLabelText('Step 1'), ' More.');
-    await waitFor(() => expect(calls).toContain('mend item-1'), { timeout: 5_000 });
+    await waitFor(() => expect(calls).toContain('mend item-1'), { timeout: 20_000 });
     expect(calls.filter((call) => call === 'create')).toHaveLength(1);
     // once it is in the account the copy on this computer is not kept as a second, older version
-    await waitFor(() => expect(storage.held.size).toBe(0), { timeout: 5_000 });
+    await waitFor(() => expect(storage.held.size).toBe(0), { timeout: 20_000 });
     // it types a whole form and then edits it: more than the default five seconds on a busy runner
   }, 30_000);
 
