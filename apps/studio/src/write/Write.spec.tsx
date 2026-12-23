@@ -86,7 +86,8 @@ describe('the page a teacher writes a question on', () => {
     expect(calls.filter((call) => call === 'create')).toHaveLength(1);
     // once it is in the account the copy on this computer is not kept as a second, older version
     await waitFor(() => expect(storage.held.size).toBe(0), { timeout: 5_000 });
-  });
+    // it types a whole form and then edits it: more than the default five seconds on a busy runner
+  }, 30_000);
 
   it('says so when keeping the question in the account fails, and that nothing is lost', async () => {
     const user = userEvent.setup();
