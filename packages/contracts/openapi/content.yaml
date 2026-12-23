@@ -1450,6 +1450,8 @@ components:
         versions: { type: array, items: { $ref: '#/components/schemas/AuthoringItemVersion' } }
         stateEnteredAt: { type: string }
         authoringSubject: { type: string }
+        # how many times the question has been saved: a save says which it started from, and one that started from an older one is refused
+        revision: { type: integer, minimum: 0 }
 
     AuthoringSolutionForQuestion:
       type: object
@@ -1517,6 +1519,7 @@ components:
       properties:
         content: { $ref: '#/components/schemas/AuthoringItemContent' }
         idempotencyKey: { type: string }
+        basedOnRevision: { type: integer, minimum: 0 }
 
     AuthoringDeriveVersionRequest:
       type: object

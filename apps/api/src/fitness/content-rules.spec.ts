@@ -539,6 +539,8 @@ describe('ADR-0008 — every correctness-bearing content module carries a 100% t
   const NOT_CORRECTNESS_BEARING = [
     'src/contexts/content/domain/repository-ports.ts',
     'src/contexts/content/domain/result.ts',
+    // Pairs written down for a spec to read; no code decides anything from it.
+    'src/contexts/content/domain/review/duplicate-pairs.ts',
     'src/contexts/content/public/index.ts',
     // Wires real handlers to real repositories and adapters; decides
     // nothing a handler does not already decide itself (ADR-0015).

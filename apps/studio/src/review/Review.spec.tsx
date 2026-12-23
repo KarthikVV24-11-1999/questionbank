@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { GONE, memoryReview, toReview } from '../testing/review-fakes.js';
+import { ClaimGone } from './review-api.js';
+import { TOPICS } from '../testing/write-fakes.js';
 import { Review } from './Review.js';
 
 const NO_CODES = /[A-Z]{3,}_[A-Z]{3,}|DUPLICATE\b|\bR-\d+/u;
@@ -135,6 +137,27 @@ describe('Review', () => {
     await user.click(await screen.findByRole('button', { name: 'Give it back' }));
     expect(await screen.findByText(/Given back/u)).toBeInTheDocument();
     expect(fake.calls).toContain('release');
+  });
+
+  it('shows the topic and the difficulty beside the question, because a reviewer is asked to judge both', async () => {
+    const user = userEvent.setup();
+    render(<Review api={memoryReview().api} subjects={['physics']} topics={async () => TOPICS} />);
+    await user.click(screen.getByRole('button', { name: 'Review the next question' }));
+    const about = await screen.findByLabelText('About this question');
+    await waitFor(() => expect(about).toHaveTextContent('Physics › Mechanics › Kinematics'));
+    expect(about).toHaveTextContent('Moderate');
+  });
+
+  it('reads Someone else has decided this one, with the next question offered', async () => {
+    const user = userEvent.setup();
+    const someone = new ClaimGone('Someone else has decided this one. Ask for the next question.');
+    render(<Review api={memoryReview({ refuseDecisionWith: someone }).api} subjects={['physics']} />);
+    await user.click(screen.getByRole('button', { name: 'Review the next question' }));
+    await user.click(await screen.findByLabelText('Approve it'));
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone else has decided this one.');
+    expect(screen.queryByText('You are not allowed to do that.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Review the next question' })).toBeEnabled();
   });
 
   it('says so, and offers the next question, when the claim ran out or someone else decided', async () => {

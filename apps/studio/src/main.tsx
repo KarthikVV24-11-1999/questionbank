@@ -65,8 +65,8 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
       {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
       {shown === 'my-questions' ? <MyQuestions api={write} userId={myUserId} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
-      {shown === 'review-queue' ? <Review api={review} subjects={subjects} /> : null}
-      {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} /> : null}
+      {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} /> : null}
+      {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
       {shown === null && !atTheDoor ? (

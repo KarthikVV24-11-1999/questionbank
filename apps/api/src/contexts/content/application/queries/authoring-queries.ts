@@ -20,7 +20,7 @@ import {
   applicationError,
   authorize,
   authorizeDraftAccess,
-  authorizeQuestionAccess,
+  authorizeQuestionReading,
   policy,
   type ApplicationError,
   type QuestionAccessFacts,
@@ -101,6 +101,7 @@ export interface AuthoringItemVersionView {
 }
 
 export interface AuthoringItemView {
+  readonly revision?: number;
   readonly itemId: string;
   readonly itemType: Item['itemType'];
   readonly lifecycleState: LifecycleState;
@@ -157,6 +158,7 @@ export function toAuthoringItemView(item: Item): AuthoringItemView {
     versions: Object.freeze(item.versions.map(toAuthoringVersionView)),
     ...(item.stateEnteredAt === undefined ? {} : { stateEnteredAt: item.stateEnteredAt }),
     ...(item.authoringSubject === undefined ? {} : { authoringSubject: item.authoringSubject }),
+    revision: item.aggregateVersion,
   });
 }
 
@@ -199,7 +201,7 @@ export class GetItemDraftHandler implements Handler<GetItemDraft, AuthoringItemV
     const found = await this.deps.items.findById(query.itemId);
     if (!found.ok) return err(fromContent(found.error));
 
-    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
+    const owns = authorizeQuestionReading(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     return ok(toAuthoringItemView(found.value));
@@ -277,7 +279,7 @@ export class GetItemVersionForAuthoringHandler
       );
     }
 
-    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
+    const owns = authorizeQuestionReading(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     return ok(toAuthoringVersionView(version));
@@ -301,7 +303,7 @@ export class GetValidationFindingsHandler implements Handler<GetValidationFindin
     if (!found.ok) return err(fromContent(found.error));
 
     const version = latestVersionOf(found.value);
-    const owns = authorizeQuestionAccess(accessFactsOf(found.value), context);
+    const owns = authorizeQuestionReading(accessFactsOf(found.value), context);
     if (!owns.ok) return err(owns.error);
 
     const solution = await this.deps.solutions.findPublishedForItemVersion(version.versionId);

@@ -398,6 +398,24 @@ describe('UpdateItemDraft — autosave', () => {
     expect(deps.audit.entries).toHaveLength(2);
   });
 
+  it('refuses a save that started from an older state of the question, and accepts one that started from the current one', async () => {
+    const deps = bench();
+    const created = await draftFor(deps);
+    const first = expectValue(
+      await new UpdateItemDraftHandler(deps).handle({ itemId: created.itemId, content: content({ difficultyEstimate: 'advanced' }), idempotencyKey: 'tab-a', basedOnRevision: created.aggregateVersion }, as(author)),
+    );
+    expect(first.aggregateVersion).toBeGreaterThan(created.aggregateVersion);
+    const refused: Refusal = await new UpdateItemDraftHandler(deps).handle(
+      { itemId: created.itemId, content: content({ difficultyEstimate: 'foundational' }), idempotencyKey: 'tab-b', basedOnRevision: created.aggregateVersion },
+      as(author),
+    );
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'Conflict', code: 'STALE_REVISION' } });
+    expect(expectValue(await items.findById(created.itemId)).versions[0]!.difficultyEstimate).toBe('advanced');
+    expectValue(
+      await new UpdateItemDraftHandler(deps).handle({ itemId: created.itemId, content: content({ difficultyEstimate: 'foundational' }), idempotencyKey: 'tab-b2', basedOnRevision: first.aggregateVersion }, as(author)),
+    );
+  });
+
   it('applies a genuinely later save under a new key', async () => {
     const deps = bench();
     const created = await draftFor(deps);

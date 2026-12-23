@@ -401,6 +401,8 @@ describe('an approved question that cannot be published has a way back', () => {
     for (const who of [staff.reviewer, staff.author]) { const r = await http().post(`/v1/authoring/questions/${written.itemId}/review-decisions`).set(authOf(who)).send(body); seen.push([r.status]); }
     // refused to both: the author by role or, when an earlier test has made them a reviewer too, by the rule against reviewing one's own question
     expect(seen.map((one) => (one as number[])[0]! >= 400)).toEqual([true, true]);
+    // a reviewer of the subject may read an approved question (it can be offered to them as a likely copy of another), and still may not decide on it
+    expect((await http().get(`/v1/authoring/items/${written.itemId}/versions/${written.itemVersionId}`).set(authOf(staff.reviewer))).status).toBe(200);
     expect((await http().post(`/v1/authoring/questions/${written.itemId}/review-decisions`).set(authOf(staff.operator)).send(body)).status).toBe(200);
 
     const mine = await http().get(`/v1/authoring/questions?authorId=${staff.author.userId}`).set(authOf(staff.author));

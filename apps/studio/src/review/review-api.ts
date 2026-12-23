@@ -64,12 +64,14 @@ const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
   SUBJECT_DISAGREES_WITH_SCOPE: 'That is not one of your subjects.',
 });
 
-export function said(error: unknown): Error {
+/** `holding` is true once a question is held: a refusal then means somebody else has dealt with it, not that the person may not review. */
+export function said(error: unknown, holding = false): Error {
   if (error instanceof ApiProblemError) {
     const { status, reason } = error.problem;
     if (reason === 'NOT_THE_ASSIGNMENT_HOLDER' || reason === 'TRANSITION_NOT_PERMITTED' || reason === 'TRANSITION_ILLEGAL' || status === 409 || status === 412) return new ClaimGone();
     if (reason !== undefined && reason in BY_REASON) return new Error(BY_REASON[reason]);
     if (status === 401) return new Error('You have been signed out. Sign in again; the question stays yours for a while.');
+    if (status === 403 && holding) return new ClaimGone('Someone else has decided this one. Ask for the next question.');
     if (status === 403) return new Error('You are not allowed to do that.');
     if (status === 404) return new ClaimGone('That question is no longer there to decide on. Ask for the next one.');
     if (status === 429) return new Error('Too many tries. Wait a minute, then try again.');
@@ -82,7 +84,7 @@ export function said(error: unknown): Error {
 const Done = z.object({}).passthrough();
 
 export function createReviewApi(client: ApiClient): ReviewApi {
-  const guard = <T>(promise: Promise<T>): Promise<T> => promise.then((value) => value, (error: unknown) => Promise.reject(said(error)));
+  const guard = <T>(promise: Promise<T>): Promise<T> => promise.then((value) => value, (error: unknown) => Promise.reject(said(error, true)));
   return {
     claim: (subject) =>
       client.request({ path: '/v1/authoring/review/assignments', method: 'POST', body: { subject }, responseSchema: ReviewAssignmentSchema }).then(

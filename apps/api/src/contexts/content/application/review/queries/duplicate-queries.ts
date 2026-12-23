@@ -2,6 +2,7 @@ import { err, ok, type Result } from '../../../domain/result.js';
 import type { ContentError } from '../../../domain/content-error.js';
 import type { FingerprintRepository, ItemFingerprintRecord } from '../../../domain/repository-ports.js';
 import { exactHash, fingerprintFactsOf, normalizedText, skeletonHash } from '../../../domain/review/fingerprint.js';
+import { LIKELY_COPY_CUTOFF, likelyCopyScore } from '../../../domain/review/trigram.js';
 import { buildProposedItem, type ProposedItemContent } from '../../../domain/proposed-item.js';
 import { applicationError, authorize, type ApplicationError } from '../../authorization.js';
 import type { ApplicationContext, Clock } from '../../ports.js';
@@ -114,7 +115,9 @@ async function findDuplicateGroups(
   ]);
   const trigramMatches = trigramFound.value
     .filter((candidate) => !alreadyLabelled.has(candidate.fingerprint.itemVersionId))
-    .map((candidate) => toCandidate(candidate.fingerprint, candidate.similarity));
+    .map((candidate) => ({ candidate, score: likelyCopyScore(probe.normalizedText, candidate.fingerprint.normalizedText) }))
+    .filter(({ score }) => score >= LIKELY_COPY_CUTOFF)
+    .map(({ candidate, score }) => toCandidate(candidate.fingerprint, score));
 
   return ok({ exactMatches, skeletonMatches, trigramMatches });
 }

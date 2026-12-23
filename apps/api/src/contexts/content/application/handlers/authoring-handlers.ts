@@ -187,6 +187,10 @@ export class UpdateItemDraftHandler implements Handler<UpdateItemDraft, Item> {
     // principal who may not touch this draft is still refused.
     if (await this.deps.idempotency.seen(command.idempotencyKey)) return ok(item);
 
+    if (command.basedOnRevision !== undefined && command.basedOnRevision !== item.aggregateVersion) {
+      return err(applicationError('Conflict', 'STALE_REVISION', 'The question was saved somewhere else after this copy was read.', 'basedOnRevision'));
+    }
+
     const at = this.deps.clock.now();
     // Same version identity, same authorship, same authored instant: this is
     // an edit of the draft, not a new snapshot of it. `authoredBy` deliberately

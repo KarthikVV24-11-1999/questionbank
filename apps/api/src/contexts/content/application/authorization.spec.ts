@@ -1,7 +1,7 @@
 import type { PrincipalRef } from '@questionbank/domain-types';
 import { describe, expect, it } from 'vitest';
 import { expectError, expectValue } from '../../../testing/expect-result.js';
-import { resolveAuthoringSubject, type AuthorizationContext } from './authorization.js';
+import { authorizeQuestionAccess, authorizeQuestionReading, resolveAuthoringSubject, type AuthorizationContext } from './authorization.js';
 
 function principal(roleContext: readonly string[]): PrincipalRef {
   return { kind: 'human', id: 'principal-1', roleContext };
@@ -78,5 +78,27 @@ describe('resolveAuthoringSubject — FR-TCH-01 rule 1, resolved rather than dec
   it('treats a blank declaration the same as an absent one, when a declaration is required', () => {
     const error = expectError(resolveAuthoringSubject('   ', ctx(['content_ops'])));
     expect(error.code).toBe('SUBJECT_REQUIRED');
+  });
+});
+
+describe('authorizeQuestionReading: a reviewer may read what was sent for review in their subject, so that a likely copy can be compared, and may not act on it', () => {
+  const reviewer = ctx(['reviewer', 'subject:physics']);
+  const facts = (lifecycleState: string, extra: object = {}) => ({ authorId: 'someone-else', lifecycleState, subject: 'physics', ...extra });
+
+  it.each(['in_review', 'changes_requested', 'approved', 'rejected', 'published'])('opens a %s question of theirs subject by someone else', (state) => {
+    expect(authorizeQuestionReading(facts(state), reviewer).ok).toBe(true);
+  });
+
+  it('does not widen deciding: access to act on a question stays with the narrower rule', () => {
+    expect(authorizeQuestionAccess(facts('approved'), reviewer).ok).toBe(false);
+    expect(authorizeQuestionAccess(facts('in_review'), reviewer).ok).toBe(true);
+  });
+
+  it('never opens a draft, another subject, or their own', () => {
+    expect(authorizeQuestionReading(facts('draft'), reviewer).ok).toBe(false);
+    expect(authorizeQuestionReading(facts('published', { subject: 'chemistry' }), reviewer).ok).toBe(false);
+    expect(authorizeQuestionReading(facts('published', { authorId: 'principal-1' }), reviewer).ok).toBe(true); // their own: the owner rule opens it
+    expect(authorizeQuestionReading(facts('published', { editorId: 'principal-1' }), reviewer).ok).toBe(false);
+    expect(authorizeQuestionReading(facts('published'), ctx(['author', 'subject:physics'])).ok).toBe(false);
   });
 });

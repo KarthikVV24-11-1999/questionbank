@@ -16,9 +16,11 @@ export function presentToClient(value: unknown): unknown {
   if (!isRecord(value) || !Array.isArray(value['versions'])) return value;
   const versions = value['versions'];
   if (!versions.every((version) => isRecord(version) && isRecord(version['authoredBy']))) return value;
-  const { aggregateVersion: _store, ...rest } = value;
+  const { aggregateVersion, ...rest } = value;
   return {
     ...rest,
+    // only a question has a revision to save from; a solution is saved by its own route and the contract does not name one
+    ...(typeof aggregateVersion === 'number' && typeof value['itemType'] === 'string' ? { revision: aggregateVersion } : {}),
     versions: versions.map((version) => {
       const { authoredBy, ...others } = version as Record<string, unknown> & { authoredBy: { id: string } };
       return { ...others, authoredById: authoredBy.id };

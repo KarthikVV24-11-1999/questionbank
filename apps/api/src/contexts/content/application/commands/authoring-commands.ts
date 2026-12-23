@@ -53,6 +53,8 @@ export interface UpdateItemDraft {
   readonly itemId: string;
   readonly content: AuthoredItemContent;
   readonly idempotencyKey: string;
+  /** The revision this save started from; a save that started from an older one is refused, so that two tabs on one question cannot silently undo each other. */
+  readonly basedOnRevision?: number;
 }
 
 export interface DeriveDraftFromVersion {

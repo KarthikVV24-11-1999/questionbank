@@ -2,7 +2,7 @@ import { ApiProblemError } from '@questionbank/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { clientAnswering } from '../testing/staff-fakes.js';
 import { serverQuestion, serverSolution } from '../testing/write-fakes.js';
-import { createWriteApi, said, SolutionDisagrees } from './write-api.js';
+import { createWriteApi, said, SolutionDisagrees, StaleSave } from './write-api.js';
 import { blankDraft, type WriteDraft } from './write-model.js';
 
 const problem = (status: number, reason?: string, detail = 'user 7f3a broke rule R-114') =>
@@ -65,6 +65,30 @@ describe('every refusal becomes a sentence that names no code, no rule and no pe
 
   it('says the service could not be reached for anything that is not an answer from it', () => {
     expect(said(new TypeError('Failed to fetch')).message).toMatch(/could not reach the service/u);
+  });
+});
+
+describe('a save says which state of the question it started from', () => {
+  it('sends the revision it read, learns the new one from each save, and says nothing for a question it never read', async () => {
+    const sent: unknown[] = [];
+    let revision = 3;
+    const { client } = clientAnswering((options) => {
+      if (options.path.includes('solutions')) return { solutionId: 'sol-1' };
+      if (options.method === 'PATCH') sent.push((options.body as { basedOnRevision?: number }).basedOnRevision);
+      revision += options.method === 'PATCH' ? 1 : 0;
+      return { ...serverQuestion('draft'), revision };
+    });
+    const api = createWriteApi(client);
+    await api.keep(whole({ itemId: 'item-1', solutionId: 'sol-1' }));
+    expect(sent).toEqual([undefined]);
+    await api.open('item-1').catch(() => undefined);
+    await api.keep(whole({ itemId: 'item-1', solutionId: 'sol-1' }));
+    await api.keep(whole({ itemId: 'item-1', solutionId: 'sol-1' }));
+    expect(sent.slice(1)).toEqual([4, 5]);
+  });
+
+  it('turns the server\'s refusal of an older state into the one thing the page answers with a choice', () => {
+    expect(said(problem(409, 'STALE_REVISION'))).toBeInstanceOf(StaleSave);
   });
 });
 

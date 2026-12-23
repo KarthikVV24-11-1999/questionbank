@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import type { AuthoringMyQuestion } from '@questionbank/contracts/content-schemas';
+import { wordsOf } from '../questions/words-of.js';
 import { reasonWords, stateWords } from './review-words.js';
 import type { WriteApi } from './write-api.js';
 
@@ -18,12 +19,7 @@ const LABEL_LENGTH = 90;
 
 /** The first words of the question, which is all a teacher needs to know which it is. */
 export function labelOf(entry: AuthoringMyQuestion): string {
-  const stem = entry.question.versions.at(-1)?.stem;
-  const blocks = (stem?.blocks ?? []) as readonly { kind?: string; inlines?: readonly { value?: string }[]; textAlternative?: string }[];
-  const text = blocks
-    .map((block) => (block.kind === 'PARAGRAPH' ? (block.inlines ?? []).map((inline) => inline.value ?? '').join('') : (block.textAlternative ?? '')))
-    .join(' ')
-    .trim();
+  const text = wordsOf(entry.question.versions.at(-1)?.stem);
   if (text.length === 0) return 'A question with no words yet';
   return text.length > LABEL_LENGTH ? `${text.slice(0, LABEL_LENGTH)}…` : text;
 }

@@ -227,6 +227,21 @@ describe('the page a teacher writes a question on', () => {
     expect(await screen.findByLabelText('Question')).toHaveValue('Newer words from another computer.');
   });
 
+  it('when a second tab has saved first, offers the choice instead of silently undoing it', async () => {
+    const user = userEvent.setup();
+    const opened = { item: serverQuestion('draft', 'What the other tab saved.'), solution: serverSolution() };
+    let stale = false;
+    setup({ opened, staleKeeping: () => stale }, { itemId: 'item-1' });
+    const box = await screen.findByLabelText('Question');
+    stale = true;
+    await user.type(box, ' More.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed since you last wrote here/u);
+    expect(screen.getByRole('button', { name: 'Use the copy on this computer' })).toBeInTheDocument();
+    stale = false;
+    await user.click(screen.getByRole('button', { name: 'Use the one in my account' }));
+    expect(await screen.findByLabelText('Question')).toHaveValue('What the other tab saved.');
+  });
+
   it('carries on from the copy on this computer when the account has not moved', async () => {
     const opened = { item: serverQuestion('draft', 'Same words.'), solution: serverSolution() };
     const probe = memoryWrite({ opened });

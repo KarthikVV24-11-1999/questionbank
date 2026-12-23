@@ -1,7 +1,7 @@
 import type { AuthoringItem, AuthoringMyQuestion, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 
 import type { Kept, Topic, WriteApi } from '../write/write-api.js';
-import { SolutionDisagrees } from '../write/write-api.js';
+import { SolutionDisagrees, StaleSave } from '../write/write-api.js';
 import { toItemContent, toSolutionContent, solutionDisagrees, type WriteDraft } from '../write/write-model.js';
 
 export const TOPICS: readonly Topic[] = [
@@ -11,7 +11,7 @@ export const TOPICS: readonly Topic[] = [
 ];
 
 /** A `WriteApi` that holds its questions in memory, as the server does: written once, mended in place, sent and taken back. */
-export function memoryWrite(options: { failKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
+export function memoryWrite(options: { failKeeping?: () => boolean; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
   const calls: string[] = [];
   const kept: WriteDraft[] = [];
   const mine: AuthoringMyQuestion[] = [...(options.items ?? [])];
@@ -26,6 +26,10 @@ export function memoryWrite(options: { failKeeping?: () => boolean; refuseSendin
       if (options.failKeeping?.() === true) {
         calls.push('keep failed');
         throw new Error('The Studio could not reach the service. Check your connection; what you wrote is kept on this computer.');
+      }
+      if (options.staleKeeping?.() === true) {
+        calls.push('keep stale');
+        throw new StaleSave();
       }
       calls.push(draft.itemId === null ? 'create' : `mend ${draft.itemId}`);
       // what the server would hold: the content must be buildable, which is the page's job to guarantee

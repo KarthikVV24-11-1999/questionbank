@@ -1,7 +1,9 @@
 import { useEffect, useId, useState, type FormEvent, type JSX } from 'react';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { reasonsFor } from '@questionbank/contracts/review-taxonomy';
-import { Answer, AsAStudentSees } from '../questions/QuestionView.js';
+import { About, Answer, AsAStudentSees, useTopics } from '../questions/QuestionView.js';
+import type { Topic } from '../write/write-api.js';
+import { wordsOf } from '../questions/words-of.js';
 import { reasonWords } from '../write/review-words.js';
 import { PasswordNeeded } from '../session/staff-api.js';
 import type { PublishApi } from './publish-api.js';
@@ -13,25 +15,23 @@ import type { PublishApi } from './publish-api.js';
 export interface PublishProps {
   readonly api: PublishApi;
   readonly stepUp: (password: string) => Promise<void>;
+  /** Reads the topics by name, so that the question's topic can be shown beside it. */
+  readonly topics?: () => Promise<readonly Topic[]>;
 }
 
 /** The first words of a question, so a list of them can be told apart. */
 function startOf(item: AuthoringItem): string {
-  const version = item.versions.at(-1);
-  const blocks = (version?.stem as { blocks?: readonly { inlines?: readonly { kind: string; value?: string }[] }[] } | undefined)?.blocks ?? [];
-  const words = blocks
-    .flatMap((block) => block.inlines ?? [])
-    .map((inline) => (inline.kind === 'TEXT' ? (inline.value ?? '') : ' … '))
-    .join('')
-    .trim();
+  const words = wordsOf(item.versions.at(-1)?.stem);
   return words.length > 70 ? `${words.slice(0, 70)}…` : words.length > 0 ? words : 'A question';
 }
 
-export function Publish({ api, stepUp }: PublishProps): JSX.Element {
+export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.Element {
+  const topics = useTopics(loadTopics);
   const [list, setList] = useState<readonly AuthoringItem[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [solution, setSolution] = useState<AuthoringSolutionForQuestion | null>(null);
+  // each solution is kept under the question it belongs to, so that an answer that arrives late is never shown under another question
+  const [solutions, setSolutions] = useState<Readonly<Record<string, AuthoringSolutionForQuestion | null>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [needing, setNeeding] = useState<AuthoringItem | null>(null);
@@ -56,9 +56,8 @@ export function Publish({ api, stepUp }: PublishProps): JSX.Element {
   const show = (item: AuthoringItem): void => {
     if (open === item.itemId) return setOpen(null);
     setOpen(item.itemId);
-    setSolution(null);
     const version = item.versions.at(-1);
-    if (version !== undefined) api.solution(item.itemId, version.versionId).then(setSolution, () => setSolution(null));
+    if (version !== undefined) api.solution(item.itemId, version.versionId).then((found) => setSolutions((was) => ({ ...was, [item.itemId]: found })), () => setSolutions((was) => ({ ...was, [item.itemId]: null })));
   };
 
   const publish = async (item: AuthoringItem): Promise<void> => {
@@ -193,8 +192,9 @@ export function Publish({ api, stepUp }: PublishProps): JSX.Element {
                   ) : null}
                   {open === item.itemId && version !== undefined ? (
                     <div>
+                      <About version={version} topics={topics} />
                       <AsAStudentSees version={version} label={`As a student sees it: ${label}`} />
-                      <Answer version={version} solution={solution} />
+                      <Answer version={version} solution={solutions[item.itemId]} />
                     </div>
                   ) : null}
                 </li>

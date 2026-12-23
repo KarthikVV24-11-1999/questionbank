@@ -40,6 +40,14 @@ export interface WriteApi {
   mine(userId: string): Promise<readonly AuthoringMyQuestion[]>;
 }
 
+/** The question was saved somewhere else after this page read it: the page offers the choice it already has between the two copies. */
+export class StaleSave extends Error {
+  constructor() {
+    super('The question changed while you were editing it.');
+    this.name = 'StaleSave';
+  }
+}
+
 /** The one refusal that carries its own sentence, because the page shows it beside the solution. */
 export class SolutionDisagrees extends Error {
   constructor() {
@@ -69,6 +77,7 @@ export function said(error: unknown): Error {
   if (error instanceof ApiProblemError) {
     const { status, reason } = error.problem;
     if (reason === 'SOLUTION_DISAGREES_WITH_KEY') return new SolutionDisagrees();
+    if (reason === 'STALE_REVISION') return new StaleSave();
     if (reason === 'EQUATION_UNREADABLE') return new Error(`An equation in ${whereWords((error.problem as { location?: string }).location)} cannot be drawn, so the question was not sent. Fix it where it is marked, then send it again.`);
     if (reason !== undefined && reason in BY_REASON) return new Error(BY_REASON[reason]);
     if (status === 401) return new Error('You have been signed out. Sign in again, and nothing you wrote here is lost.');
@@ -98,6 +107,12 @@ const SUBJECT_NAMES = ['physics', 'chemistry', 'mathematics', 'biology'];
 
 export function createWriteApi(client: ApiClient, newKey: () => string = () => crypto.randomUUID()): WriteApi {
   const call = <T>(options: Parameters<ApiClient['request']>[0] & { responseSchema: z.ZodType<T> }): Promise<T> => client.request(options).then((value) => value as T, (error: unknown) => Promise.reject(said(error)));
+
+  /** The revision of each question as this page last read or wrote it, which every save says it started from. */
+  const revisions = new Map<string, number>();
+  const noted = (item: { readonly itemId: string; readonly revision?: number | undefined }): void => {
+    if (item.revision !== undefined) revisions.set(item.itemId, item.revision);
+  };
 
   return {
     async topics() {
@@ -130,6 +145,7 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
 
     async open(itemId) {
       const item = await call({ path: `/v1/authoring/items/${itemId}`, responseSchema: KeptItem });
+      noted(item);
       const versionId = item.versions.at(-1)?.versionId ?? '';
       // a question kept without its solution has none to open: that is an answer, not a failure
       const solution = await client.request({ path: `/v1/authoring/items/${itemId}/versions/${versionId}/solution`, responseSchema: AuthoringSolutionForQuestionSchema }).catch((error: unknown) => (error instanceof ApiProblemError && error.problem.status === 404 ? null : Promise.reject(said(error))));
@@ -143,9 +159,11 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
       if (itemId === null) {
         const created = await call({ method: 'POST', path: '/v1/authoring/items', body: { itemType: draft.kind, content: toItemContent(draft), ...(subject === '' ? {} : { subject }) }, responseSchema: KeptItem });
         itemId = created.itemId;
+        noted(created);
         versionId = created.versions.at(-1)?.versionId ?? '';
       } else {
-        const updated = await call({ method: 'PATCH', path: `/v1/authoring/items/${itemId}`, body: { content: toItemContent(draft), idempotencyKey: newKey() }, responseSchema: KeptItem });
+        const updated = await call({ method: 'PATCH', path: `/v1/authoring/items/${itemId}`, body: { content: toItemContent(draft), idempotencyKey: newKey(), ...(revisions.has(itemId) ? { basedOnRevision: revisions.get(itemId) } : {}) }, responseSchema: KeptItem });
+        noted(updated);
         versionId = updated.versions.at(-1)?.versionId ?? '';
       }
       try {

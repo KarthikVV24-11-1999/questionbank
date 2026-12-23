@@ -5,7 +5,7 @@ import { useAutosave } from '../authoring/use-autosave.js';
 import { WordsBox } from './WordsBox.js';
 import { STORAGE_PREFIX, copyHash, type Remembered } from './remembered.js';
 import { reasonWords, stateWords, type Comment } from './review-words.js';
-import { SolutionDisagrees, type Topic, type WriteApi } from './write-api.js';
+import { SolutionDisagrees, StaleSave, type Topic, type WriteApi } from './write-api.js';
 import {
   DISAGREEMENT,
   FIELDS,
@@ -164,6 +164,20 @@ export function Write(props: WriteProps): JSX.Element {
           return true;
         } catch (error) {
           setKept('computer');
+          if (error instanceof StaleSave && withIds.itemId !== null) {
+            // saved somewhere else since this page read it: the account's copy is read again and the choice already offered at opening is offered now
+            try {
+              const opened = await api.open(withIds.itemId);
+              const theirs = draftFromServer(opened.item, opened.solution);
+              if (theirs.kind === 'editable') {
+                remember(withIds);
+                setStage({ kind: 'conflict', mine: withIds, theirs: { ...theirs.draft, subject: theirs.draft.subject || withIds.subject } });
+                return false;
+              }
+            } catch {
+              // fall through to the plain sentence
+            }
+          }
           setProblem(`${error instanceof Error ? error.message : 'The question could not be kept.'}`);
           return false;
         }

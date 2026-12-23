@@ -4,9 +4,16 @@ import { presentToClient } from './present.js';
 describe('what a client is sent of what a command changed', () => {
   const version = (extra = {}) => ({ versionId: 'v1', authoredBy: { kind: 'human', id: 'u1', roleContext: ['author', 'subject:physics'] }, ...extra });
 
-  it('names the author by identifier and sends no role set and no store counter', () => {
-    const sent = presentToClient({ itemId: 'i1', aggregateVersion: 4, versions: [version()] }) as { aggregateVersion?: number; versions: Array<Record<string, unknown>> };
+  it('sends no revision for a solution, which the contract does not give one', () => {
+    const sent = presentToClient({ solutionId: 's1', aggregateVersion: 4, versions: [version()] }) as Record<string, unknown>;
+    expect(sent['revision']).toBeUndefined();
+    expect(sent['aggregateVersion']).toBeUndefined();
+  });
+
+  it('names the author by identifier, sends no role set, and sends the store counter as the revision', () => {
+    const sent = presentToClient({ itemId: 'i1', itemType: 'NUMERIC', aggregateVersion: 4, versions: [version()] }) as { aggregateVersion?: number; versions: Array<Record<string, unknown>> };
     expect(sent.aggregateVersion).toBeUndefined();
+    expect((sent as { revision?: number }).revision).toBe(4);
     expect(sent.versions).toEqual([{ versionId: 'v1', authoredById: 'u1' }]);
     expect(JSON.stringify(sent)).not.toContain('roleContext');
   });

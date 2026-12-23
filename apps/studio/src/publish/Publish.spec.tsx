@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { approvedQuestion, memoryPublish } from '../testing/review-fakes.js';
+import { serverSolution, TOPICS } from '../testing/write-fakes.js';
 import { Publish } from './Publish.js';
 
 const two = [approvedQuestion('a', 'The oldest question.'), approvedQuestion('b', 'The newer question.')];
@@ -106,5 +107,35 @@ describe('Publish', () => {
     await user.dblClick(screen.getByRole('button', { name: 'Go on' }));
     letGo();
     await waitFor(() => expect(checks).toBe(1));
+  });
+
+  it('shows each question only its own solution, however late an answer arrives', async () => {
+    const user = userEvent.setup();
+    const fake = memoryPublish({ items: two });
+    const waiting = new Map<string, (text: string) => void>();
+    const solutionSaying = (text: string) => {
+      const base = serverSolution();
+      return { ...base, content: { ...base.content, steps: [{ ...base.content.steps[0]!, body: { schemaVersion: 1, blocks: [{ kind: 'PARAGRAPH', inlines: [{ kind: 'TEXT', value: text, marks: [] }] }] } as never }] } };
+    };
+    const slow = { ...fake.api, solution: (itemId: string) => new Promise<ReturnType<typeof solutionSaying>>((done) => waiting.set(itemId, (text) => done(solutionSaying(text)))) };
+    render(<Publish api={slow} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Open: 1. The oldest question.' }));
+    await user.click(screen.getByRole('button', { name: 'Open: 2. The newer question.' }));
+    waiting.get('b')!('Solution of the newer one.');
+    expect(await screen.findByText('Solution of the newer one.')).toBeInTheDocument();
+    waiting.get('a')!('Solution of the oldest one.');
+    await waitFor(() => expect(screen.queryByText('Loading the solution…')).toBeNull());
+    expect(screen.queryByText('Solution of the oldest one.')).toBeNull();
+    expect(screen.getByText('Solution of the newer one.')).toBeInTheDocument();
+  });
+
+  it('shows the topic and the difficulty of an opened question', async () => {
+    const user = userEvent.setup();
+    const { api, stepUp } = memoryPublish({ items: two });
+    render(<Publish api={api} stepUp={stepUp} topics={async () => TOPICS} />);
+    await user.click(await screen.findByRole('button', { name: 'Open: 1. The oldest question.' }));
+    const about = await screen.findByLabelText('About this question');
+    await waitFor(() => expect(about).toHaveTextContent('Physics › Mechanics › Kinematics'));
+    expect(about).toHaveTextContent('Moderate');
   });
 });

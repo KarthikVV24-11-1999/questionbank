@@ -275,3 +275,18 @@ export function authorizeQuestionAccess(facts: QuestionAccessFacts, context: Aut
   if (isReviewer && facts.lifecycleState === 'in_review' && inTheirSubject && !theirs) return ok(true);
   return owner;
 }
+
+/**
+ * Who may *read* a question, which is who may open it, widened by one case: a reviewer reads what has been sent for review and decided (approved, rejected, published) in their subject and not theirs,
+ * so that a question offered to them as a likely copy can be read and compared. Reading only: deciding on it, sending it and mending it keep the narrower rule above, and never a draft.
+ */
+export function authorizeQuestionReading(facts: QuestionAccessFacts, context: AuthorizationContext): Result<true, ApplicationError> {
+  const opened = authorizeQuestionAccess(facts, context);
+  if (opened.ok) return opened;
+  const id = context.principal.id;
+  const isReviewer = context.principal.roleContext.includes(ROLES.reviewer);
+  const theirs = id === facts.authorId || id === facts.editorId;
+  const inTheirSubject = facts.subject !== undefined && subjectScopesOf(context).includes(facts.subject);
+  if (isReviewer && facts.lifecycleState !== 'draft' && inTheirSubject && !theirs) return ok(true);
+  return opened;
+}

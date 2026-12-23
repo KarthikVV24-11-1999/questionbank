@@ -79,3 +79,14 @@ export function rankCandidates(
     })
     .slice(0, limit);
 }
+
+/**
+ * Below this a question is not offered as a likely copy (DEC-M8-46). The score is the lower of the whole text's similarity and the stem's alone, because questions of one subject
+ * share options and phrasing (four trains questions with the same four options) and either alone offers them. Chosen from `domain/review/duplicate-pairs.ts`: ten pairs a reviewer
+ * would call copies score 0.75 to 1.00, twelve of the same subject that are not score 0.08 to 0.62, and the cut-off sits between them.
+ */
+export const LIKELY_COPY_CUTOFF = 0.7;
+
+export function likelyCopyScore(a: string, b: string): number {
+  return Math.min(trigramSimilarity(a, b), trigramSimilarity(a.split('\n', 1)[0] as string, b.split('\n', 1)[0] as string));
+}

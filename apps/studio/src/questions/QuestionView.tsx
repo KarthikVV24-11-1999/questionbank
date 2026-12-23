@@ -1,6 +1,7 @@
 import { ContentRenderer, MINIMUM_DEVICE_PROFILE, type ContentBody } from '@questionbank/content-renderer';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import type { JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
+import type { Topic } from '../write/write-api.js';
 
 /**
  * A question as the people who decide on it see it: the way a student sees it, then the answer, the solution, why each wrong option tempts, and where it came from. Reviewing and
@@ -51,7 +52,7 @@ export function whereFrom(version: Version): string {
   return `Licensed from someone else.${reference}${credit}`;
 }
 
-export function Answer({ version, solution }: { readonly version: Version; readonly solution: AuthoringSolutionForQuestion | null }): JSX.Element {
+export function Answer({ version, solution }: { readonly version: Version; /** `undefined` while it is being read, `null` when there is none. */ readonly solution: AuthoringSolutionForQuestion | null | undefined }): JSX.Element {
   const options = optionsOf(version);
   const analyses = solution?.content.distractorAnalyses ?? [];
   return (
@@ -62,7 +63,9 @@ export function Answer({ version, solution }: { readonly version: Version; reado
       </section>
       <section aria-labelledby="qb-solution">
         <h3 id="qb-solution">The solution</h3>
-        {solution === null ? (
+        {solution === undefined ? (
+          <p>Loading the solution…</p>
+        ) : solution === null ? (
           <p>There is no solution written for this question.</p>
         ) : (
           <ol>
@@ -95,5 +98,38 @@ export function Answer({ version, solution }: { readonly version: Version; reado
         <p>{whereFrom(version)}</p>
       </section>
     </>
+  );
+}
+
+const DIFFICULTY_WORDS: Readonly<Record<string, string>> = { foundational: 'Foundational', moderate: 'Moderate', challenging: 'Challenging', advanced: 'Advanced' };
+
+/** The topics by name, read once, for a screen that shows where a question sits. Until they arrive, or if they cannot be read, the topic is said to be unnamed. */
+export function useTopics(load: (() => Promise<readonly Topic[]>) | undefined): readonly Topic[] {
+  const [topics, setTopics] = useState<readonly Topic[]>([]);
+  useEffect(() => {
+    let current = true;
+    if (load !== undefined) load().then((found) => current && setTopics(found), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [load]);
+  return topics;
+}
+
+/** What a reviewer is asked to judge a question on and cannot see in the question itself: how hard the author says it is, and the topic it was written under. */
+export function About({ version, topics }: { readonly version: Version; readonly topics: readonly Topic[] }): JSX.Element {
+  const tag = version.taxonomyTags.find((one) => one.isPrimary) ?? version.taxonomyTags[0];
+  const topic = tag === undefined ? undefined : topics.find((one) => one.conceptIdentityId === tag.conceptIdentityId);
+  return (
+    <dl className="qb-about" aria-label="About this question">
+      <div>
+        <dt>Topic</dt>
+        <dd>{tag === undefined ? 'None chosen' : (topic?.path ?? 'Not named here')}</dd>
+      </div>
+      <div>
+        <dt>How hard the author says it is</dt>
+        <dd>{DIFFICULTY_WORDS[version.difficultyEstimate] ?? version.difficultyEstimate}</dd>
+      </div>
+    </dl>
   );
 }

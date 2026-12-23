@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type JSX } from 'react';
 import { reasonsFor } from '@questionbank/contracts/review-taxonomy';
-import { Answer, AsAStudentSees } from '../questions/QuestionView.js';
+import { About, Answer, AsAStudentSees, useTopics } from '../questions/QuestionView.js';
+import type { Topic } from '../write/write-api.js';
 import { reasonWords } from '../write/review-words.js';
 import { ClaimGone, type Claim, type ReviewApi, type ToReview } from './review-api.js';
 
@@ -14,6 +15,8 @@ import { ClaimGone, type Claim, type ReviewApi, type ToReview } from './review-a
 export interface ReviewProps {
   readonly api: ReviewApi;
   readonly subjects: readonly string[];
+  /** Reads the topics by name, so that the question's topic can be shown beside it. */
+  readonly topics?: () => Promise<readonly Topic[]>;
 }
 
 const SUBJECTS: Readonly<Record<string, string>> = { physics: 'Physics', chemistry: 'Chemistry', mathematics: 'Mathematics', biology: 'Biology' };
@@ -39,7 +42,8 @@ const DONE: Readonly<Record<Outcome, string>> = {
   reject: 'Not accepted. The author has your reason and comment.',
 };
 
-export function Review({ api, subjects }: ReviewProps): JSX.Element {
+export function Review({ api, subjects, topics: loadTopics }: ReviewProps): JSX.Element {
+  const topics = useTopics(loadTopics);
   const [stage, setStage] = useState<Stage>({ kind: 'start' });
   const [subject, setSubject] = useState(subjects.length === 1 ? (subjects[0] as string) : '');
   const [chosen, setChosen] = useState(false);
@@ -134,6 +138,7 @@ export function Review({ api, subjects }: ReviewProps): JSX.Element {
         <Deciding
           key={stage.item.claim.assignmentId}
           item={stage.item}
+          topics={topics}
           busy={busy}
           onDecide={(decision) =>
             guarded(async () => {
@@ -153,7 +158,7 @@ export function Review({ api, subjects }: ReviewProps): JSX.Element {
   );
 }
 
-function Deciding({ item, busy, onDecide, onGiveBack }: { readonly item: ToReview; readonly busy: boolean; readonly onDecide: (decision: Parameters<ReviewApi['decide']>[1]) => Promise<void>; readonly onGiveBack: () => Promise<void> }): JSX.Element {
+function Deciding({ item, topics, busy, onDecide, onGiveBack }: { readonly item: ToReview; readonly topics: readonly Topic[]; readonly busy: boolean; readonly onDecide: (decision: Parameters<ReviewApi['decide']>[1]) => Promise<void>; readonly onGiveBack: () => Promise<void> }): JSX.Element {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
@@ -183,6 +188,7 @@ function Deciding({ item, busy, onDecide, onGiveBack }: { readonly item: ToRevie
     <div className="qb-review">
       <p className="qb-muted">{`This question is yours to decide until ${Number.isNaN(leaseEnds.getTime()) ? 'your time runs out' : leaseEnds.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`}</p>
       <h2>The question, as a student sees it</h2>
+      <About version={item.version} topics={topics} />
       <AsAStudentSees version={item.version} label="The question as a student sees it" />
       <Answer version={item.version} solution={item.solution} />
       <section aria-labelledby="qb-similar">

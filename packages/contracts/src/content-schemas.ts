@@ -186,6 +186,7 @@ export const AuthoringItemSchema = z.object({
   "versions": z.array(AuthoringItemVersionSchema),
   "stateEnteredAt": z.string().optional(),
   "authoringSubject": z.string().optional(),
+  "revision": z.number().int().optional(),
 }).strict();
 
 export type AuthoringItem = z.infer<typeof AuthoringItemSchema>;
@@ -283,6 +284,7 @@ export type AuthoringCreateItemRequest = z.infer<typeof AuthoringCreateItemReque
 export const AuthoringUpdateItemRequestSchema = z.object({
   "content": AuthoringItemContentSchema,
   "idempotencyKey": z.string(),
+  "basedOnRevision": z.number().int().optional(),
 }).strict();
 
 export type AuthoringUpdateItemRequest = z.infer<typeof AuthoringUpdateItemRequestSchema>;
