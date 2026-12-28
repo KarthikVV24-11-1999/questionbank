@@ -782,13 +782,6 @@ what the Compose file runs. It is not the plan; the Compose file is.
 **Trigger** The first run on a host with a verified sender: run `mail-smoke` (below), read the inbox, and either record the line as passed or fix what the provider said. Credentials from a role, and bounce handling, when the host is chosen (D118) or the first bounce is seen.
 **Cited** `apps/api/src/contexts/identity/infrastructure/ses-mail.ts`
 
-### D121 — Studio has no sign-in and takes a development token from `localStorage`
-
-The learner app signs a person in (ADR-0065). Studio, which authors and reviews content, still reads `localStorage['qb-dev-token']` and sends it as a bearer token, which the API's session resolver no longer accepts (ADR-0056), so nobody can use Studio against a real API. Studio was outside this track and is not on the beta path (learners are), so it was left as it stood rather than given a second copy of the learner screens.
-
-**Trigger** The first person who is not a developer to author or review content in Studio: a sign-in screen on the same routes, and the session in the same cookie.
-**Cited** `apps/studio/src/main.tsx`
-
 ### D125 — The security scan sees advisories and credential shapes, and nothing about this code's own security
 
 `tools/security/scan.mjs` (the `security` job) audits the lockfile against published advisories and scans tracked files for credential-shaped text. It does not see this code's own logic, authorization or data handling: a route that forgets to check who is asking passes it. It does not see an advisory published after the last push (the job runs on a push or a pull request, so a new one is seen at the next, not when it is published), an unreported malicious package, or a secret that is not shaped like one. M8's acceptance line also wants a manual security review, which has not been done, and M9 wants an independent penetration test.
@@ -810,11 +803,11 @@ The learner app signs a person in (ADR-0065). Studio, which authors and reviews 
 **Trigger** The manual pass M8's acceptance wants (before the first student), a design that defines the tokens (then the pass is re-run on it), and M9's third-party audit.
 **Cited** `tools/adversarial/src/accessibility.spec.ts`
 
-### D128 — Backups are proved on the Compose stack, not on a host, and are not kept off it
+### D128 — Backups are proved against a stand-in bucket on the Compose stack, not on a host or a real bucket
 
-`backup.sh`, `restore.sh` and `restore-drill.mjs` back up the stack's database, drop it, restore it and count every table again, in CI. They have not run on a host; a backup lands on the disk it protects until the owner copies it off; nothing schedules one; there is no point-in-time recovery (the dump is a snapshot, so up to a day of answers is what a daily backup can lose); the drill's database is a few hundred kilobytes, so nothing is known about a restore of a database of a realistic size or how long it takes; and a dump is unencrypted. The restore stops the API with `docker compose stop`, which the CI drill exercises but cannot show to matter (a restore that left the API running would also have worked there).
+`backup.sh`, `restore.sh`, `backup-offsite.sh`, `restore-offsite.sh` and `restore-drill.mjs` back up the stack's database and media files, copy the backup to an S3 server (a MinIO the drill starts), delete the copy from 2020 and keep a stranger's file, drop the database, restore from the bucket alone and count every table again, in CI on x86 and arm64. They have not run on a host or against Oracle Object Storage or Cloudflare R2 (no run holds a credential; the owner sees the first copy arrive, docs/DEPLOYMENT.md); the schedule is a cron line the owner installs and nothing alerts when a night fails (the log is read by hand); there is no point-in-time recovery (up to a day of answers is what a nightly backup can lose); the drill's database is a few hundred kilobytes, so nothing is known about a restore of a realistic size or how long it takes; and the copy is encrypted only by the bucket's own encryption at rest, not by a key of ours. The restore stops the API with `docker compose stop`, which the CI drill exercises but cannot show to matter.
 
-**Trigger** The host (D118): run the restore into a second database there, set the schedule, the copy off the host and the retention; point-in-time recovery when the data is worth more than a day.
+**Trigger** The host (D118): take the first backup to the real bucket and restore it on the host; an alert on a failed night; point-in-time recovery when the data is worth more than a day.
 **Cited** `infra/compose/restore-drill.mjs`
 
 ### D129 — Two hundred students signing in at the same instant wait in a queue, and the queue has no sentence in the learner app
@@ -868,6 +861,13 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Cited** `apps/api/src/contexts/content/application/handlers/question-handlers.ts`
 
 ## Closed
+
+### D121 — Studio has no sign-in and takes a development token from `localStorage` *(closed by M8 Track R, Track S and Track V)*
+
+The learner app signed a person in (ADR-0065); Studio read `localStorage['qb-dev-token']` and sent it as a bearer token, which the API's session resolver no longer accepted, so nobody could use Studio against a real API.
+
+**What closed it.** Studio has a sign-in on the same routes and the session in the same cookie (`apps/studio/src/session/`), and a person can be given a role and subjects in it. Track V runs it through the TLS proxy: an administrator made with `bootstrap-admin` signs in to Studio on its own host name, over HTTP calls and in a browser, in CI.
+**Cited** `apps/studio/src/main.tsx`
 
 ### D124 — A production process does not start, so the process that serves people runs as `development` *(closed by M8 Track V, DEC-M8-48)*
 

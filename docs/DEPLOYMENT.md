@@ -1,34 +1,60 @@
-# Deploying the stack to one host
+# Putting the question bank online: the owner's checklist
 
-What is claimed, before the steps. The build, the migration, the seed and the start are the ones the `compose` job runs on a CI runner on every push (Tier 1, ADR-0013): `infra/compose/boot.mjs`. A learner's path through the app in a real browser is run against that stack in the same job. Everything on this page that happens **on a host that serves people** has not been run: the host, the domain, TLS, and mail through SES are the owner's to supply, and nothing in the repository can show they work (Tier 3: `docs/M8-ACCEPTANCE.md` records the SES line as `Fail — blocked`, D120). This page says which is which.
+This page is for the owner. It has what to create, what it costs, the commands in order, how to see that it worked, how to make the first administrator, and how to restore. Below the line is a reference for whoever runs the machine afterwards: every setting, the alerts and what each one means.
 
-The process runs as `NODE_ENV=development`, on purpose and not by oversight: a `production` process does not start yet, because the only media store refuses it (D124). With the mail settings present, development mode sends through SES.
+**What you get.** One free machine at Oracle Cloud (an Ampere, which is an ARM machine, running Ubuntu) with the learner app at one web address and Studio at another, both over HTTPS. Nothing here signs up for anything for you, and nothing in the repository holds a secret: you make the accounts, and the keys are made on the machine and stay there.
 
-It deploys one host: Compose, one Postgres in a container with its data in a volume, the API, the learner app and Studio. It does not deploy `infra/terraform/`, which describes another target and is left as it stands (D118).
+**What has been shown, and what has not.** Every push builds the stack, runs it as `production` behind its HTTPS proxy, on an x86 machine and on an ARM one, signs a learner through it and an administrator in to Studio, takes the backup to an S3 server, destroys the database, and restores from that copy alone (the `compose` job). That is the machine, the proxy, the backup and the restore. **Not shown, because nothing here holds your accounts:** that Oracle gives you the machine, that Let's Encrypt gives your two names a certificate, that Amazon SES takes a message from your sender (D120), that your bucket takes the backup, and a browser on the ARM machine (the CI image has no ARM Chrome). Each has a check below, so you see it with your own eyes.
 
-## What the owner must obtain
+## What it costs, each month
 
-In the order to start them, longest wait first. Nothing here is a secret until it is made; none of it belongs in the repository.
+| What | Cost | Note |
+|---|---|---|
+| The machine (Oracle Cloud "Always Free" Ampere A1: 2 cores and 12 GB is plenty) | **$0** | Oracle asks for a card to prove who you are and charges nothing for Always Free. Check [Oracle's Always Free page](https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm) for today's limits: reports in 2026 say the A1 allowance was lowered, and that an instance Oracle sees as idle for a week can be reclaimed. A school's term-time traffic is not idle; a machine nobody uses might be. |
+| Disk for the machine | $0 | Inside the free allowance. |
+| The bucket for backups (Oracle Object Storage, or Cloudflare R2) | **$0** | A backup is a few megabytes. R2 gives [10 GB free](https://developers.cloudflare.com/r2/pricing/) and Oracle gives a free allowance of its own. Fourteen daily copies fit in either. |
+| HTTPS certificates (Let's Encrypt, through the proxy) | $0 | |
+| The domain, for the two names | **about $1** | $10 to $15 a year at a registrar, for one domain. The two names are `learn.` and `studio.` in front of it. |
+| Mail through Amazon SES | **a few cents** | About [$0.10 to $0.16 per 1,000 messages](https://aws.amazon.com/ses/pricing/). A student gets one message to confirm an address, and one more if they forget the password. |
+| **Total** | **about $1 a month** | And a few cents more for each thousand students who register. The only money that must be spent is the domain, once a year. |
 
-1. **An AWS account with Amazon SES in one region, out of the sandbox.** A new SES account is in the *sandbox*: it sends only to addresses that have been verified one by one, so a stranger who registers receives nothing. Production access is a request to AWS, decided by AWS, and the wait is theirs; start it first, because nothing after it is on the critical path except this. While waiting, the sandbox is enough to run the smoke below to a verified address of your own.
-2. **A domain, and control of its DNS.** For the address the learner app is reached at, and for the records SES asks for to verify the sender.
-3. **A verified sender in SES**: a domain (three DKIM records, and optionally a mail-from domain) or, in the sandbox, a single address. This is `MAIL_SENDER`.
-4. **An access key for SES**, from an IAM user allowed `ses:SendEmail` and nothing else. This is `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The application takes a static key only; a role granted by the host is not read (D120).
-5. **A host**: a machine with Docker and the Compose plugin, Node 22 with `corepack` (the seed commands run on the host, as they do on the runner), and `git`. The runner the job uses is `ubuntu-latest`; nothing smaller has been tried.
-6. **A TLS certificate for the domain, and a proxy to terminate it.** The session is a `Secure` cookie, which a browser sends over HTTPS only (it makes an exception for `localhost`, which is why the CI browser run works). The proxy is the owner's choice; it must pass `Host` and `X-Forwarded-For` through and send everything to port 8080 of the host. The repository holds no proxy configuration, because none has been run.
-7. **A firewall rule that leaves only 80 and 443 reachable from outside.** See the warning under the steps.
+If Oracle will not give you a machine ("out of capacity" is common for the free ARM ones, and clears if you try again over a few days, or in another zone), a small ARM or x86 machine from any host runs the same commands. That costs about $5 a month.
 
-## The steps
+## 1. What to create, in this order
 
-Run these on the host, in this order. Every command is the one `boot.mjs` runs, with the compose file named in full.
+The first is the one that takes longest.
 
-**1. Get the code.**
+1. **Amazon SES, for mail.** The application sends its mail through Amazon SES and nothing else (D120), so you need an AWS account for mail alone. In one region (for example `eu-west-1`): verify a sender (a domain, or one address you own), make an access key for a user allowed `ses:SendEmail` and nothing else, and **ask AWS to take the account out of the sandbox**. In the sandbox SES sends only to addresses you have verified one by one, so a student who registers gets nothing. AWS decides, and the wait is theirs: start it first. You need four things from this: the region, the sender address, the key id and the key's secret.
+2. **A domain, and its DNS.** Any registrar. You will point two names at the machine: for example `learn.example.org` for students and `studio.example.org` for teachers and staff.
+3. **An Oracle Cloud account**, then in it:
+   - **A machine.** Compute, create an instance. Image: **Canonical Ubuntu 24.04** (the ARM one, "aarch64"). Shape: **VM.Standard.A1.Flex**, 2 cores and 12 GB. Give it a public address (reserve it, so it does not change) and your SSH public key.
+   - **Firewall rules** (the instance's virtual network, its security list): let in **TCP 22** (only from your own address if you can), **TCP 80** and **TCP 443** (from anywhere). Nothing else. Port 80 must be open: it is how the certificates are issued, and it answers with a redirect to HTTPS.
+4. **Two DNS records.** An `A` record for each of the two names, pointing at the machine's public address. Wait until `nslookup learn.example.org` shows it.
+5. **A bucket for the backups.** Either:
+   - **Oracle Object Storage:** make a private bucket, then a *Customer Secret Key* for your user (this is Oracle's S3-style key; the secret is shown once). The address is `https://<namespace>.compat.objectstorage.<region>.oraclecloud.com`, and the region is the one you picked, such as `eu-frankfurt-1`.
+   - **Cloudflare R2:** make a bucket, then an API token with *Object Read & Write* on that bucket. The address is `https://<account id>.r2.cloudflarestorage.com` and the region is `auto`.
+
+   You need: the address, the bucket's name, a key id, the secret, and the region.
+
+## 2. The commands, in order
+
+Everything from here is typed on the machine (`ssh ubuntu@<its address>`).
+
+**1. Put the tools on it.** Docker (with Compose), git, and Node 22 (the two seed commands run on the machine).
+
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git curl
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs
+sudo corepack enable
+```
+
+**2. Get the code.**
 
 ```bash
 git clone <the repository> questionbank && cd questionbank
 ```
 
-**2. Make the environment file, outside the repository.** Three signing keys are made on the host and stay there; they must differ from each other, and the application refuses to start if two are equal. Everything else is set from the table below.
+**3. Make the settings file, outside the repository.** The first block makes the four secrets, here, and nobody sees them. The second adds your names and your bucket. Put your own values in the second block before you run it.
 
 ```bash
 sudo install -d -m 700 /etc/questionbank
@@ -39,60 +65,123 @@ umask 077
   echo "FORM_PACKAGE_SIGNING_KEY=$(openssl rand -base64 32)"
   echo "QB_DB_PASSWORD=$(openssl rand -hex 18)"
 } | sudo tee /etc/questionbank/stack.env >/dev/null
+sudo tee -a /etc/questionbank/stack.env >/dev/null <<'EOF'
+QB_LEARN_HOST=learn.example.org
+QB_STUDIO_HOST=studio.example.org
+MAIL_SES_REGION=eu-west-1
+MAIL_SENDER=hello@example.org
+AWS_ACCESS_KEY_ID=put-the-ses-key-id-here
+AWS_SECRET_ACCESS_KEY=put-the-ses-secret-here
+QB_BACKUP_ENDPOINT=https://put-the-bucket-address-here
+QB_BACKUP_BUCKET=put-the-bucket-name-here
+QB_BACKUP_ACCESS_KEY_ID=put-the-bucket-key-id-here
+QB_BACKUP_SECRET_ACCESS_KEY=put-the-bucket-secret-here
+QB_BACKUP_REGION=put-the-region-here
+EOF
 ```
 
-Then add, with an editor, the lines the host needs (`PUBLIC_URL`, `TRUST_PROXY_HOPS=2`, and the four mail settings). No step asks you to put any of it in a file under the repository, and the repository's own `.env.example` holds placeholders only.
-
-**3. Build the images.**
+Check the file with `sudo cat /etc/questionbank/stack.env` and fix a value with `sudo nano /etc/questionbank/stack.env`. Do not leave `put-...-here` in it. Every line from now on starts with `docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml`; the page calls that `$COMPOSE` from here on, so set it once in each session:
 
 ```bash
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml build
+export COMPOSE="sudo docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml"
 ```
 
-**4. Start the database, then apply the migrations.** The migrator records what it applied and takes a lock, so running it again applies nothing.
+**4. Build the images.** About ten minutes on the free machine the first time.
 
 ```bash
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml up -d --wait postgres
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml run --rm --no-deps api node migrate.js
+$COMPOSE build
 ```
 
-**5. Start everything and wait for every health check.**
+**5. Start the database, then make its tables.** Running the second command again changes nothing.
 
 ```bash
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml up -d --wait
+$COMPOSE up -d --wait postgres
+$COMPOSE run --rm --no-deps api node migrate.js
 ```
 
-**6. Load the syllabus, the exam profiles and the demonstration questions.** These are the product's reference data; without the first two a learner has no exam to choose. Both are safe to run again. The demonstration questions are for trying the product, and a deployment with real content loads its own instead.
+**6. Start everything.** The proxy asks Let's Encrypt for the two certificates as it starts. This only works once the two names point at the machine and ports 80 and 443 are open (steps 3 and 4 above); if the proxy does not become healthy, `$COMPOSE logs proxy` says why.
 
 ```bash
-corepack enable && corepack pnpm install --frozen-lockfile
-DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/seed run seed
-DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/seed run seed:items
+$COMPOSE up -d --wait
 ```
 
-**7. Put the TLS proxy in front of port 8080** and point the domain at the host. `PUBLIC_URL` must be exactly the address people type, with `https://` and no path: the API refuses a browser request that names another origin (ADR-0065), so a `PUBLIC_URL` that is wrong or missing makes every sign-in-then-act request fail with a refusal and no other symptom.
-
-**8. Try mail, once, to an address you can read.** This is the one step nothing in the repository can do for you (D120). It needs the whole environment, because it loads the application's own configuration.
+**7. Load the syllabus, the exam profiles and the demonstration questions.** Without the first two a student has no exam to choose. Both are safe to run again; the questions are for trying the product, and real content is loaded in Studio.
 
 ```bash
-set -a && . /etc/questionbank/stack.env && set +a
-DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/api mail-smoke you@your-verified-address.example
+corepack pnpm install --frozen-lockfile
+set -a && . <(sudo cat /etc/questionbank/stack.env) && set +a
+export DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank
+corepack pnpm --filter @questionbank/seed run seed
+corepack pnpm --filter @questionbank/seed run seed:items
 ```
 
-Exit 0 means SES took the message, which is not delivery; read the inbox. Exit 1 prints what SES said (an unverified sender, a recipient the sandbox does not allow, a bad key) without the key. Exit 2 means the mail settings are absent or incomplete.
-
-**9. Walk the smoke path** below.
-
-**10. Make the first administrator, if one is wanted.** Register and confirm the address in the app first, then:
+**8. Send one message to an address you can read.** This is the one step nothing in the repository can do for you. Exit 0 means SES took it, which is not delivery: read your inbox. Exit 1 prints what SES said (the sender is not verified, the sandbox does not allow that recipient, the key is wrong) without printing the key. Exit 2 means a mail setting is missing.
 
 ```bash
-set -a && . /etc/questionbank/stack.env && set +a
-DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/api bootstrap-admin you@your-verified-address.example
+corepack pnpm --filter @questionbank/api mail-smoke you@your-own-address.example
 ```
 
-It refuses once an administrator exists. Studio has no sign-in yet (D121), so an administrator can assign roles through the API and cannot yet use Studio.
+**9. Make the first administrator** (below). **10. Set the nightly backup** (below).
 
-> **The Compose file publishes only the learner app on every interface** (8080, for the TLS proxy on this host). The database (5432), the API (3000), Studio (4173) and minio listen on `127.0.0.1`, and the database asks for `QB_DB_PASSWORD`; a rule in the `fitness` job fails if one of them is widened (D123). The firewall in item 7 is still the right second line, and the only one for 8080. **A database volume made before this change, under `trust`, keeps accepting anyone until it is removed** (`docker compose down -v`, which deletes its data) or its role is given a password; the password applies when a volume is first made. The file does not do it for you (D123).
+## 3. Did it work?
+
+From your own computer, not the machine:
+
+1. `curl -sI https://learn.example.org/` answers `200` and has a `strict-transport-security` line. `curl -sI http://learn.example.org/` answers `308` with a `location` that starts with `https://`. The same two for `studio.example.org`. A certificate warning means Let's Encrypt did not issue one: look at `$COMPOSE logs proxy`.
+2. On the machine, `$COMPOSE ps` shows every service `healthy`, and `sudo ss -tlnp | grep -E ':(3000|4173|5432|8080) '` shows each of those four on `127.0.0.1` and none on `0.0.0.0`. From your computer, `nc -vz learn.example.org 5432` must fail. If it does not, stop: the database is reachable, and the firewall is the only thing left between it and the internet.
+3. Walk **the smoke path** (further down) in a browser: create an account, read the mail, open the link, sit the check.
+4. Open `https://studio.example.org/` and sign in as the administrator you made. You see the Studio's sections.
+
+## 4. The first administrator
+
+Register in the learner app with the address you will use for Studio, and open the link in the message, so the address is confirmed. Then, on the machine:
+
+```bash
+set -a && . <(sudo cat /etc/questionbank/stack.env) && set +a
+DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/api bootstrap-admin you@your-own-address.example
+```
+
+It prints that you are now an administrator, and refuses once one exists. Sign in at `https://studio.example.org/`. From there you give other people their roles (author, reviewer, publisher) and their subjects; asking for your password again before a change is how it protects you.
+
+## 5. The nightly backup, and how to restore
+
+**What is backed up:** the database and the media files on the volume `qb-media`. **Where:** your bucket, every night at 03:17, kept 14 days (older copies are deleted by the date in their names, and only after the new one is in the bucket and the right size). **Who can read it:** whoever has the bucket's key, so make that key for this bucket alone. A backup holds every student's address, password hash and answers; the bucket must be private, and both providers encrypt what they store.
+
+Set it, and take the first one by hand so you see it work:
+
+```bash
+echo '17 3 * * * root cd '"$PWD"' && set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/etc/questionbank/stack.env sh infra/compose/backup-offsite.sh >> /var/log/questionbank-backup.log 2>&1' | sudo tee /etc/cron.d/questionbank-backup >/dev/null
+sudo sh -c 'cd '"$PWD"' && set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/etc/questionbank/stack.env sh infra/compose/backup-offsite.sh'
+```
+
+The last line ends with "is in the bucket". Look in the bucket's page of your provider: the file `questionbank-<time>.tar` is there. **Look at the log once a week** (`sudo tail /var/log/questionbank-backup.log`): a night that fails says why, and nothing tells you otherwise.
+
+**To restore** (this REPLACES the database and the media files with the ones in the copy; whatever was written since is gone):
+
+```bash
+sudo sh -c 'set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/etc/questionbank/stack.env sh infra/compose/offsite.sh list'   # the copies, with sizes
+sudo sh -c 'set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/etc/questionbank/stack.env sh infra/compose/restore-offsite.sh latest'   # or a name from the list
+$COMPOSE up -d --wait
+```
+
+Then walk the smoke path. **On a new machine** (the old one is gone): do steps 1 to 5 of "The commands", with the same settings file, then `restore-offsite.sh latest`, then `up -d --wait`. The copy carries the table of migrations, so the migrator does not run again; the seed does not have to either.
+
+Practise it once, before anyone is invited, on the machine you will use: take a backup, restore from it, walk the smoke path. A backup that has never been restored is a hope.
+
+## 6. What you do by hand, and what is not shown
+
+- Make the accounts and records above (Oracle, the domain, SES, the bucket), and the two settings files' values. Nothing does it for you.
+- Run steps 4 to 10 once. After that, only the updates (`git pull`, build, `up -d --wait`; the migrator is step 5).
+- Look at the backup log weekly. Nothing pages you: there is no monitoring system here (see "Watching it" in the reference).
+- Keep the machine patched (`sudo apt-get update && sudo apt-get upgrade`, now and then) and reboot it when it asks. Docker brings the stack back after a reboot.
+- What no run has shown: your machine, your certificates, your SES account, your bucket, and a browser on ARM. The first three are checked by section 3; the fourth by section 5.
+- The media store is the machine's own disk (D32), which is why a second machine would not see the first one's files. One machine is what this is.
+
+---
+
+# Reference for whoever runs it
+
+The material below is for the person who operates the machine: the settings, the metrics, the alerts and what each means, the health routes. Commands here use `$COMPOSE` as defined above.
 
 ## Every setting the API reads
 
@@ -102,13 +191,17 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 |---|---|---|---|
 | `DATABASE_URL` | The database. Set by the Compose file for the container, from `QB_DB_PASSWORD`; the host commands above build it themselves. | **yes**, because it holds the password | required |
 | `QB_DB_PASSWORD` | The database's password. Read by the Compose file; 36 hex characters from the command in step 2. | **yes** | none: Compose will not start without it |
-| `NODE_ENV` | Fixed at `development` by the Compose file, and it has to be: a `production` process does not start (D124). Mail goes through SES when the four mail settings are present and to a file when they are not. | no | `development` |
+| `NODE_ENV` | Fixed at `production` by the Compose file. A production process keeps media on the filesystem only with `MEDIA_FILESYSTEM_IN_PRODUCTION` (below), and sends mail only through SES, or to a file with `MAIL_TO_FILES`. | no | `production` |
+| `MEDIA_FILESYSTEM_IN_PRODUCTION` | `true` lets a production process keep media on the local disk (there is no object store adapter, D32). The Compose file sets it and puts the files on the volume `qb-media`, which the backup includes. | no | `false`; the Compose file: `true` |
+| `MAIL_TO_FILES` | `true` writes each message to a file when SES is not set. For a rehearsal: a message holds a link that signs a person in. | no | `false` |
+| `QB_LEARN_HOST`, `QB_STUDIO_HOST` | The two names the proxy serves and gets certificates for. A name ending in `.localhost` is certified by the proxy's own authority, which a browser does not trust unless told to. | no | `learn.localhost`, `studio.localhost`; **set them** |
+| `QB_BACKUP_ENDPOINT`, `QB_BACKUP_BUCKET`, `QB_BACKUP_ACCESS_KEY_ID`, `QB_BACKUP_SECRET_ACCESS_KEY`, `QB_BACKUP_REGION`, `QB_BACKUP_PREFIX`, `QB_BACKUP_KEEP_DAYS` | Read by `infra/compose/offsite.sh` and `backup-offsite.sh`, not by the API. The key and secret are **secret**. | key, secret: **yes** | prefix `questionbank-backups`, keep 14 days |
 | `AUTH_SIGNING_KEY` | The key the application's tokens are signed with. At least 32 bytes. | **yes** | none: the process will not start without it |
 | `AUDIT_ANCHOR_KEY` | The audit trail's anchor. Must differ from the one above. | **yes** | none |
 | `FORM_PACKAGE_SIGNING_KEY` | Signs the question packages a device verifies. 32 random bytes, base64. | **yes** | none: without it the package routes answer as unavailable |
-| `PUBLIC_URL` | Where the learner app is reached: an origin, no path. The link in a message and the origin the API allows a browser's writes from. | no | Compose: `http://localhost:8080`; **set it** |
-| `STUDIO_URL` | Where the Studio is reached: an origin, no path. A browser's writes from it are allowed beside the learner app's, since the two share the session cookie (a cookie has no port). | no | Compose: `http://localhost:4173`; set it to the Studio's address wherever staff use it. |
-| `TRUST_PROXY_HOPS` | How many proxies in front of the API may be believed about a client's address. The learner app's nginx is one; a TLS proxy in front of it is two. Too low and every learner is one source for the rate limits. | no | Compose: `1`; `2` behind a TLS proxy |
+| `PUBLIC_URL` | Where the learner app is reached: an origin, no path. The link in a message and the origin the API allows a browser's writes from. | no | Compose: `https://` and `QB_LEARN_HOST`; leave it unless the address is not that |
+| `STUDIO_URL` | Where the Studio is reached: an origin, no path. A browser's writes from it are allowed beside the learner app's, since the two share the session cookie (a cookie has no port). | no | Compose: `https://` and `QB_STUDIO_HOST`. |
+| `TRUST_PROXY_HOPS` | How many proxies in front of the API may be believed about a client's address. The proxy is one and the app's nginx is the second. Too low and every learner is one source for the rate limits. | no | Compose: `2` |
 | `MAIL_SES_REGION` | The SES region, for example `eu-west-1`. | no | all four mail settings or none: some refuses to start and names the missing ones |
 | `MAIL_SENDER` | The verified sender address. | no | as above |
 | `AWS_ACCESS_KEY_ID` | The SES key's id. | **yes** | as above |
@@ -117,7 +210,7 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 | `PORT`, `AUTH_ISSUER`, `AUTH_TOKEN_TTL_SECONDS`, `MEDIA_STORAGE_ROOT`, `LOG_LEVEL` | Set by the Compose file; change them only with a reason. | no | see `.env.example` |
 | `MAX_SESSIONS_PER_USER`, `RATE_LIMIT_*` (including `RATE_LIMIT_LEARNING`, `RATE_LIMIT_EVENTS` and `RATE_LIMIT_ATTEMPTS`, the learner routes' allowances, DEC-M8-35: raise the source tier if a school behind one address is refused, and read `qb_refusals_total{code="RATE_LIMITED"}`), `PASSWORD_HASH_*`, `REVIEW_*`, `TIME_ON_ITEM_INTERVAL_CAP_MS`, `BACKGROUND_JOBS_ENABLED`, `GENERATION_PRECHECK_CONFIG` | Tuning. The defaults are the ones the tests run under. | no | see `.env.example`, which also says what each does |
 
-A process with **none** of the mail settings writes each message to a file inside the container: nobody outside could read it, so nobody could confirm an address. With **some** it does not start and says which are missing. Check the mail settings before inviting anyone (step 8).
+A production process with **none** of the mail settings refuses every send (and, with `MAIL_TO_FILES`, writes a file inside the container instead, which nobody outside could read, so nobody could confirm an address). With **some** it does not start and says which are missing. Check the mail settings before inviting anyone (step 8).
 
 ### Sign-in under load
 
@@ -148,7 +241,7 @@ On a schedule with cron: `*/5 * * * * <the line above>`, or a systemd timer. `PR
 
 **Tier 3 for the words, and they cannot be tested by behaviour: nobody has been paged, no alert has fired, and what follows is what the metrics and commands say, written before the first time, not learned from one.** What a test can say (`apps/api/src/fitness/observability-rules.spec.ts`) is that every objective in `infra/observability/slo.json` has an entry below with its three parts, and that every `qb_` metric named below is on the `/metrics` page. Whether the first three things are the right three is for the first real page to correct: write what it taught you into the entry.
 
-Commands below run on the host, from the repository, with the Compose prefix of "The steps" (`docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml`, written `$COMPOSE`). `curl -s localhost:3000/metrics | grep <name>` reads a metric.
+Commands below run on the host, from the repository, with the Compose prefix of "The commands, in order" (`docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml`, written `$COMPOSE`). `curl -s localhost:3000/metrics | grep <name>` reads a metric.
 
 **A `ticket` is not a page**: it is the budget being spent at the rate that exhausts it in 28 days, and is read in working hours. A `page` is the first two burn windows of an objective (14.4x over an hour, 6x over six).
 
@@ -185,7 +278,7 @@ Commands below run on the host, from the repository, with the Compose prefix of 
 #### Runbook: probe
 
 **What a page means.** The check made from outside, through the proxy, which signs in and reads what a learner's home reads, has failed on more than 1% of its runs: from where a learner is, the app does not work, or the probe cannot tell.
-**Look at first.** (1) `qb_probe_success` and `qb_probe_duration_seconds` by `step`: which step failed. (2) Run it by hand, from somewhere that is not the host (the command under "Run the probe"): its exit code names the step. (3) `curl -s localhost:3000/readyz` on the host, then the learner app on 8080 (`curl -sI localhost:8080/`): if the host answers and the outside does not, it is the proxy, the certificate or the network, not the API.
+**Look at first.** (1) `qb_probe_success` and `qb_probe_duration_seconds` by `step`: which step failed. (2) Run it by hand, from somewhere that is not the host (the command under "Run the probe"): its exit code names the step. (3) `curl -s localhost:3000/readyz` on the host, then the learner app on 8080 (`curl -sI localhost:8080/`, which is on the host's loopback only): if the host answers and the outside does not, it is the proxy, the certificate or the network, not the API.
 **A false alarm when** the probe's own account has been signed out by another sign-in (an account holds one session: one probe, one place) or the probe host has lost the network; `ProbeAbsent` is the alert for a probe that is not running at all.
 
 ### Sev-1
@@ -206,48 +299,39 @@ Compose uses the first and the last as the containers' health checks; a load bal
 
 ## The smoke path
 
-After step 9, in a browser, with an address you can read:
+After step 8 of "The commands, in order", in a browser, with an address you can read:
 
 1. Open the domain. You are shown a sign-in screen.
 2. Create an account. You are told to check your mail.
-3. The message arrives (from the sender you verified), with a link. If it does not: the sandbox, the sender, or the key. Run step 8 again and read what it says. "Send it again" on the same screen asks for another.
+3. The message arrives (from the sender you verified), with a link. If it does not: the sandbox, the sender, or the key. Run the mail step again and read what it says. "Send it again" on the same screen asks for another.
 4. Open the link. The address is confirmed and you are offered the questions about your exam.
 5. Choose an exam and the chapters you have studied; start the short diagnostic from the home screen, answer it and finish it.
 6. Home names a topic to work on, and says it is "so far".
 7. Sign out. You are shown the sign-in screen.
 
-Steps 1, 2, 4, 5, 6 and 7 are what `tools/adversarial/src/stack-journey.ts` does in headless Chrome on the runner, against a stack in development mode. Step 3 is the one only a host can show.
+Steps 1, 2, 4, 5, 6 and 7 are what `tools/adversarial/src/stack-journey.ts` does in headless Chrome on the runner, against a stack in production mode behind the proxy (not on ARM, whose runner has no Chrome). Step 3 is the one only a host can show.
 
 ## Backups and restoring
 
-Two commands, against the stack's database in its volume. **Tier 1 for the mechanism, Tier 3 for your host:** `infra/compose/restore-drill.mjs` ran them in CI on every push, on the stack the `compose` job boots, backing up a database a learner had just used, dropping it, restoring it and counting every table again; nobody has run them on a host. The drill proves these scripts bring back what that stack's journeys made. It does not prove your disk, your cron, your copy or your retention.
+The owner's version is section 5 above. This is what the scripts do.
+
+- `backup.sh <file>` makes one tar of `questionbank.dump` (a custom-format `pg_dump`, read back before it is kept) and `media.tar` (the media files and analytics on `qb-media`, not the mail directory). It runs inside the containers, needs no password, and stops nothing.
+- `restore.sh <file>` stops the API and the two apps, **replaces the database and the media files**, and says how to start again.
+- `offsite.sh put|get|list|size|delete` is the bucket, through a pinned `rclone` image (`QB_RCLONE_IMAGE`), with the settings in the environment and never on a command line. `backup-offsite.sh` is the nightly one: back up, copy, check the copy's size, then delete the copies whose names are more than `QB_BACKUP_KEEP_DAYS` days old, and only names of the form `questionbank-<UTC time>.tar`. `restore-offsite.sh <name | latest>` fetches and restores.
+
+**Tier 1 for the mechanism, Tier 3 for your bucket.** `infra/compose/restore-drill.mjs` runs in CI on every push, on both architectures: it puts a file of its own on the media volume, runs `backup-offsite.sh` to a MinIO server it starts (giving the bucket a copy from 2020 and a stranger's file first, and showing the first is deleted and the second is not), destroys the database and the file, deletes the local copy, restores with `restore-offsite.sh latest` alone, counts every table again, finds the file, and runs the learner's journeys on what came back. `infra/compose/offsite.test.mjs` tests the scripts' own logic (a failed upload, or one of the wrong size, deletes nothing; no secret is on a command line). No run holds an Oracle or Cloudflare credential, so that your bucket takes the copy is yours to see (section 5), and a point-in-time recovery does not exist: a day of practice is what a nightly backup can lose (D128).
+
+Do not run `restore-drill.mjs` on a stack that holds real data: it drops the database. To try a copy without touching the live database, fetch it (`offsite.sh get <name> /tmp/x.tar`), unpack it (`tar -xf /tmp/x.tar -C /tmp`), and restore `questionbank.dump` into a second database:
 
 ```bash
-infra/compose/backup.sh /var/backups/questionbank/$(date +%F).dump     # a custom-format pg_dump, read back before it is kept
-infra/compose/restore.sh /var/backups/questionbank/2026-11-04.dump     # stops the API and the two proxies, REPLACES the database, says how to start again
+$COMPOSE exec -T postgres createdb -U postgres qb_check
+$COMPOSE exec -T postgres pg_restore -U postgres --dbname=qb_check --exit-on-error --no-owner < /tmp/questionbank.dump
+$COMPOSE exec -T postgres psql -U postgres -d qb_check -c 'select count(*) from identity.app_user'
+$COMPOSE exec -T postgres dropdb -U postgres qb_check
 ```
 
-`backup.sh` runs inside the database container, needs no password, and does not stop anything. `restore.sh` **replaces the database**: whatever it held since the backup is gone. After it, `docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml up -d --wait`, then the smoke path.
-
-**What the owner has to decide and do, since the repository cannot:**
-
-1. **Where a backup goes.** It is on the host's disk when `backup.sh` ends, which protects against a bad migration or a mistake and against nothing that takes the host. Copy it off the host (a bucket in another account or region, versioned) on every run. A backup that is only on the disk it protects is not one.
-2. **How often.** At most the data you can afford to redo: a daily cron is a starting point, and a student's day of practice is what a daily backup can lose. The repository has no point-in-time recovery.
-3. **How long it is kept.** Long enough to find a mistake made a while ago: two weeks of dailies is a starting point, with the retention set on the copy off the host.
-4. **Who can read it.** A dump holds every learner's address, password hashes and answers. `chmod 600`, keep it out of the repository, and encrypt it before it leaves the host.
-5. **Whether it restores.** Do not run `restore-drill.mjs` on a stack that holds real data: it drops the database. To try a backup without touching the live one, restore it into a second database and look:
-
-```bash
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml exec -T postgres createdb -U postgres qb_check
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml exec -T postgres pg_restore -U postgres --dbname=qb_check --exit-on-error --no-owner < /var/backups/questionbank/2026-11-04.dump
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml exec -T postgres psql -U postgres -d qb_check -c 'select count(*) from identity.app_user'
-docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml exec -T postgres dropdb -U postgres qb_check
-```
-
-Do this once before anyone is invited, and on a schedule after.
-
-**A volume that is gone** is restored the same way: start the database (`up -d --wait postgres`), run `restore.sh`, then start the rest. The dump carries the migrations table, so the migrator does not run again.
+A volume that is gone is restored the same way as a machine that is gone: start the database (`up -d --wait postgres`), run `restore-offsite.sh latest`, then start the rest.
 
 ## What this page does not cover
 
-Keeping the host patched; collecting logs and raising an alert (there is no production observability yet); bounces and complaints from SES (D120); running more than one host; Studio's sign-in (D121); and where the beta finally runs (D118).
+Collecting logs and raising an alert (there is no production observability yet); bounces and complaints from SES (D120); running more than one host (the media files are on one machine's disk, D32); and where the beta finally runs (D118).

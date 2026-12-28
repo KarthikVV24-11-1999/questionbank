@@ -1,18 +1,22 @@
-// The restore drill (M8-50): `node infra/compose/restore-drill.mjs`, run by boot.mjs after the journeys, against the stack it has just booted and used.
+// The restore drill (M8-50, Track V): `node infra/compose/restore-drill.mjs`, run by boot.mjs after the journeys, against the stack it has just booted and used.
 //
-// It takes the stack's database as the journeys left it, backs it up with backup.sh, DESTROYS it, restores it with restore.sh, and then shows two things: that every table holds the rows
-// it held (an exact count of each, compared as one text), and that a learner who registered, sat the diagnostic and was named a weakness before the backup is still all of that after: they
-// sign in with their own password, their exam is chosen, and the map holds what they answered (tools/stack-journey/returning.mjs). Then the stack is started again and the HTTP journey is run
-// once more, with a new learner, against the restored database.
+// It takes the stack as the journeys left it (the database, and the media volume, in which it leaves a file of its own), runs the nightly backup (backup-offsite.sh) to an S3 server it starts for the
+// purpose, DESTROYS the database and the file, deletes the copy on this disk, and restores from the copy in the bucket alone (restore-offsite.sh). Then it shows three things: that every table holds the rows it
+// held (an exact count of each, compared as one text), that the file is back with the bytes it had, and that a learner who registered, sat the diagnostic and was named a weakness before the backup is still all
+// of that after: they sign in with their own password, their exam is chosen, and the map holds what they answered (tools/stack-journey/returning.mjs). Then the stack is started again and the HTTP journey is run
+// once more, with a new learner, against the restored database. Before the backup, the bucket is given a copy named for a day in 2020, and the drill shows it was deleted and the new one was not: the 14 days.
 //
+// The S3 server is MinIO, in a container the drill starts on 127.0.0.1:9100 and removes at the end (or the one named by QB_BACKUP_ENDPOINT, with its settings, if they are in the environment). What it is not:
+// Oracle Object Storage or Cloudflare R2, which no run here holds a credential for, so that a real bucket takes what this one does is for the owner to see (docs/DEPLOYMENT.md, the first backup).
 // What is not proved is registered as D128 in docs/DEBT.md.
 //
-// What this proves: that these two scripts bring back what this stack's journeys made, on this stack's volume. What it does not: a drill on a host (the owner's, DEPLOYMENT.md), a backup
-// kept anywhere but the disk it protects, a point-in-time recovery, or a restore of a database larger than a few hundred kilobytes.
+// What this proves: that these scripts bring back what this stack's journeys made, from a copy that is not on this disk. What it does not: a drill on a host (the owner's, DEPLOYMENT.md), a point-in-time
+// recovery, or a restore of a database larger than a few hundred kilobytes.
 //
 // Needs: the stack up; MAIL_DIR (for the second journey); JOURNEY_LEARNER_FILE (who the first journey made). QB_DOCKER names the docker binary, for a test that stands in for it.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +26,8 @@ const root = join(here, '../..');
 const docker = process.env.QB_DOCKER ?? 'docker';
 const compose = ['compose', '-f', join(here, 'docker-compose.yml')];
 const BASE = process.env.STACK_URL ?? 'http://localhost:8080';
+const STANDIN_IMAGE = 'minio/minio:RELEASE.2025-04-08T15-41-24Z';
+const STANDIN_NAME = 'qb-offsite-standin';
 
 /** Every table's exact row count, as one text, in a fixed order: two databases with the same text hold the same number of rows in every table. */
 export const FINGERPRINT_SQL = `SELECT string_agg(table_schema || '.' || table_name || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text, E'\\n' ORDER BY table_schema, table_name)
@@ -47,38 +53,96 @@ function must(result, what) {
 const psql = (sql, database = 'questionbank') => sh(docker, [...compose, 'exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', database, '-At', '-c', sql]);
 const fingerprint = () => must(psql(FINGERPRINT_SQL), 'the fingerprint query').trim();
 
+/** Runs a script of this directory with the settings of the bucket. */
+const script = (name, args, extraEnv) => sh('sh', [join(here, name), ...args], { QB_DOCKER: docker, ...extraEnv });
+const MARKER = 'files/restore-drill-marker.txt';
+/** A command in the API's image, in the directory the media volume is mounted at. */
+const media = (command) => sh(docker, [...compose, 'run', '--rm', '--no-deps', '-T', '--entrypoint', 'sh', 'api', '-c', `cd /var/media && ${command}`]);
+
+/** A bucket to put the copies in: the one the environment names, or a MinIO the drill starts, which has one bucket and one key. */
+function bucket(dir) {
+  if (process.env.QB_BACKUP_ENDPOINT !== undefined) return { env: {}, stop: () => undefined, where: process.env.QB_BACKUP_ENDPOINT };
+  const secret = randomBytes(12).toString('hex');
+  mkdirSync(join(dir, 'data', 'drill'), { recursive: true });
+  must(sh(docker, ['run', '-d', '--rm', '--name', STANDIN_NAME, '--user', `${process.getuid()}:${process.getgid()}`, '-p', '127.0.0.1:9100:9000', '-e', 'MINIO_ROOT_USER=drill', '-e', `MINIO_ROOT_PASSWORD=${secret}`, '-v', `${join(dir, 'data')}:/data`, STANDIN_IMAGE, 'server', '/data']), 'starting the S3 stand-in');
+  for (let attempt = 0; ; attempt += 1) {
+    if (sh('curl', ['-sf', '-o', '/dev/null', 'http://127.0.0.1:9100/minio/health/live']).status === 0) break;
+    if (attempt > 60) throw new Error('the S3 stand-in did not come up within a minute');
+    sh('sleep', ['1']);
+  }
+  return {
+    env: { QB_BACKUP_ENDPOINT: 'http://127.0.0.1:9100', QB_BACKUP_BUCKET: 'drill', QB_BACKUP_ACCESS_KEY_ID: 'drill', QB_BACKUP_SECRET_ACCESS_KEY: secret, QB_BACKUP_REGION: 'us-east-1' },
+    stop: () => sh(docker, ['rm', '-f', STANDIN_NAME]),
+    where: 'a MinIO server on this machine',
+  };
+}
+
 export function drill() {
   const dir = mkdtempSync(join(tmpdir(), 'qb-backup-'));
-  const file = join(dir, 'questionbank.dump');
+  const standin = bucket(dir);
+  try {
+    return run(dir, standin);
+  } finally {
+    standin.stop();
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // a directory the container wrote into; a runner is thrown away, and a machine's temporary files are cleared
+    }
+  }
+}
 
+function run(dir, standin) {
+  const env = standin.env;
   step('stop the services that write', () => must(sh(docker, [...compose, 'stop', 'api', 'learn', 'studio']), 'docker compose stop'));
   const before = step('count every table', fingerprint);
   const tables = before.split('\n').length;
   const rows = before.split('\n').reduce((sum, line) => sum + Number(line.split('=')[1]), 0);
+  const marker = randomBytes(24).toString('hex');
+  step('put a file of its own on the media volume', () => must(media(`mkdir -p files && echo ${marker} > ${MARKER}`), 'writing the marker file'));
 
-  step('back up', () => must(sh('sh', [join(here, 'backup.sh'), file], { QB_DOCKER: docker }), 'backup.sh'));
-  const bytes = statSync(file).size;
-  if (bytes < 10_000) throw new Error(`the backup is ${bytes} bytes`);
+  // an old copy, which the nightly backup is to delete, and a file that is not a backup, which it is not
+  step('put an old copy and a stranger in the bucket', () => {
+    const old = join(dir, 'questionbank-20200101T000000Z.tar');
+    writeFileSync(old, 'a backup from 2020');
+    must(script('offsite.sh', ['put', old, 'questionbank-20200101T000000Z.tar'], env), 'putting the old copy');
+    const other = join(dir, 'a-note.txt');
+    writeFileSync(other, 'not a backup');
+    must(script('offsite.sh', ['put', other, 'a-note.txt'], env), 'putting the stranger');
+  });
+  const nightly = step('the nightly backup', () => must(script('backup-offsite.sh', [], env), 'backup-offsite.sh'));
+  const listing = must(script('offsite.sh', ['list'], env), 'listing the bucket');
+  const names = listing.trim().split('\n').map((line) => line.split(';')[1]);
+  const fresh = names.filter((name) => /^questionbank-(?!20200101)\d{8}T\d{6}Z\.tar$/u.test(name));
+  if (fresh.length !== 1) throw new Error(`the bucket should hold one new copy and holds ${fresh.length}: ${names.join(', ')}`);
+  if (names.includes('questionbank-20200101T000000Z.tar')) throw new Error('the copy from 2020 is still in the bucket after the nightly backup');
+  if (!names.includes('a-note.txt')) throw new Error('the nightly backup deleted a file that is not a backup');
+  const bytes = Number(listing.split('\n').find((line) => line.endsWith(`;${fresh[0]}`)).split(';')[0]);
+  if (bytes < 10_000) throw new Error(`the backup in the bucket is ${bytes} bytes`);
 
-  step('destroy the database', () => {
+  step('destroy the database and the file', () => {
     must(psql('DROP DATABASE questionbank WITH (FORCE)', 'postgres'), 'dropping the database');
     // destroyed means it cannot be connected to, not that the command said so
     if (psql('select 1').status === 0) throw new Error('the database is still there after it was dropped');
+    must(media(`rm -f ${MARKER}`), 'removing the marker file');
+    if (media(`test -e ${MARKER}`).status === 0) throw new Error('the marker file is still there after it was removed');
   });
 
-  step('restore', () => must(sh('sh', [join(here, 'restore.sh'), file], { QB_DOCKER: docker }), 'restore.sh'));
+  step('restore from the bucket, with nothing on this disk to restore from', () => must(script('restore-offsite.sh', ['latest'], env), 'restore-offsite.sh'));
   const after = step('count every table again', fingerprint);
   if (after !== before) {
     const was = new Map(before.split('\n').map((line) => line.split('=')));
     const differs = after.split('\n').filter((line) => was.get(line.split('=')[0]) !== line.split('=')[1]);
     throw new Error(`the restored database differs from the one backed up:\n${differs.slice(0, 10).join('\n') || '(tables missing)'}`);
   }
+  const back = media(`cat ${MARKER}`);
+  if (back.status !== 0 || back.stdout.trim() !== marker) throw new Error(`the file on the media volume did not come back as it was: ${back.stdout}${back.stderr}`);
 
   step('start the stack again', () => must(sh(docker, [...compose, 'up', '-d', '--wait']), 'docker compose up'));
   step('the learner from before signs in and finds their own data', () => must(sh('node', [join(root, 'tools/stack-journey/returning.mjs')], { STACK_URL: BASE }), 'returning.mjs'));
   step('the journey over HTTP, with a new learner, on the restored database', () => must(sh('node', [join(root, 'tools/stack-journey/journey.mjs')], { STACK_URL: BASE }), 'journey.mjs'));
 
-  const summary = `RESTORE DRILL: ${tables} tables, ${rows} rows backed up (${bytes} bytes), the database dropped, restored, every table counted the same, the learner from before signed in and found their answers, a new learner ran the journey.\n${timings.map((line) => `  ${line}`).join('\n')}`;
+  const summary = `RESTORE DRILL: ${tables} tables, ${rows} rows backed up to ${standin.where} (${bytes} bytes), the copy from 2020 deleted and a stranger's file kept, the database and a file dropped, restored from the bucket alone, every table counted the same, the file back, the learner from before signed in and found their answers, a new learner ran the journey.\n${timings.map((line) => `  ${line}`).join('\n')}`;
   process.stdout.write(`\n${summary}\n`);
   return summary;
 }
