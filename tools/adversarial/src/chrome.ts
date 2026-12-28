@@ -68,7 +68,7 @@ export async function launchChrome(profileDir: string): Promise<RunningChrome> {
       '--disable-sync',
       // On a CI runner the browser's own sandbox may be unavailable to an unprivileged user; the pages here are this repository's own, on localhost.
       ...(process.env['CI'] === undefined ? [] : ['--no-sandbox', '--disable-dev-shm-usage']),
-      // The stack's TLS proxy makes its certificates with its own authority. STACK_TLS_SPKI is that authority's public-key hash (base64 SHA-256 of its SPKI): a certificate chaining to that one key is accepted, and no other
+      // The stack's TLS proxy makes its certificates with its own authority. STACK_TLS_SPKI is the public-key hashes (base64 SHA-256 of the SPKI, comma-separated) of the certificates it serves: those are accepted, and no other
       // certificate error is, which `--ignore-certificate-errors` would not say.
       ...(process.env['STACK_TLS_SPKI'] === undefined ? [] : [`--ignore-certificate-errors-spki-list=${process.env['STACK_TLS_SPKI']}`]),
       'about:blank',

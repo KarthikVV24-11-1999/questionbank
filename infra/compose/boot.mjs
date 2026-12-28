@@ -16,7 +16,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, existsSync } from 'node:fs';
-import { createHash, X509Certificate } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,9 +95,16 @@ try {
       if (Date.now() > limit) throw new Error(`the proxy did not answer over HTTPS for ${LEARN_HOST} and ${STUDIO_HOST} within 90 s`);
       spawnSync('sleep', ['1']);
     }
-    // node trusts the authority for the journeys and the load test; Chrome is told the authority's public key and accepts a certificate chaining to it, and no other
+    // node trusts the authority for the journeys and the load test. Chrome is told the public keys of the two certificates the proxy is serving (`--ignore-certificate-errors-spki-list` is matched against the
+    // certificate presented, and a pin on the authority's own key is not enough): it accepts those two and no other certificate error
     env.NODE_EXTRA_CA_CERTS = rootCertificate;
-    env.STACK_TLS_SPKI = createHash('sha256').update(new X509Certificate(readFileSync(rootCertificate)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+    env.STACK_TLS_SPKI = [LEARN_HOST, STUDIO_HOST]
+      .map((host) => {
+        const hash = spawnSync('sh', ['-c', `openssl s_client -connect 127.0.0.1:443 -servername ${host} </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`], { encoding: 'utf8' });
+        if (hash.status !== 0 || hash.stdout.trim() === '') throw new Error(`the public key of the certificate served for ${host} could not be read: ${hash.stderr}`);
+        return hash.stdout.trim();
+      })
+      .join(',');
   });
   phase('load the syllabus and the exam profiles (pnpm seed)', () => run('corepack', ['pnpm', '--filter', '@questionbank/seed', 'run', 'seed'], { DATABASE_URL }));
   phase('load the demonstration questions (pnpm seed:items)', () => run('corepack', ['pnpm', '--filter', '@questionbank/seed', 'run', 'seed:items'], { DATABASE_URL }));

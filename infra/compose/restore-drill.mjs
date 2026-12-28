@@ -26,7 +26,7 @@ const root = join(here, '../..');
 const docker = process.env.QB_DOCKER ?? 'docker';
 const compose = ['compose', '-f', join(here, 'docker-compose.yml')];
 const BASE = process.env.STACK_URL ?? 'http://localhost:8080';
-const STANDIN_IMAGE = 'minio/minio:RELEASE.2025-04-08T15-41-24Z';
+const STANDIN_IMAGE = 'quay.io/minio/minio:RELEASE.2025-04-08T15-41-24Z';
 const STANDIN_NAME = 'qb-offsite-standin';
 
 /** Every table's exact row count, as one text, in a fixed order: two databases with the same text hold the same number of rows in every table. */
