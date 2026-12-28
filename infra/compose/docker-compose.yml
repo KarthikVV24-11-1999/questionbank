@@ -16,18 +16,18 @@ name: questionbank
 # The secrets are references and are supplied by whoever runs the stack: AUTH_SIGNING_KEY, AUDIT_ANCHOR_KEY and FORM_PACKAGE_SIGNING_KEY, each 32 random bytes, base64 (`openssl rand -base64 32`),
 # and the three different. Nothing here holds one.
 #
-# NODE_ENV is `development`, and a green boot of this file is not evidence that mail works. With none of the four mail settings below a development process writes each message to a file
-# (QB_MAIL_DIR, a directory or, by default, a volume), which is what lets the journey read its own verification link, and that is what the CI boot does; with all four it sends through Amazon
-# SES (M8-41), which this file's CI run never exercises: no run of it holds an AWS credential, so it would pass with SES entirely broken. The first message sent through SES is a step the owner
-# runs on the host (`mail-smoke`, docs/DEPLOYMENT.md). The stack is for a person on a machine or a staging VM, not for the public.
+# NODE_ENV is `production`, and a green boot of this file is not evidence that mail works. With all four mail settings below the process sends through Amazon SES (M8-41), which this file's CI run
+# never exercises: no run of it holds an AWS credential, so it would pass with SES entirely broken. With none, a production process refuses every message, unless MAIL_TO_FILES is true, which
+# writes each message to a file (QB_MAIL_DIR, a directory or, by default, a volume): that is what lets the CI boot read its own verification link, and it is not for a stack people sign up on.
+# The first message sent through SES is a step the owner runs on the host (`mail-smoke`, docs/DEPLOYMENT.md). The proxy gives the stack HTTPS on two host names (infra/compose/proxy/Caddyfile).
 #
 # There is no `ai-fixture` service. It was a local stand-in for an AI provider and nothing in the application or the beta path calls one (the generation pipeline runs against its own
 # fixtures in tests), so the service, its build context and the API's dependency on it were removed rather than a fixture written for a dependency nobody has. `valkey` and `minio` are
 # the same: the application uses neither (no cache or queue; media is a directory), so they are kept for parity with TECH-STACK §14 under the `parity` profile and are not started by default.
 
-# Which ports are published, and to whom (D123). The database, the API, Studio and minio publish on 127.0.0.1 only: the seed commands, the CI journeys and a person on the host reach them on
-# `localhost`, and nothing from outside the host can, whatever its firewall says. The learner app's 8080 is the one meant to be reached (by the TLS proxy on the same host), so it publishes
-# on every interface. `compose-rules.ts` fails the `fitness` job if one of the four is published any wider. The database also asks for a password, QB_DB_PASSWORD, a reference like the
+# Which ports are published, and to whom (D123). Every service publishes on 127.0.0.1 only (the seed commands, the CI journeys and a person on the host reach them on `localhost`, and nothing
+# from outside the host can, whatever its firewall says), except the TLS proxy, which publishes 80 and 443 on every interface and is the only service that may. `compose-rules.ts` fails the
+# `fitness` job if any other service is published any wider. The database also asks for a password, QB_DB_PASSWORD, a reference like the
 # keys: it takes effect when the volume is first made, so a volume made under the old `trust` setting keeps accepting anyone until it is removed (`down -v`) or its role is given a password.
 
 services:
@@ -94,11 +94,11 @@ services:
       MEDIA_STORAGE_ROOT: /var/media/files
       LOG_LEVEL: info
       # the learner app and Studio reach this process through a proxy that sets X-Forwarded-For, so the rate limits count the learner's address and not the proxy's
-      # one proxy (the learner app's nginx); a TLS proxy in front of that makes it 2
-      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
-      # where the learner app is reached, so the link in a message opens it; the port is the learner service's, below
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
-      STUDIO_URL: ${STUDIO_URL:-http://localhost:4173}
+      # two proxies: the TLS proxy (Caddy), then the nginx of the app the request came through
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+      # where the learner app and Studio are reached, so the link in a message opens them: the two host names the proxy serves, over HTTPS
+      PUBLIC_URL: ${PUBLIC_URL:-https://${QB_LEARN_HOST:-learn.localhost}}
+      STUDIO_URL: ${STUDIO_URL:-https://${QB_STUDIO_HOST:-studio.localhost}}
       # the source tiers of three rate limits, blank (so the code's defaults) except in the load run, which is one source standing in for two hundred (tools/load/load.mjs says why and what is kept)
       RATE_LIMIT_LOGIN: ${RATE_LIMIT_LOGIN:-}
       RATE_LIMIT_REGISTER: ${RATE_LIMIT_REGISTER:-}
@@ -137,7 +137,7 @@ services:
       context: ../..
       dockerfile: apps/learn/Dockerfile
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
     depends_on:
       api:
         condition: service_healthy
@@ -164,6 +164,34 @@ services:
       retries: 10
       start_period: 10s
 
+  # The TLS proxy: the one service published on a public interface, and the only one that may be (compose-rules.ts). It waits for both apps, so it never answers for one that is not up.
+  proxy:
+    image: caddy:2.8-alpine
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      QB_LEARN_HOST: ${QB_LEARN_HOST:-learn.localhost}
+      QB_STUDIO_HOST: ${QB_STUDIO_HOST:-studio.localhost}
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - qb-caddy-data:/data
+      - qb-caddy-config:/config
+    depends_on:
+      learn:
+        condition: service_healthy
+      studio:
+        condition: service_healthy
+    healthcheck:
+      # Caddy's admin interface, on the container's own loopback
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:2019/config/']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
 volumes:
+  qb-caddy-data:
+  qb-caddy-config:
   qb-media:
   qb-mail:

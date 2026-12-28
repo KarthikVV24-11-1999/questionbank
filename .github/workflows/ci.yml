@@ -133,8 +133,25 @@ jobs:
 
   compose:
     # F8 (docs/ARCHITECTURE.md): the stack is built, started with --wait, migrated and seeded, and the journey from sign-up to a first named weakness is run against it. The script holds the checks; this job runs it.
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The stack runs as production, behind its TLS proxy, over HTTPS on two `.localhost` names (infra/compose/proxy/Caddyfile), and the journeys go through the proxy: the learner's path and a Studio sign-in. It runs on
+    # both architectures, each on a runner of its own kind and not under emulation, because the machine the owner puts it on is arm64 (an Oracle Ampere) and the images are built on the machine that runs them.
+    # The arm64 runner's image has no Chrome for arm64, so there the two journeys that need a browser are left out (QB_SKIP_BROWSER, which boot.mjs reports as a warning); the journeys over HTTP, the proxy's checks, the backup and
+    # restore, the load test and the soak all run.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            skip_browser: '0'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            skip_browser: '1'
+    name: compose (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      QB_SKIP_BROWSER: ${{ matrix.skip_browser }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -142,5 +159,7 @@ jobs:
           node-version: '22'
       - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
-      - run: docker --version && docker compose version
+      - run: docker --version && docker compose version && uname -m
+      # the two names resolve to this machine; Chrome and curl do not need this, and Node, which runs the journeys, may
+      - run: echo '127.0.0.1 learn.localhost studio.localhost' | sudo tee -a /etc/hosts
       - run: node infra/compose/boot.mjs

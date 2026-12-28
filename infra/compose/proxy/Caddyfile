@@ -1,0 +1,38 @@
+# The one TLS proxy in front of the stack (Caddy). It is the only service that listens on a public interface: the learner app on one host name, Studio on another, each over HTTPS with a
+# certificate Caddy gets and renews by itself, and plain HTTP on port 80 answered with a redirect to HTTPS. Everything behind it (the two nginx servers, the API, the database) is on the
+# Compose network or on 127.0.0.1 only, and `compose-rules.ts` fails the `fitness` job if one of them is published wider.
+#
+# The two names come from QB_LEARN_HOST and QB_STUDIO_HOST (docs/DEPLOYMENT.md). A name on a public domain is certified by Let's Encrypt, which needs ports 80 and 443 reachable from the internet
+# and the name to point at this host. A name ending in `.localhost` is not public, and Caddy certifies it with its own local authority instead: that is what the CI rehearsal uses, and
+# what a person on their own machine can use, trusting `/data/caddy/pki/authorities/local/root.crt` from the `qb-caddy-data` volume if their browser is to accept it.
+#
+# What this does not do, on purpose. It does not compress (`encode` is absent): the learner app's signed packages are verified against a digest that is also their ETag, and the nginx behind
+# it already turns compression off for that reason. It does not cache. It does not rewrite a body, an ETag or a Cache-Control: the headers the learner app sets for the service worker and the
+# page pass through, and the ones below are added to them. The client's address is the one Caddy sees, appended to X-Forwarded-For (a header a client sent itself is dropped, because no
+# upstream is trusted), then the learner app's nginx appends Caddy's: two hops, which is TRUST_PROXY_HOPS=2.
+{
+	# certificates and their account are kept on a volume; a container that is replaced does not ask for new ones, which Let's Encrypt limits
+	servers {
+		protocols h1 h2
+	}
+}
+
+(headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+{$QB_LEARN_HOST:learn.localhost} {
+	import headers
+	reverse_proxy learn:8080
+}
+
+{$QB_STUDIO_HOST:studio.localhost} {
+	import headers
+	reverse_proxy studio:4173
+}

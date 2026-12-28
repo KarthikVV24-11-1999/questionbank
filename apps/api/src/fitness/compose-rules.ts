@@ -10,7 +10,7 @@ import { parse } from 'yaml';
  * Until M8 Track I this module checked the properties of three services whose build contexts did not exist (debt D38), because a parse sees a `build:` key and never whether it resolves.
  * The disk is read now; `ai-fixture`, which nothing called, is gone from the file and from this list.
  */
-export const REQUIRED_SERVICES = ['postgres', 'valkey', 'minio', 'api', 'learn', 'studio'] as const;
+export const REQUIRED_SERVICES = ['postgres', 'valkey', 'minio', 'api', 'learn', 'studio', 'proxy'] as const;
 
 /** The secrets the API reads: each is named in the file and its value is the runner's to supply, so each must be a `${NAME}` reference. */
 export const SECRET_ENV = ['AUTH_SIGNING_KEY', 'AUDIT_ANCHOR_KEY', 'FORM_PACKAGE_SIGNING_KEY'] as const;
@@ -19,10 +19,14 @@ const HEALTHCHECK_KEYS = ['test', 'interval', 'timeout', 'retries', 'start_perio
 const KEY_SHAPED_ENV_PATTERN = /_?(API_?KEY|SECRET|TOKEN)$/iu;
 
 /**
- * The services that hold something worth taking, which must publish only on the loopback address (D123). Postgres is the superuser's to whoever reaches it, the API and Studio are
- * the unproxied way past the learner app's nginx, and minio holds a fixed password. The learner app's port is the one that is meant to be reached, by the TLS proxy on the same host.
+ * The one service published on a public interface: the TLS proxy, on 80 (the redirect, and the certificate challenge) and 443. Every other service publishes on the loopback address only (D123),
+ * which is what keeps the database (the superuser's to whoever reaches it), the API and Studio (the unproxied way past the proxy and the apps' nginx) and minio (a fixed password) from being
+ * reached from outside the host whatever its firewall says. The rule is over every service, not a list of four, so a service added later is held to it without being named.
  */
-export const LOOPBACK_ONLY_SERVICES = ['postgres', 'api', 'studio', 'minio'] as const;
+export const PUBLIC_SERVICES = ['proxy'] as const;
+export const PUBLIC_PORTS = ['80', '443'] as const;
+/** The services the stack has today that must be on the loopback address: every one but the proxy. Kept as a list so a test can say which. */
+export const LOOPBACK_ONLY_SERVICES = ['postgres', 'api', 'studio', 'learn', 'minio'] as const;
 export const LOOPBACK = '127.0.0.1';
 
 /** A published port as Compose reads it: `[ip:]host:container[/protocol]`. The host port is the second from last field, and the address, if there is one, is the one before it. */
@@ -133,8 +137,11 @@ export function checkCompose(compose: ComposeFile, baseDir?: string): ComposeVio
     // Port collisions.
     for (const mapping of service.ports ?? []) {
       const { address, hostPort } = parsePublished(mapping);
-      if ((LOOPBACK_ONLY_SERVICES as readonly string[]).includes(name) && address !== LOOPBACK) {
+      if (!(PUBLIC_SERVICES as readonly string[]).includes(name) && address !== LOOPBACK) {
         violations.push({ rule: 'PORT_NOT_LOOPBACK', detail: `${name}: ${mapping}` });
+      }
+      if ((PUBLIC_SERVICES as readonly string[]).includes(name) && !(PUBLIC_PORTS as readonly string[]).includes(hostPort)) {
+        violations.push({ rule: 'PROXY_PORT_UNEXPECTED', detail: `${name}: ${mapping}` });
       }
       const existing = publishedPorts.get(hostPort) ?? [];
       publishedPorts.set(hostPort, [...existing, name]);

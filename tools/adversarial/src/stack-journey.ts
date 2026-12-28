@@ -18,11 +18,14 @@ import { PROFILE_PREFIX } from './profiles.js';
  *
  *   STACK_URL             where the learner app is served (default http://localhost:8080); the link in the message must be on the same origin
  *   MAIL_DIR              the directory the stack writes its mail to (required)
+ *   STUDIO_URL, STUDIO_ADMIN_FILE  Studio's address and a file holding who an administrator is (`tools/stack-journey/studio.mjs` writes it): given, a second run signs in to Studio in the browser
  *   STACK_BROWSER_REPORT  a file to write the steps and their times to, as JSON (optional)
  *   EXAM_CODE, YEAR       the exam to choose (default JEE_MAIN, 2026)
  */
 const BASE = (process.env['STACK_URL'] ?? 'http://localhost:8080').replace(/\/$/u, '');
 const MAIL_DIR = process.env['MAIL_DIR'];
+const STUDIO = process.env['STUDIO_URL']?.replace(/\/$/u, '');
+const STUDIO_ADMIN_FILE = process.env['STUDIO_ADMIN_FILE'];
 const REPORT = process.env['STACK_BROWSER_REPORT'];
 const EXAM = `${process.env['EXAM_CODE'] ?? 'JEE_MAIN'}|${process.env['YEAR'] ?? '2026'}`;
 const PASSWORD = 'a long and ordinary passphrase';
@@ -188,5 +191,25 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     process.stdout.write(text);
     if (REPORT !== undefined) await writeFile(REPORT, JSON.stringify({ totalMs: total, steps, topic, text }, null, 2));
     expect(problems.filter((problem) => !/Failed to load resource/u.test(problem)), 'the page logged errors').toEqual([]);
+  });
+  it.skipIf(STUDIO === undefined || STUDIO_ADMIN_FILE === undefined)('an administrator signs in to Studio on its own address, in a real browser, and is shown the sections', async () => {
+    const who = JSON.parse(await readFile(STUDIO_ADMIN_FILE as string, 'utf8')) as { email: string; password: string };
+    // the first run's browser is closed and its profile removed before this one starts its own
+    await chrome?.close().catch(() => undefined);
+    if (profile !== undefined) await rm(profile, { recursive: true, force: true });
+    profile = await mkdtemp(join(tmpdir(), PROFILE_PREFIX));
+    chrome = await launchChrome(profile);
+    const page = await chrome.context.newPage();
+    await page.goto(`${STUDIO}/`);
+    await page.getByRole('heading', { name: 'Sign in to the Studio' }).waitFor({ timeout: WAIT });
+    await page.getByLabel('Email').fill(who.email);
+    await page.getByLabel('Password').fill(who.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('navigation', { name: 'Studio sections' }).waitFor({ timeout: WAIT });
+    expect(await page.getByRole('heading', { name: 'Sign in to the Studio' }).count(), 'still at the sign-in').toBe(0);
+    const cookies = await chrome.context.cookies(STUDIO as string);
+    const session = cookies.find((cookie) => cookie.name === 'qb_session');
+    expect(session?.secure && session.httpOnly, 'the session cookie is not Secure and HttpOnly').toBe(true);
+    expect(await page.evaluate(() => document.cookie), 'script can read the session').not.toContain('qb_session');
   });
 });
