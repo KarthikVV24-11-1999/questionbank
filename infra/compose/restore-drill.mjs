@@ -6,7 +6,7 @@
 // of that after: they sign in with their own password, their exam is chosen, and the map holds what they answered (tools/stack-journey/returning.mjs). Then the stack is started again and the HTTP journey is run
 // once more, with a new learner, against the restored database. Before the backup, the bucket is given a copy named for a day in 2020, and the drill shows it was deleted and the new one was not: the 14 days.
 //
-// The S3 server is MinIO, in a container the drill starts on 127.0.0.1:9100 and removes at the end (or the one named by QB_BACKUP_ENDPOINT, with its settings, if they are in the environment). What it is not:
+// The S3 server is rclone's own (`rclone serve s3`), in a container the drill starts on 127.0.0.1:9100 and removes at the end (or the one named by QB_BACKUP_ENDPOINT, with its settings, if they are in the environment). What it is not:
 // Oracle Object Storage or Cloudflare R2, which no run here holds a credential for, so that a real bucket takes what this one does is for the owner to see (docs/DEPLOYMENT.md, the first backup).
 // What is not proved is registered as D128 in docs/DEBT.md.
 //
@@ -26,7 +26,8 @@ const root = join(here, '../..');
 const docker = process.env.QB_DOCKER ?? 'docker';
 const compose = ['compose', '-f', join(here, 'docker-compose.yml')];
 const BASE = process.env.STACK_URL ?? 'http://localhost:8080';
-const STANDIN_IMAGE = 'quay.io/minio/minio:RELEASE.2025-04-08T15-41-24Z';
+// the S3 server is rclone's own (`rclone serve s3`), from the image the backup scripts already use, so the drill pulls nothing it does not need anyway
+const STANDIN_IMAGE = process.env.QB_RCLONE_IMAGE ?? 'rclone/rclone:1.68.2';
 const STANDIN_NAME = 'qb-offsite-standin';
 
 /** Every table's exact row count, as one text, in a fixed order: two databases with the same text hold the same number of rows in every table. */
@@ -59,21 +60,22 @@ const MARKER = 'files/restore-drill-marker.txt';
 /** A command in the API's image, in the directory the media volume is mounted at. */
 const media = (command) => sh(docker, [...compose, 'run', '--rm', '--no-deps', '-T', '--entrypoint', 'sh', 'api', '-c', `cd /var/media && ${command}`]);
 
-/** A bucket to put the copies in: the one the environment names, or a MinIO the drill starts, which has one bucket and one key. */
+/** A bucket to put the copies in: the one the environment names, or an S3 server the drill starts, which has one bucket and one key. */
 function bucket(dir) {
   if (process.env.QB_BACKUP_ENDPOINT !== undefined) return { env: {}, stop: () => undefined, where: process.env.QB_BACKUP_ENDPOINT };
   const secret = randomBytes(12).toString('hex');
   mkdirSync(join(dir, 'data', 'drill'), { recursive: true });
-  must(sh(docker, ['run', '-d', '--rm', '--name', STANDIN_NAME, '--user', `${process.getuid()}:${process.getgid()}`, '-p', '127.0.0.1:9100:9000', '-e', 'MINIO_ROOT_USER=drill', '-e', `MINIO_ROOT_PASSWORD=${secret}`, '-v', `${join(dir, 'data')}:/data`, STANDIN_IMAGE, 'server', '/data']), 'starting the S3 stand-in');
+  must(sh(docker, ['run', '-d', '--rm', '--name', STANDIN_NAME, '--network', 'host', '--user', `${process.getuid()}:${process.getgid()}`, '-v', `${join(dir, 'data')}:/data`, STANDIN_IMAGE, 'serve', 's3', '/data', '--addr', '127.0.0.1:9100', '--auth-key', `drill,${secret}`]), 'starting the S3 stand-in');
   for (let attempt = 0; ; attempt += 1) {
-    if (sh('curl', ['-sf', '-o', '/dev/null', 'http://127.0.0.1:9100/minio/health/live']).status === 0) break;
+    // any answer at all, a refusal included, means it is listening
+    if (sh('curl', ['-s', '-o', '/dev/null', 'http://127.0.0.1:9100/']).status === 0) break;
     if (attempt > 60) throw new Error('the S3 stand-in did not come up within a minute');
     sh('sleep', ['1']);
   }
   return {
     env: { QB_BACKUP_ENDPOINT: 'http://127.0.0.1:9100', QB_BACKUP_BUCKET: 'drill', QB_BACKUP_ACCESS_KEY_ID: 'drill', QB_BACKUP_SECRET_ACCESS_KEY: secret, QB_BACKUP_REGION: 'us-east-1' },
     stop: () => sh(docker, ['rm', '-f', STANDIN_NAME]),
-    where: 'a MinIO server on this machine',
+    where: 'an S3 server on this machine (rclone serve s3)',
   };
 }
 

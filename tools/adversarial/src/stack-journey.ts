@@ -200,12 +200,18 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     profile = await mkdtemp(join(tmpdir(), PROFILE_PREFIX));
     chrome = await launchChrome(profile);
     const page = await chrome.context.newPage();
-    await page.goto(`${STUDIO}/`);
-    await page.getByRole('heading', { name: 'Sign in to the Studio' }).waitFor({ timeout: WAIT });
-    await page.getByLabel('Email').fill(who.email);
-    await page.getByLabel('Password').fill(who.password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('navigation', { name: 'Studio sections' }).waitFor({ timeout: WAIT });
+    // Studio shows nothing to author on with a window narrower than 1280 px (FRONTEND §2), and a headless window is narrower
+    await page.setViewportSize({ width: 1400, height: 900 });
+    try {
+      await page.goto(`${STUDIO}/`);
+      await page.getByRole('heading', { name: 'Sign in to the Studio' }).waitFor({ timeout: WAIT });
+      await page.getByLabel('Email').fill(who.email);
+      await page.getByLabel('Password').fill(who.password);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.getByRole('navigation', { name: 'Studio sections' }).waitFor({ timeout: WAIT });
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\n${await describePage(page)}`);
+    }
     expect(await page.getByRole('heading', { name: 'Sign in to the Studio' }).count(), 'still at the sign-in').toBe(0);
     const cookies = await chrome.context.cookies(STUDIO as string);
     const session = cookies.find((cookie) => cookie.name === 'qb_session');
