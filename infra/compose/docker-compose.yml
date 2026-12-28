@@ -81,8 +81,10 @@ services:
       - '127.0.0.1:3000:3000'
     environment:
       DATABASE_URL: postgres://postgres:${QB_DB_PASSWORD}@postgres:5432/questionbank
-      # development, and it has to be: a production process does not start, because the only media store refuses it (D32, D124). Mail is a file unless the four settings below are given.
-      NODE_ENV: development
+      # production. The only media store there is keeps files on disk, and a production process refuses it unless it is told, in so many words, that it may (D32, D124): the setting below, with the
+      # files on the named volume `qb-media`, which the backup includes (infra/compose/backup.sh).
+      NODE_ENV: production
+      MEDIA_FILESYSTEM_IN_PRODUCTION: 'true'
       PORT: '3000'
       AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY}
       AUDIT_ANCHOR_KEY: ${AUDIT_ANCHOR_KEY}
@@ -108,11 +110,16 @@ services:
       # how many passwords are hashed at once: blank is the code's default (2). Set it to the host's cores (docs/DEPLOYMENT.md, "Sign-in under load").
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
       # mail through SES when all four are set, and none otherwise (the process refuses to start on some). References, never values: blank here means not set.
+      # `MAIL_TO_FILES=true` writes each message to a file when SES is not set, which a production process otherwise refuses to do: it is for a rehearsal of this stack (the CI boot reads its own
+      # verification link from a file) and is left off wherever people sign up, because a message holds a link that signs a person in.
+      MAIL_TO_FILES: ${MAIL_TO_FILES:-false}
       MAIL_SES_REGION: ${MAIL_SES_REGION:-}
       MAIL_SENDER: ${MAIL_SENDER:-}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     volumes:
+      # everything the process keeps: the media files, and the analytics beside them. The mail directory is mounted inside it, because it is the one part a rehearsal reads from outside.
+      - qb-media:/var/media
       - ${QB_MAIL_DIR:-qb-mail}:/var/media/mail
     depends_on:
       postgres:
@@ -158,4 +165,5 @@ services:
       start_period: 10s
 
 volumes:
+  qb-media:
   qb-mail:

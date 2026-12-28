@@ -35,6 +35,8 @@ const env = {
   // hex, so it is safe in a URL
   QB_DB_PASSWORD: process.env.QB_DB_PASSWORD ?? randomBytes(18).toString('hex'),
   QB_MAIL_DIR: mailDir,
+  // the process runs as production; without SES it would refuse every message, so the rehearsal asks for files (the CI run holds no mail credential, and nothing here sends)
+  MAIL_TO_FILES: process.env.MAIL_TO_FILES ?? 'true',
 };
 // the database publishes on 127.0.0.1 only (D123), and asks for the password above
 const DATABASE_URL = `postgres://postgres:${env.QB_DB_PASSWORD}@127.0.0.1:5432/questionbank`;

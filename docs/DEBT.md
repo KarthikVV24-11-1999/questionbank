@@ -80,10 +80,11 @@ The span tree stands behind a port (`Telemetry`) and is written as JSON lines; i
 ### D32 — No S3 media store adapter
 
 `@aws-sdk/client-s3` is not in the offline store, so the filesystem adapter is the only implementation.
-It refuses to be selected when `NODE_ENV` is production — a boot failure, not a warning — so the
-absence cannot quietly become the production configuration.
+It refuses to be selected when `NODE_ENV` is production — a boot failure, not a warning — unless the deployment sets `MEDIA_FILESYSTEM_IN_PRODUCTION=true` (DEC-M8-48), so the
+absence cannot quietly become the production configuration. **Why it stays open:** the filesystem is now the production store, on one host's disk, on a named volume the backup includes
+and the off-machine copy carries. That holds for one host and not for two (two processes would each see their own files), and it is not the object store the architecture names.
 
-**Trigger** The SDK becoming installable.
+**Trigger** The SDK becoming installable, or a second host: an S3 adapter, the setting removed, and the volume's files copied into the bucket.
 **Cited** `platform/persistence/filesystem-media-store.ts`
 
 ### D33 — `subject` has no source on the authoring item view
@@ -788,13 +789,6 @@ The learner app signs a person in (ADR-0065). Studio, which authors and reviews 
 **Trigger** The first person who is not a developer to author or review content in Studio: a sign-in screen on the same routes, and the session in the same cookie.
 **Cited** `apps/studio/src/main.tsx`
 
-### D124 — A production process does not start, so the process that serves people runs as `development`
-
-`createMediaStore` refuses `NODE_ENV=production` as a boot failure, because the only media store is the filesystem one and no S3 adapter exists (D32). Nothing else refuses it, so a deployment runs as `development` (DEC-M8-24, DEC-M8-27): debug-level log lines are not suppressed (the configured level, `info`, still applies), a log line may carry a stack, and a message goes to a file unless the SES settings are present. None of it reaches a response. It was found by trying to start one, when the SES adapter was meant to be chosen for production and could not be.
-
-**Trigger** The S3 adapter (D32), or a decision to allow the filesystem store in production behind an explicit setting: then `NODE_ENV=production` for the process that serves people, and the Compose file's `NODE_ENV` follows.
-**Cited** `apps/api/src/platform/persistence/filesystem-media-store.ts`
-
 ### D125 — The security scan sees advisories and credential shapes, and nothing about this code's own security
 
 `tools/security/scan.mjs` (the `security` job) audits the lockfile against published advisories and scans tracked files for credential-shaped text. It does not see this code's own logic, authorization or data handling: a route that forgets to check who is asking passes it. It does not see an advisory published after the last push (the job runs on a push or a pull request, so a new one is seen at the next, not when it is published), an unreported malicious package, or a secret that is not shaped like one. M8's acceptance line also wants a manual security review, which has not been done, and M9 wants an independent penetration test.
@@ -874,6 +868,13 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Cited** `apps/api/src/contexts/content/application/handlers/question-handlers.ts`
 
 ## Closed
+
+### D124 — A production process does not start, so the process that serves people runs as `development` *(closed by M8 Track V, DEC-M8-48)*
+
+`createMediaStore` refused `NODE_ENV=production` as a boot failure, because the only media store is the filesystem one and no S3 adapter exists (D32). Nothing else refused it, so a deployment ran as `development` (DEC-M8-24, DEC-M8-27): debug-level log lines were not suppressed, a log line could carry a stack, and a message went to a file unless the SES settings were present. None of it reached a response.
+
+**What closed it.** `MEDIA_FILESYSTEM_IN_PRODUCTION=true` lets a production process keep media on the filesystem; without it production still refuses, at boot. The Compose file runs the API as `production`, with that setting, and the files on the named volume `qb-media`, which the backup includes. A message goes to a file in production only with `MAIL_TO_FILES=true`, which the CI rehearsal sets and a deployment that serves people does not. **What does not close:** D32, the object store itself.
+**Cited** `apps/api/src/platform/persistence/filesystem-media-store.ts`
 
 ### D137 — The older route for a review decision does not apply a reviewer's subject *(closed by M8 Track S, second half)*
 

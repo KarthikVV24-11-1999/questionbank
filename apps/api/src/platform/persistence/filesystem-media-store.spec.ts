@@ -87,6 +87,11 @@ describe('createMediaStore — the composition-time production refusal', () => {
     );
   });
 
+  it('selects it in production only when the deployment says so, in so many words', () => {
+    expect(createMediaStore({ mediaStorageRoot: root, nodeEnv: 'production', allowFilesystemInProduction: true })).toBeInstanceOf(FilesystemMediaStore);
+    expect(() => createMediaStore({ mediaStorageRoot: root, nodeEnv: 'production', allowFilesystemInProduction: false })).toThrow(ProductionMediaStoreRefusedError);
+  });
+
   it('still selects it under test', () => {
     const created = createMediaStore({ mediaStorageRoot: root, nodeEnv: 'test' });
     expect(created).toBeInstanceOf(FilesystemMediaStore);

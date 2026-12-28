@@ -59,6 +59,8 @@ beforeAll(async () => {
       authIssuer: ISSUER,
       authTokenTtlSeconds: 3600,
       mediaStorageRoot: './var/media-test',
+      mediaFilesystemInProduction: false,
+      mailToFiles: false,
       logLevel: 'info',
     },
     { pool: database.pool, principals: tokenPrincipals({ authSigningKey: SIGNING_KEY, authIssuer: ISSUER }) },

@@ -12,10 +12,12 @@ import type { NodeEnv } from '../config/config.js';
  * The production implementation is S3, and `@aws-sdk/client-s3` is not in
  * the offline store (**D32**, trigger: the SDK becoming installable). This
  * is the filesystem adapter — for local development and for a Compose
- * deployment that has not yet been given S3 credentials — and the
- * composition root refuses to select it once `nodeEnv` is `production`
- * (below), so a hurried deploy cannot end up shipping local disk as its
- * object store by omission.
+ * deployment that has not yet been given S3 credentials. The composition
+ * root refuses to select it once `nodeEnv` is `production` unless the
+ * deployment says, in so many words, that it means to
+ * (`MEDIA_FILESYSTEM_IN_PRODUCTION=true`, D124), so a hurried deploy cannot
+ * end up shipping local disk as its object store by omission; one that says
+ * so keeps `MEDIA_STORAGE_ROOT` on a volume its backup includes.
  */
 export interface StoredObject {
   readonly storageKey: string;
@@ -39,7 +41,7 @@ export class InvalidStorageKeyError extends Error {
 export class ProductionMediaStoreRefusedError extends Error {
   constructor() {
     super(
-      'FilesystemMediaStore may not be selected when NODE_ENV is production — ' +
+      'FilesystemMediaStore may not be selected when NODE_ENV is production unless MEDIA_FILESYSTEM_IN_PRODUCTION=true — ' +
         'no S3 adapter exists yet (D32); this is a boot failure, not a warning',
     );
     this.name = 'ProductionMediaStoreRefusedError';
@@ -107,8 +109,8 @@ export class FilesystemMediaStore implements MediaStore {
  * propagate — an uncaught error during composition is a boot failure, which
  * is the only refusal a hurried deploy cannot ignore.
  */
-export function createMediaStore(config: FilesystemMediaStoreConfig & { readonly nodeEnv: NodeEnv }): MediaStore {
-  if (config.nodeEnv === 'production') {
+export function createMediaStore(config: FilesystemMediaStoreConfig & { readonly nodeEnv: NodeEnv; readonly allowFilesystemInProduction?: boolean }): MediaStore {
+  if (config.nodeEnv === 'production' && config.allowFilesystemInProduction !== true) {
     throw new ProductionMediaStoreRefusedError();
   }
   return new FilesystemMediaStore(config);

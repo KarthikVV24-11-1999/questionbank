@@ -38,19 +38,20 @@ export type { IdentityRouteLimits, RefusalLog } from '../api/admission.js';
  * them, development writes a file a message, and production gets an adapter that fails the send, because a message carries a secret that must not be written to a disk by default and a
  * process that cannot send should say so at the first registration rather than drop the message quietly.
  *
- * SES is not tied to `production` because a production process cannot start yet: the only media store refuses it (D32). Until that is lifted, the process that serves people runs as
- * `development` with these settings (DEC-M8-27).
+ * SES is not tied to `production`, so a development process with the four settings sends too (DEC-M8-27). `toFiles` is the explicit way to get the files in production, for a rehearsal.
  */
 export function defaultMail(environment: {
   readonly nodeEnv: 'development' | 'test' | 'production';
   readonly directory: string;
   readonly now: () => Date;
   readonly ses?: SesSettings;
+  /** Write a file a message without SES, in any environment (`MAIL_TO_FILES`): what a rehearsal of production needs, and what a deployment that serves people leaves off. */
+  readonly toFiles?: boolean;
   readonly fetch?: typeof fetch;
 }): MailPort {
   if (environment.nodeEnv === 'test') return new MemoryMail();
   if (environment.ses !== undefined) return new SesMail(environment.ses, { fetch: environment.fetch ?? fetch, now: environment.now });
-  return environment.nodeEnv === 'development' ? new DirectoryMail(environment.directory, environment.now) : new UnconfiguredMail();
+  return environment.nodeEnv === 'development' || environment.toFiles === true ? new DirectoryMail(environment.directory, environment.now) : new UnconfiguredMail();
 }
 
 export interface IdentityPrincipalsDeps {

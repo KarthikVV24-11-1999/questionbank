@@ -155,7 +155,7 @@ export async function createApplication(
   const audit = overrides.audit ?? new PostgresAuditRecorder(pool);
   const idempotency = overrides.idempotency ?? new PostgresIdempotencyStore(pool);
   const mediaStore =
-    overrides.mediaStore ?? createMediaStore({ mediaStorageRoot: config.mediaStorageRoot, nodeEnv: config.nodeEnv });
+    overrides.mediaStore ?? createMediaStore({ mediaStorageRoot: config.mediaStorageRoot, nodeEnv: config.nodeEnv, allowFilesystemInProduction: config.mediaFilesystemInProduction });
   const analyticsLog = createLogger({ logLevel: config.logLevel, nodeEnv: config.nodeEnv, ...(overrides.logWrite === undefined ? {} : { write: overrides.logWrite }) });
   // what the process measures about itself, read at GET /metrics (M8-53); refusals are counted where admission control logs them
   const metrics = createApiMetrics({ pool, now: clock.now.bind(clock), rss: () => process.memoryUsage.rss() });
@@ -302,7 +302,7 @@ export async function createApplication(
     refusals: refusalLog,
     ...(overrides.hasher === undefined ? {} : { hasher: overrides.hasher }),
     ...(overrides.breached === undefined ? {} : { breached: overrides.breached }),
-    mail: overrides.mail ?? defaultMail({ nodeEnv: config.nodeEnv, directory: join(config.mediaStorageRoot, '..', 'mail'), now: clock.now.bind(clock), ...(config.mailSes === undefined ? {} : { ses: config.mailSes }) }),
+    mail: overrides.mail ?? defaultMail({ nodeEnv: config.nodeEnv, directory: join(config.mediaStorageRoot, '..', 'mail'), now: clock.now.bind(clock), toFiles: config.mailToFiles, ...(config.mailSes === undefined ? {} : { ses: config.mailSes }) }),
     ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }),
   });
   const rootImports = [identityModule, AnalyticsModule.register({ edge: analyticsEdge, principals }), contentModule, curriculumModule, scoringModule, generationModule, assessmentModule, learningModule, MetricsModule.register(metrics.registry), HealthModule.register(pool)];

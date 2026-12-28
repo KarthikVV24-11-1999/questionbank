@@ -36,6 +36,8 @@ export const COMPOSED_CONFIG: AppConfig = {
   authIssuer: 'questionbank',
   authTokenTtlSeconds: 3600,
   mediaStorageRoot: './var/media-test',
+  mediaFilesystemInProduction: false,
+  mailToFiles: false,
   logLevel: 'info',
   reviewWarnAfterHours: 48,
   reviewEscalateAfterHours: 72,

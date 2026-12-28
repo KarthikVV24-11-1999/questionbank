@@ -47,6 +47,8 @@ const CONFIG: AppConfig = {
   authIssuer: 'questionbank',
   authTokenTtlSeconds: 3600,
   mediaStorageRoot: './var/media-test',
+  mediaFilesystemInProduction: false,
+  mailToFiles: false,
   logLevel: 'info',
 };
 
@@ -88,6 +90,19 @@ describe('createApplication — unit speed', () => {
       expect(response.status).toBe(202);
       const [day] = readdirSync(join(root, 'analytics'));
       expect(JSON.parse(readFileSync(join(root, 'analytics', day!, 'events.ndjson'), 'utf8').trim()).event_id).toBe(event.event_id);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('starts in production when the deployment says the filesystem may hold media, and refuses to when it does not (D124)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'qb-production-'));
+    try {
+      const principals = { resolve: () => ({ kind: 'human', id: 'learner-1', roleContext: ['learner'] }) } as never;
+      await expect(createApplication({ ...CONFIG, nodeEnv: 'production', mediaStorageRoot: join(root, 'media') }, { pool: fakePool(), principals })).rejects.toThrow(/MEDIA_FILESYSTEM_IN_PRODUCTION/u);
+      app = await createApplication({ ...CONFIG, nodeEnv: 'production', mediaFilesystemInProduction: true, mediaStorageRoot: join(root, 'media') }, { pool: fakePool(), principals });
+      await serveOnLoopback(app);
+      expect((await request(app.getHttpServer()).get('/healthz')).status).toBe(200);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

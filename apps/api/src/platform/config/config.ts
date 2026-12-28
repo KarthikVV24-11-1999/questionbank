@@ -37,6 +37,8 @@ export const CONFIG_KEYS = [
   'authIssuer',
   'authTokenTtlSeconds',
   'mediaStorageRoot',
+  'mediaFilesystemInProduction',
+  'mailToFiles',
   'logLevel',
   'reviewWarnAfterHours',
   'reviewEscalateAfterHours',
@@ -87,6 +89,16 @@ export interface AppConfig {
   readonly authIssuer: string;
   readonly authTokenTtlSeconds: number;
   readonly mediaStorageRoot: string;
+  /**
+   * Whether a `production` process may keep media on the local filesystem, because no object store adapter exists (D32). Off unless said, so that the filesystem never becomes the
+   * production store by omission; a deployment that says so has to put `mediaStorageRoot` on a volume its backup includes (docs/DEPLOYMENT.md).
+   */
+  readonly mediaFilesystemInProduction: boolean;
+  /**
+   * Whether mail is written to files when no SES settings are given, in any environment. Development does that already; this is the same, asked for in so many words, for a `production` process that is
+   * being rehearsed (the CI boot of the stack reads its own verification link from a file). A message holds a link that signs a person in, so a deployment that serves people leaves this off and sets SES.
+   */
+  readonly mailToFiles: boolean;
   readonly logLevel: LogLevel;
   /**
    * `ReviewPolicy`'s four thresholds (DEC-M4-1, DEC-M4-14), read here and
@@ -195,6 +207,8 @@ const DEFAULTS = {
   authIssuer: 'questionbank',
   authTokenTtlSeconds: '3600',
   mediaStorageRoot: './var/media',
+  mediaFilesystemInProduction: 'false',
+  mailToFiles: 'false',
   logLevel: 'info',
   // DEC-M4-1's own defaults, mirrored here as strings — DEC_M4_1_DEFAULT_POLICY
   // in the domain carries the same four numbers as the fallback a caller who
@@ -281,6 +295,8 @@ export const ENV_VAR_NAMES: Record<ConfigKey, string> = {
   authIssuer: 'AUTH_ISSUER',
   authTokenTtlSeconds: 'AUTH_TOKEN_TTL_SECONDS',
   mediaStorageRoot: 'MEDIA_STORAGE_ROOT',
+  mediaFilesystemInProduction: 'MEDIA_FILESYSTEM_IN_PRODUCTION',
+  mailToFiles: 'MAIL_TO_FILES',
   logLevel: 'LOG_LEVEL',
   reviewWarnAfterHours: 'REVIEW_WARN_AFTER_HOURS',
   reviewEscalateAfterHours: 'REVIEW_ESCALATE_AFTER_HOURS',
@@ -416,6 +432,18 @@ function parseMediaStorageRoot(env: Readonly<Record<string, string | undefined>>
     return fail('mediaStorageRoot', 'MEDIA_STORAGE_ROOT must not be blank');
   }
   return { ok: true, value: raw };
+}
+
+function parseMediaFilesystemInProduction(env: Readonly<Record<string, string | undefined>>): ConfigResult<boolean> {
+  const raw = withDefault(env, 'mediaFilesystemInProduction', DEFAULTS.mediaFilesystemInProduction);
+  if (raw !== 'true' && raw !== 'false') return fail('mediaFilesystemInProduction', 'MEDIA_FILESYSTEM_IN_PRODUCTION must be true or false');
+  return { ok: true, value: raw === 'true' };
+}
+
+function parseMailToFiles(env: Readonly<Record<string, string | undefined>>): ConfigResult<boolean> {
+  const raw = withDefault(env, 'mailToFiles', DEFAULTS.mailToFiles);
+  if (raw !== 'true' && raw !== 'false') return fail('mailToFiles', 'MAIL_TO_FILES must be true or false');
+  return { ok: true, value: raw === 'true' };
 }
 
 function parseLogLevel(env: Readonly<Record<string, string | undefined>>): ConfigResult<LogLevel> {
@@ -624,6 +652,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   const mediaStorageRoot = parseMediaStorageRoot(env);
   if (!mediaStorageRoot.ok) return mediaStorageRoot;
+  const mediaFilesystemInProduction = parseMediaFilesystemInProduction(env);
+  if (!mediaFilesystemInProduction.ok) return mediaFilesystemInProduction;
+  const mailToFiles = parseMailToFiles(env);
+  if (!mailToFiles.ok) return mailToFiles;
 
   const logLevel = parseLogLevel(env);
   if (!logLevel.ok) return logLevel;
@@ -701,6 +733,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
       authIssuer: authIssuer.value,
       authTokenTtlSeconds: authTokenTtlSeconds.value,
       mediaStorageRoot: mediaStorageRoot.value,
+      mediaFilesystemInProduction: mediaFilesystemInProduction.value,
+      mailToFiles: mailToFiles.value,
       logLevel: logLevel.value,
       reviewWarnAfterHours: reviewWarnAfterHours.value,
       reviewEscalateAfterHours: reviewEscalateAfterHours.value,

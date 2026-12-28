@@ -51,4 +51,13 @@ describe('the development mail adapters', () => {
     expect(defaultMail({ ...environment, nodeEnv: 'development' })).toBeInstanceOf(DirectoryMail);
     expect(defaultMail({ ...environment, nodeEnv: 'production' })).toBeInstanceOf(UnconfiguredMail);
   });
+
+  it('writes files in production only when asked in so many words, and SES still wins over it', () => {
+    const environment = { directory: '/nowhere', now: () => new Date() };
+    const ses = { region: 'eu-west-1', sender: 'a@b.example', accessKeyId: 'AKIDEXAMPLE0000000', secretAccessKey: 'x'.repeat(40) };
+    expect(defaultMail({ ...environment, nodeEnv: 'production', toFiles: true })).toBeInstanceOf(DirectoryMail);
+    expect(defaultMail({ ...environment, nodeEnv: 'production', toFiles: false })).toBeInstanceOf(UnconfiguredMail);
+    expect(defaultMail({ ...environment, nodeEnv: 'production', toFiles: true, ses })).toBeInstanceOf(SesMail);
+    expect(defaultMail({ ...environment, nodeEnv: 'test', toFiles: true })).toBeInstanceOf(MemoryMail);
+  });
 });

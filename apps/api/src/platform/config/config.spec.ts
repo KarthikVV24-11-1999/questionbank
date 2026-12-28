@@ -34,6 +34,8 @@ describe('loadConfig — every key loads', () => {
         authIssuer: 'questionbank',
         authTokenTtlSeconds: 3600,
         mediaStorageRoot: './var/media',
+        mediaFilesystemInProduction: false,
+        mailToFiles: false,
         logLevel: 'info',
         reviewWarnAfterHours: 48,
         reviewEscalateAfterHours: 72,
@@ -64,6 +66,8 @@ describe('loadConfig — every key loads', () => {
         authIssuer: 'questionbank',
         authTokenTtlSeconds: 3600,
         mediaStorageRoot: './var/media',
+        mediaFilesystemInProduction: false,
+        mailToFiles: false,
         logLevel: 'info',
         reviewWarnAfterHours: 48,
         reviewEscalateAfterHours: 72,
@@ -443,6 +447,37 @@ describe('loadConfig — the time-on-item interval cap (M6-37)', () => {
         ok: false,
         error: { key: 'timeOnItemIntervalCapMs', message: 'TIME_ON_ITEM_INTERVAL_CAP_MS must be a positive whole number of milliseconds' },
       });
+    }
+  });
+});
+
+describe('loadConfig — whether production may keep media on the filesystem (D124)', () => {
+  it('is off unless said, and takes true or false', () => {
+    expect(loadConfig(validEnv())).toMatchObject({ ok: true, value: { mediaFilesystemInProduction: false } });
+    expect(loadConfig(validEnv({ MEDIA_FILESYSTEM_IN_PRODUCTION: '' }))).toMatchObject({ ok: true, value: { mediaFilesystemInProduction: false } });
+    expect(loadConfig(validEnv({ MEDIA_FILESYSTEM_IN_PRODUCTION: 'true' }))).toMatchObject({ ok: true, value: { mediaFilesystemInProduction: true } });
+  });
+
+  it('refuses anything else, rather than guess', () => {
+    for (const bad of ['yes', '1', 'TRUE', 'on']) {
+      expect(loadConfig(validEnv({ MEDIA_FILESYSTEM_IN_PRODUCTION: bad })), bad).toEqual({
+        ok: false,
+        error: { key: 'mediaFilesystemInProduction', message: 'MEDIA_FILESYSTEM_IN_PRODUCTION must be true or false' },
+      });
+    }
+  });
+});
+
+describe('loadConfig — whether mail is written to files without SES', () => {
+  it('is off unless said, and takes true or false', () => {
+    expect(loadConfig(validEnv())).toMatchObject({ ok: true, value: { mailToFiles: false } });
+    expect(loadConfig(validEnv({ MAIL_TO_FILES: '' }))).toMatchObject({ ok: true, value: { mailToFiles: false } });
+    expect(loadConfig(validEnv({ MAIL_TO_FILES: 'true' }))).toMatchObject({ ok: true, value: { mailToFiles: true } });
+  });
+
+  it('refuses anything else, rather than guess', () => {
+    for (const bad of ['yes', '1', 'TRUE', 'on']) {
+      expect(loadConfig(validEnv({ MAIL_TO_FILES: bad })), bad).toEqual({ ok: false, error: { key: 'mailToFiles', message: 'MAIL_TO_FILES must be true or false' } });
     }
   });
 });
