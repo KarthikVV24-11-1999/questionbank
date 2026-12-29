@@ -141,11 +141,10 @@ export function Write(props: WriteProps): JSX.Element {
           const result = await api.keep(withIds);
           const hadNoId = idsRef.current.itemId === null && withIds.itemId === null;
           idsRef.current = { itemId: result.itemId, solutionId: result.solutionId };
-          setDraft((current) => {
-            const next = { ...current, itemId: result.itemId, solutionId: result.solutionId };
-            draftRef.current = next;
-            return next;
-          });
+          // The ids are put in the page's own copy now, not inside the state update: that runs when React next draws, and a key typed before then would be remembered under the name a new question has
+          // and never taken away (the copy that came back as "picked up where you left off" on a blank page).
+          draftRef.current = { ...draftRef.current, itemId: result.itemId, solutionId: result.solutionId };
+          setDraft((current) => ({ ...current, itemId: result.itemId, solutionId: result.solutionId }));
           if (result.problem === null) baseRef.current = copyHash(withIds);
           if (hadNoId) {
             storage.removeItem(keyOf(null));

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
@@ -125,6 +125,23 @@ describe('the page a teacher writes a question on', () => {
     // once it is in the account the copy on this computer is not kept as a second, older version
     await waitFor(() => expect(storage.held.size).toBe(0), { timeout: 20_000 });
     // it types a whole form and then edits it: more than the default five seconds on a busy runner
+  }, 30_000);
+
+  it('keeps the next key under the question\'s own name even when it falls between the account\'s answer and the page drawing it', async () => {
+    const user = userEvent.setup();
+    let typed = false;
+    const { storage } = setup({
+      afterKeeping: () => {
+        if (typed) return;
+        typed = true;
+        fireEvent.change(screen.getByLabelText('Step 1'), { target: { value: 'Use v = gt. More.' } });
+      },
+    });
+    await fillIn(user);
+    await waitFor(() => expect(typed).toBe(true), { timeout: 20_000 });
+    await waitFor(() => expect(screen.getByText('Saved to your account.')).toBeInTheDocument(), { timeout: 20_000 });
+    // no copy stays under the name a question has before it is in the account, and none is left once the last words are kept
+    await waitFor(() => expect(storage.held.size).toBe(0), { timeout: 20_000 });
   }, 30_000);
 
   it('says so when keeping the question in the account fails, and that nothing is lost', async () => {

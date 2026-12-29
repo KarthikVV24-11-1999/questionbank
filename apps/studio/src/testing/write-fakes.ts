@@ -11,7 +11,7 @@ export const TOPICS: readonly Topic[] = [
 ];
 
 /** A `WriteApi` that holds its questions in memory, as the server does: written once, mended in place, sent and taken back. */
-export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: () => boolean; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
+export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: () => boolean; afterKeeping?: () => void; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
   const calls: string[] = [];
   const kept: WriteDraft[] = [];
   const mine: AuthoringMyQuestion[] = [...(options.items ?? [])];
@@ -36,6 +36,11 @@ export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: 
       toItemContent(draft);
       toSolutionContent(draft);
       kept.push(draft);
+      // runs once the page has been told the question is kept and before it has drawn that: the moment between the answer and the screen, which a person's next key can fall into
+      if (options.afterKeeping !== undefined) {
+        const run = options.afterKeeping;
+        queueMicrotask(() => queueMicrotask(run));
+      }
       return { itemId: draft.itemId ?? 'item-1', itemVersionId: 'ver-1', solutionId: draft.solutionId ?? 'sol-1', problem: null };
     },
     send: async (itemId) => {
