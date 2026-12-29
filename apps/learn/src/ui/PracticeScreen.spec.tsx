@@ -206,7 +206,7 @@ const aSolution = (depth: 'basic' | 'full', slot: string = slotIds[0]!) => ({
   ],
 });
 
-describe('a learner checks an answer, and is then shown what it needs (Track P, P-2; ADR-0066)', () => {
+describe('a learner checks an answer, and is then shown what it needs (ADR-0066)', () => {
   const answerFirst = async (kit: ReturnType<typeof sit>, option = /option c/iu) => {
     await userEvent.click(await screen.findByRole('radio', { name: option }));
     await kit.rig.records.settle();
@@ -334,7 +334,7 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
     expect(screen.getByRole('radio', { name: /option b/iu })).toBeDisabled();
   });
 
-  it('makes "Check answer" the one filled button, inactive until an option is chosen, with "Show me the answer" quiet beside it (Track R)', async () => {
+  it('makes "Check answer" the one filled button, inactive until an option is chosen, with "Show me the answer" quiet beside it', async () => {
     const kit = sit();
     await screen.findByRole('region', { name: 'Question 1' });
     const check = screen.getByRole('button', { name: 'Check answer' });
@@ -489,7 +489,7 @@ describe('a learner checks an answer, and is then shown what it needs (Track P, 
   });
 });
 
-describe('the end of a practice run (Track P, P-3)', () => {
+describe('the end of a practice run', () => {
   const scored = (correctness: [string, string, string]) => ({
     attemptId: 'run-1',
     status: 'scored' as const,
@@ -537,7 +537,7 @@ describe('the end of a practice run (Track P, P-3)', () => {
     expect((await axe.run(document.body)).violations.map((violation) => violation.id)).toEqual([]);
   });
 
-  it('names the next topic and gives the button that starts it, in place of a second link to Home: one link of that name, and a tap that makes the run and opens it (Track Q)', async () => {
+  it('names the next topic and gives the button that starts it, in place of a second link to Home: one link of that name, and a tap that makes the run and opens it', async () => {
     const learning = new FakeLearningApi();
     learning.paces.set('run-1', pace({ attemptId: 'run-1', slots: [{ slotRef: slotIds[1]!, conceptIdentityId: concept(2), outcome: 'incorrect', pace: 'slow', atLeastMs: 1, atMostMs: 2 }], concepts: [{ conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, slowCorrect: 1, slowWrong: 0, fastCorrect: 0, fastWrong: 0, unknownCorrect: 0, unknownWrong: 0 }] }));
     learning.plan = plan({ due: [scheduled(2)] });

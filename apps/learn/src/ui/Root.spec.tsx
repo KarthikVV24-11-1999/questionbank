@@ -114,7 +114,7 @@ describe('the root', () => {
     expect(host.ticks).toHaveLength(0);
   });
 
-  it('never leaves a run that cannot be opened as a page with no way out: it can be tried again, and it can go home (Track R)', async () => {
+  it('never leaves a run that cannot be opened as a page with no way out: it can be tried again, and it can go home', async () => {
     const session = AttemptSession.begin(START, aRig().ports);
     const host = hooks();
     const boot = vi.fn<() => Promise<BootResult>>().mockRejectedValueOnce(new Error('Too many requests')).mockResolvedValue({ kind: 'ready', session, form });

@@ -124,7 +124,7 @@ export class SessionStatusHandler {
 
 
 /**
- * Typing the password again (Track R, ADR-0067). The person gives the password of the account the session belongs to; if it is right, the session is marked with the instant, and
+ * Typing the password again (ADR-0067). The person gives the password of the account the session belongs to; if it is right, the session is marked with the instant, and
  * for ten minutes the contexts' publication, approval and role changes are allowed on it. The mark is on the session and in no header, cookie or body the caller controls, and only
  * this handler writes it. It is not itself audited (D135). A wrong password leaves the session as it was; it is answered the same whatever was wrong, and the route is limited like a sign-in.
  */

@@ -17,7 +17,7 @@ import type { ScreenContext } from './screen-context.js';
 afterEach(cleanup);
 
 /**
- * The whole first session, walked the way a person walks it (Track P, P-4): create an account, choose an exam, a class and chapters, start the check, and be looking at the first question. The screens
+ * The whole first session, walked the way a person walks it: create an account, choose an exam, a class and chapters, start the check, and be looking at the first question. The screens
  * are the real ones and the fakes are the servers; the only thing standing in for the browser is the address, which each screen hands on and this file follows. What it holds is the path's two promises:
  * nobody is sent to the home screen on the way, and nobody types an address.
  */

@@ -4,7 +4,7 @@ import { pinsOf, type ExamPins } from '../home/exam-pins.js';
 import { nameTopicsSoftly, topicName } from '../names/topic-names.js';
 
 /**
- * What the end of a practice run says besides how many were right (Track P, P-3): which topic each question was on, and the one thing to do next.
+ * What the end of a practice run says besides how many were right: which topic each question was on, and the one thing to do next.
  *
  * **Both come from Learning and neither from the signed package**, which names no topic and must not: a package is the same bytes for any learner and is checked by a signature. The topic of a question is
  * what the learner's evidence for it says (`getPace`'s slots, keyed by the slot), named in the syllabus's words; a question with no evidence (one left unanswered says nothing about a topic) has none

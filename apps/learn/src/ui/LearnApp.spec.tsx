@@ -44,7 +44,7 @@ describe('the sitting is chrome-less (§7, M6-46)', () => {
     expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
   });
 
-  it('does not change a mock\'s screen at all (Track P, P-2): the same controls, enabled, answered or not, and no check, no lock, no explanation, no Next', async () => {
+  it('does not change a mock\'s screen at all: the same controls, enabled, answered or not, and no check, no lock, no explanation, no Next', async () => {
     const rig = sitting();
     render(<LearnApp session={rig.session} form={form} />);
     const inventory = () => ({
@@ -293,7 +293,7 @@ describe('submitting', () => {
   });
 });
 
-describe('the result appears by itself (Track P, P-3)', () => {
+describe('the result appears by itself', () => {
   const submitted = async () => {
     const rig = sitting();
     render(<LearnApp session={rig.session} form={form} />);

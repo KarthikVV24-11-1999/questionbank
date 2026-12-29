@@ -70,7 +70,7 @@ const same = (a: string, b: string): boolean => a.length === b.length && timingS
  * Installed before the session middleware. A request that carries the session cookie and no `Authorization` header is given one, so everything after this sees a bearer
  * request; an unsafe one is first checked for origin and for the echoed second cookie.
  *
- * `allowedOrigins` are the origins of the apps that use the session: the learner app's (`PUBLIC_URL`) and the Studio's (`STUDIO_URL`, Track R). The cookie does not say which port it came from, so both are signed in by one sign-in and both are checked the same way. None given, the request's own origin is used, which is right for a development server and weaker behind a proxy
+ * `allowedOrigins` are the origins of the apps that use the session: the learner app's (`PUBLIC_URL`) and the Studio's (`STUDIO_URL`). The cookie does not say which port it came from, so both are signed in by one sign-in and both are checked the same way. None given, the request's own origin is used, which is right for a development server and weaker behind a proxy
  * that rewrites `Host`; a deployment sets it (docs/DEPLOYMENT.md).
  */
 export function sessionCookies(options: { readonly allowedOrigins?: readonly string[] }) {

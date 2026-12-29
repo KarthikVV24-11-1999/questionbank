@@ -144,7 +144,7 @@ export interface LearnerScopeSource {
 export interface ResponseJudge {
   judge(attempt: Attempt, slotId: string, answer: unknown, context: ApplicationContext): Promise<Result<string, ApplicationError>>;
   /**
-   * What the question's right answer is, for a slot the learner has checked (Track P, ADR-0066). **It takes a `CheckedSlot`**, a type only the repository behind
+   * What the question's right answer is, for a slot the learner has checked (ADR-0066). **It takes a `CheckedSlot`**, a type only the repository behind
    * `assessment.slot_check` can make, and not a slot id: there is no way to ask for the answer of a question that is still open. Built field by field from the key.
    */
   correctAnswerOf(slot: CheckedSlot, context: ApplicationContext): Promise<Result<CorrectAnswer, ApplicationError>>;

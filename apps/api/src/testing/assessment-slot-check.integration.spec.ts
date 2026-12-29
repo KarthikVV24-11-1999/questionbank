@@ -10,7 +10,7 @@ import { connectTestDatabase, type TestDatabase } from './database.js';
 import { expectError, expectValue } from './expect-result.js';
 
 /**
- * Checking an answer makes it final (Track P, P-1, ADR-0066), against the real database. The refusal is the trigger's and the ordering is the attempt row's lock, so none of
+ * Checking an answer makes it final (ADR-0066), against the real database. The refusal is the trigger's and the ordering is the attempt row's lock, so none of
  * this can be shown with a double: a handler that forgot the rule would still be stopped here, and a check that did not take the row would let an answer through.
  */
 let database: TestDatabase;

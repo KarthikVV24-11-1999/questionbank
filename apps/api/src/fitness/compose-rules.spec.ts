@@ -64,7 +64,7 @@ describe('planted mutations — one per assertion', () => {
 
   it('a missing service is a violation', () => {
     const mutated = clone(real);
-    delete mutated.services!['valkey'];
+    delete mutated.services!['studio'];
     expect(checkCompose(mutated).some((v) => v.rule === 'SERVICE_SET')).toBe(true);
   });
 
@@ -114,11 +114,14 @@ describe('planted mutations — one per assertion', () => {
 
   it('a service that starts by default waiting on one that does not is a violation', () => {
     const mutated = clone(real);
-    mutated.services!['api']!.depends_on = { postgres: { condition: 'service_healthy' }, minio: { condition: 'service_healthy' } };
-    expect(checkCompose(mutated).some((v) => v.rule === 'DEPENDS_ON_OPTIONAL_SERVICE' && v.detail === 'api -> minio')).toBe(true);
+    mutated.services!['optional-one'] = { image: 'busybox:1', profiles: ['extra'] };
+    mutated.services!['optional-two'] = { image: 'busybox:1', profiles: ['extra'] };
+    mutated.services!['api']!.depends_on = { postgres: { condition: 'service_healthy' }, 'optional-one': { condition: 'service_healthy' } };
+    expect(checkCompose(mutated).some((v) => v.rule === 'DEPENDS_ON_OPTIONAL_SERVICE' && v.detail === 'api -> optional-one')).toBe(true);
     // two services outside the default set waiting on one another is not that
     const optional = clone(real);
-    optional.services!['valkey']!.depends_on = { minio: { condition: 'service_healthy' } };
+    optional.services!['optional-one'] = { image: 'busybox:1', profiles: ['extra'] };
+    optional.services!['optional-two'] = { image: 'busybox:1', profiles: ['extra'], depends_on: { 'optional-one': { condition: 'service_healthy' } } };
     expect(checkCompose(optional).some((v) => v.rule === 'DEPENDS_ON_OPTIONAL_SERVICE')).toBe(false);
   });
 
@@ -155,7 +158,7 @@ describe('published ports (D123)', () => {
   });
 
   it('holds every service but the proxy to the loopback address, and says which port', () => {
-    expect([...LOOPBACK_ONLY_SERVICES]).toEqual(['postgres', 'api', 'studio', 'learn', 'minio']);
+    expect([...LOOPBACK_ONLY_SERVICES]).toEqual(['postgres', 'api', 'studio', 'learn']);
     expect([...PUBLIC_SERVICES]).toEqual(['proxy']);
     for (const name of Object.keys(real.services!).filter((service) => !(PUBLIC_SERVICES as readonly string[]).includes(service))) {
       for (const published of real.services![name]!.ports ?? []) expect(parsePublished(published).address, `${name}: ${published}`).toBe('127.0.0.1');
@@ -166,8 +169,8 @@ describe('published ports (D123)', () => {
   });
 
   it('fails if the database, the API, Studio or the learner app is published on a public interface, in any spelling of it', () => {
-    for (const name of ['postgres', 'api', 'studio', 'learn', 'minio']) {
-      const container = name === 'postgres' ? '5432' : name === 'api' ? '3000' : name === 'studio' ? '4173' : name === 'learn' ? '8080' : '9000';
+    for (const name of ['postgres', 'api', 'studio', 'learn']) {
+      const container = name === 'postgres' ? '5432' : name === 'api' ? '3000' : name === 'studio' ? '4173' : '8080';
       for (const widened of [`${container}:${container}`, `0.0.0.0:${container}:${container}`, `[::]:${container}:${container}`, `${container}:${container}/tcp`]) {
         const mutated = clone(real);
         mutated.services![name]!.ports = [widened];

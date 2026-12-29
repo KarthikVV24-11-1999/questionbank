@@ -75,7 +75,7 @@ describe('a request that carries the cookie', () => {
     expect(pass(request({ headers: echoed })).nexted).toBe(true);
   });
 
-  it('accepts the Studio\'s origin as it accepts the learner app\'s, when it is configured, and no other (Track R)', () => {
+  it('accepts the Studio\'s origin as it accepts the learner app\'s, when it is configured, and no other', () => {
     expect(pass(request({ headers: { origin: STUDIO, ...echoed } }), APP, STUDIO).nexted).toBe(true);
     expect(pass(request({ headers: { origin: APP, ...echoed } }), APP, STUDIO).nexted).toBe(true);
     expect(pass(request({ headers: { origin: STUDIO, ...echoed } })).out.status).toBe(403);

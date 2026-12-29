@@ -1,5 +1,5 @@
 /**
- * Verifies a form package's signature (M6-48): the client's half of Track D's signing.
+ * Verifies a form package's signature (M6-48): the client's half of the package signing the server does.
  *
  * The server signs the **exact bytes** it sends (Ed25519), so this checks the bytes as received and parses nothing until they pass.
  * The check never throws: a key that is not a key, a signature that is not base64, a runtime that cannot do Ed25519 — each is a

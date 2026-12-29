@@ -17,7 +17,7 @@ import { Root } from './Root.js';
  * What differs is stated, not hidden. A run has no clock, so none is shown and none submits it. It can be put down and picked up (the link above the question), which a paper cannot. It
  * is finished through the attempt routes like a paper, and its result is read the same way and says `pending` until it has been scored.
  *
- * **It checks an answer when the learner asks, and can be added to** (M8-33, closes D111; DEC-M8-20 in docs/IMPLEMENTATION-DECISIONS.md; Track P, ADR-0066). Choosing an answer says nothing; checking one makes it final, and then the
+ * **It checks an answer when the learner asks, and can be added to** (M8-33, closes D111; DEC-M8-20 in docs/IMPLEMENTATION-DECISIONS.md; ADR-0066). Choosing an answer says nothing; checking one makes it final, and then the
  * screen shows the right answer, the learner's own, and the solution this file fetches. With no connection a check waits and the answer stays saved. Adding questions asks the server for more, then brings the run up again, which fetches the package the run now has and verifies it as the first was.
  */
 export interface PracticeScreenProps {

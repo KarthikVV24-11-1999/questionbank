@@ -9,7 +9,7 @@ import { readCode } from './source-scan.js';
  *
  *  - `SOLUTION_RELEASE_FORGED` — a production file other than the definition and the repository calls `makeReleasedSlot(`.
  *  - `SOLUTION_FETCHED_OUTSIDE_THE_GATE` — a production file other than the solution handler calls `.solutionFor(`.
- *  - `CHECKED_SLOT_FORGED` — a production file other than the definition and the repository over `assessment.slot_check` calls `makeCheckedSlot(` (Track P, ADR-0066).
+ *  - `CHECKED_SLOT_FORGED` — a production file other than the definition and the repository over `assessment.slot_check` calls `makeCheckedSlot(` (ADR-0066).
  *  - `CORRECT_ANSWER_READ_OUTSIDE_THE_CHECK` — a production file other than the check handler calls `.correctAnswerOf(`: the right answer of a question is read only after the check is written.
  *
  * Production means not a spec and not under `testing/`: the in-memory release source tests use is where a test makes a `ReleasedSlot`, and it is a fake of the gate and not a second gate.

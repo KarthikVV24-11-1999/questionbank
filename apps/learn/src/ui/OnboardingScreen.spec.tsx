@@ -87,7 +87,7 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('when all is asked, begins the check: what it is, ten questions, no timer, and a Start that makes the run and opens it, with the past score below and optional (Track P, P-4)', async () => {
+  it('when all is asked, begins the check: what it is, ten questions, no timer, and a Start that makes the run and opens it, with the past score below and optional', async () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: ['n1'], conceptCount: 12, conceptTotal: 40, coverageFraction: 0.3 }, onboarding: { steps: [], next: null, skipped: false } };
     const { onOpen, assessment } = open({ profiles });

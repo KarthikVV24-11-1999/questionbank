@@ -9,7 +9,7 @@ import type { ApplicationContext, CorrectAnswer, ResponseJudge } from '../ports.
 import { gate, ownAttempt } from './attempt-handlers.js';
 
 /**
- * What a learner is told when they check a slot of a practice run (Track P, ADR-0066, FR-PRA-04). **Built field by field**, so a field the key gains next year does not
+ * What a learner is told when they check a slot of a practice run (ADR-0066, FR-PRA-04). **Built field by field**, so a field the key gains next year does not
  * cross unless someone writes it here: the slot, the word, the answer that was judged, and the right answer. Not the marks, not the rule's explanation, not the key itself.
  */
 export const CHECK_OUTCOMES = ['correct', 'incorrect', 'unattempted', 'indeterminate'] as const;

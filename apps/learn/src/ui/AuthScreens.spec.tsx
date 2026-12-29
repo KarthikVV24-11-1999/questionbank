@@ -112,7 +112,7 @@ describe('creating an account', () => {
     return { identity, onOpen, view };
   }
 
-  it('registers, signs the person in with the same password, and goes straight on to choosing an exam, saying quietly that the link was sent (Track P, P-4)', async () => {
+  it('registers, signs the person in with the same password, and goes straight on to choosing an exam, saying quietly that the link was sent', async () => {
     const { identity, onOpen } = open();
     await fill('Email address', EMAIL);
     await fill('Choose a password', PASSWORD);

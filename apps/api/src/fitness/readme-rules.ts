@@ -5,7 +5,7 @@ import { join } from 'node:path';
  * **The root README names the bounded contexts there are, and no others** (M7-10).
  *
  * The most-read claim in the repository said "Four bounded contexts" while there were five and then six; the diagram and the table under it
- * were four as well. It went stale at M5, worse at M6, worse again at Track A, and nothing could notice. Three things are held to the
+ * were four as well. It went stale at M5, worse at M6, worse again when generation was added, and nothing could notice. Three things are held to the
  * directory listing of `apps/api/src/contexts/`, in both directions as the register and documentation-index rules are: the number the heading
  * says, the rows of the table, and the contexts the diagram names.
  */

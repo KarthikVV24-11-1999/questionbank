@@ -143,7 +143,7 @@ describe('a cookie that has gone stale', () => {
   });
 });
 
-describe('the learner app and the Studio, side by side in one browser (Track R)', () => {
+describe('the learner app and the Studio, side by side in one browser', () => {
   it('share one session: signed in from one, the cookie works from the other, for a read and for a write, and signing out of one ends both', async () => {
     const address = `person-${randomUUID().slice(0, 8)}@example.com`;
     expect((await http().post('/v1/identity/register').send({ email: address, password: PASSWORD })).status).toBe(202);

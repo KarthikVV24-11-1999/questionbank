@@ -1,7 +1,7 @@
 declare const checkedSlotBrand: unique symbol;
 
 /**
- * A slot the learner has checked (Track P, ADR-0066). **It cannot be made from an attempt id and a slot id by anyone who asks**: the brand makes the type
+ * A slot the learner has checked (ADR-0066). **It cannot be made from an attempt id and a slot id by anyone who asks**: the brand makes the type
  * nominal, and the one place that constructs a value is the repository that writes and reads `assessment.slot_check`
  * (`infrastructure/slot-check.repository.ts`). The correct answer of a question is read only through one of these, so reaching it for a slot that has not been
  * checked is a type error, the way a solution is reached only through a `ReleasedSlot`. A fitness rule fails a second constructor.

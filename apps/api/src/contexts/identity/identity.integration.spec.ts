@@ -735,7 +735,7 @@ describe('a session ended by a later sign-in (D122, DEC-M8-28)', () => {
 });
 
 
-describe('typing the password again (Track R, ADR-0067)', () => {
+describe('typing the password again (ADR-0067)', () => {
   const STEP_UP_WINDOW = 10 * 60_000;
   async function staffer(): Promise<{ email: string; token: string; userId: string; other: { email: string } }> {
     const boss = await (async () => {
@@ -816,7 +816,7 @@ describe('typing the password again (Track R, ADR-0067)', () => {
   });
 });
 
-describe('what a learner may not reach (Track R)', () => {
+describe('what a learner may not reach', () => {
   /** Every route the application registered under authoring, from the router itself, so a route added later is in the list without anyone remembering to add it. */
   const authoringRoutes = (): Array<{ method: string; path: string }> => {
     const found: Array<{ method: string; path: string }> = [];

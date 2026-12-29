@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { clientAnswering, problem } from '../testing/staff-fakes.js';
 import { createStaffApi, PasswordNeeded } from './staff-api.js';
 
-describe('the Studio\'s session calls (Track R)', () => {
+describe('the Studio\'s session calls', () => {
   it('signs in and out on the routes the learner app uses, with nothing but the person\'s own words in the body', async () => {
     const { client, asked } = clientAnswering(() => ({}));
     const api = createStaffApi(client);

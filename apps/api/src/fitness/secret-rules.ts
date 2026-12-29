@@ -5,7 +5,7 @@ import { ENV_VAR_NAMES } from '../platform/config/config.js';
 
 /**
  * F39 — no secret in source, image, or committed config. Unlike the rest of
- * Track D, this is **Tier 1** (ADR-0013): a real scan over the real tree,
+ * the fitness rules written alongside it, this is **Tier 1** (ADR-0013): a real scan over the real tree,
  * run every time the fitness suite runs, not merely authored and asserted.
  */
 
@@ -21,7 +21,6 @@ export interface SecretViolation {
  */
 export const KNOWN_SAFE_ALLOWLIST: readonly { readonly pattern: RegExp; readonly reason: string }[] = [
   { pattern: /AUTH_SIGNING_KEY=replace-with-a-real-32-byte-random-value/u, reason: '.env.example placeholder, not a key' },
-  { pattern: /questionbank-local/u, reason: 'the MinIO local dev root password in docker-compose.yml — not a secret, a fixed local-only default' },
 ];
 
 const PLACEHOLDER_PATTERN = /replace|placeholder|example|changeme|your[-_]?|xxx|<[^>]+>|\$\{/iu;

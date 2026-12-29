@@ -579,7 +579,7 @@ describe('resuming with no server to ask (D67)', () => {
   });
 });
 
-describe('checking a question of a practice run (Track P, ADR-0066)', () => {
+describe('checking a question of a practice run (ADR-0066)', () => {
   const answered = async () => {
     const rig = begin();
     rig.session.goTo('q1');

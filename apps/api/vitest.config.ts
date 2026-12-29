@@ -253,7 +253,7 @@ export default defineConfig({
           functions: 100,
           statements: 100,
         },
-        // Track C. An authoring handler decides who may touch a draft and
+        // Content authoring. An authoring handler decides who may touch a draft and
         // whether an edit lands at all; a gap here is either somebody else's
         // answer key edited, or an author's work silently lost.
         'src/contexts/content/application/authorization.ts': {
@@ -544,7 +544,7 @@ export default defineConfig({
           functions: 100,
           statements: 100,
         },
-        // M5 Track A. Correctness-bearing by ADR-0008: a candidate that can be
+        // Candidate acceptance (generation). Correctness-bearing by ADR-0008: a candidate that can be
         // accepted unpinned, or out of order, is what INV-01 and F28 exist to stop.
         // The assessment domain decides what a learner did and whether it counts: all of it is
         // correctness-bearing (ADR-0008), so every module carries the threshold.

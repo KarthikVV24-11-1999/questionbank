@@ -1,5 +1,5 @@
 #!/bin/sh
-# Takes a backup of everything the Compose stack keeps (M8-50, Track V): `infra/compose/backup.sh <file>`, a tar file holding two things:
+# Takes a backup of everything the Compose stack keeps (M8-50): `infra/compose/backup.sh <file>`, a tar file holding two things:
 #
 #   questionbank.dump   a custom-format `pg_dump` of the `questionbank` database, run inside the postgres container, so it needs no client on the host and no password (the container's own socket
 #                       is trusted; the published port is not, D123). `pg_dump` reads one consistent snapshot while the API is running, so nothing has to be stopped.

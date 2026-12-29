@@ -1,5 +1,5 @@
 /**
- * Whether every `--qb-` custom property the app uses has a value in the theme, in light and in dark (Track Q). An undefined property is not an error in a browser: the declaration that names it is
+ * Whether every `--qb-` custom property the app uses has a value in the theme, in light and in dark. An undefined property is not an error in a browser: the declaration that names it is
  * dropped, and what shows is the browser's default. That is how the app stayed unstyled for as long as it did, so it is a check of its own.
  *
  * The theme is the block of the shared `theme.css` between its two markers. A property is defined in light where the block declares it outside the dark `@media` query, and in dark where the query declares it, or where

@@ -186,16 +186,16 @@ function SubmitControl({ label, onSubmit, unanswered, main = false }: { readonly
 }
 
 /**
- * The one button that commits an answer in a practice run (Track P, P-2). Choosing an answer says nothing; this does. An answered question is "Check answer"; one with nothing answered is the
+ * The one button that commits an answer in a practice run. Choosing an answer says nothing; this does. An answered question is "Check answer"; one with nothing answered is the
  * explicit skip FRS 277 asks for, "Show me the answer". It sends every answer first, and with no connection says the answer is saved and can be checked when the connection is back.
- * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's. It sits in the bar at the bottom of the screen (Track Q).
+ * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's. It sits in the bar at the bottom of the screen.
  */
 function CheckControl({ answered, check, onTold }: { readonly answered: boolean; readonly check: () => Promise<SlotCheckDto>; readonly onTold: (told: SlotCheckDto) => void }): JSX.Element {
   const action = useAction(check, onTold);
   return (
     <>
       {action.failure === null ? null : <p role="note">{action.failure}</p>}
-      {/* The one filled button is the one that asks to be judged, and it waits for an answer: the way to give up is there, and is quiet (Track R). */}
+      {/* The one filled button is the one that asks to be judged, and it waits for an answer: the way to give up is there, and is quiet. */}
       <button type="button" className="qb-button--main" onClick={action.go} disabled={action.busy || !answered}>
         {action.busy ? 'Checking…' : 'Check answer'}
       </button>

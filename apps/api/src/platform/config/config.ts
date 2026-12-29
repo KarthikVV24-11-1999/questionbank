@@ -170,7 +170,7 @@ export interface AppConfig {
    * An origin, not a path: the link's path belongs to the app.
    */
   readonly publicUrl?: string;
-  /** Where the Studio is reached (Track R). A request from it carries this origin, and a cookie session accepts it as it accepts the learner app's. */
+  /** Where the Studio is reached. A request from it carries this origin, and a cookie session accepts it as it accepts the learner app's. */
   readonly studioUrl?: string;
   /**
    * Amazon SES as the mail provider (M8-41, D119). **All four of region, sender, access key id and secret, or none**: a process with some of them refuses to start and names

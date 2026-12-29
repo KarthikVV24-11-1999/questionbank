@@ -7,10 +7,10 @@ import { parse } from 'yaml';
  * build contexts and Dockerfiles it names exist, that the three secrets are references and not values, that a service that starts by default does not depend on one that does not. Whether
  * the stack boots is not asserted here and is not claimed by this module: the `compose` job in `.github/workflows/ci.yml` brings it up, and F8 in docs/ARCHITECTURE.md carries what that measured.
  *
- * Until M8 Track I this module checked the properties of three services whose build contexts did not exist (debt D38), because a parse sees a `build:` key and never whether it resolves.
+ * Until the images were built in CI this module checked the properties of three services whose build contexts did not exist (debt D38), because a parse sees a `build:` key and never whether it resolves.
  * The disk is read now; `ai-fixture`, which nothing called, is gone from the file and from this list.
  */
-export const REQUIRED_SERVICES = ['postgres', 'valkey', 'minio', 'api', 'learn', 'studio', 'proxy'] as const;
+export const REQUIRED_SERVICES = ['postgres', 'api', 'learn', 'studio', 'proxy'] as const;
 
 /** The secrets the API reads: each is named in the file and its value is the runner's to supply, so each must be a `${NAME}` reference. */
 export const SECRET_ENV = ['AUTH_SIGNING_KEY', 'AUDIT_ANCHOR_KEY', 'FORM_PACKAGE_SIGNING_KEY'] as const;
@@ -20,13 +20,13 @@ const KEY_SHAPED_ENV_PATTERN = /_?(API_?KEY|SECRET|TOKEN)$/iu;
 
 /**
  * The one service published on a public interface: the TLS proxy, on 80 (the redirect, and the certificate challenge) and 443. Every other service publishes on the loopback address only (D123),
- * which is what keeps the database (the superuser's to whoever reaches it), the API and Studio (the unproxied way past the proxy and the apps' nginx) and minio (a fixed password) from being
+ * which is what keeps the database (the superuser's to whoever reaches it), the API and Studio (the unproxied way past the proxy and the apps' nginx) from being
  * reached from outside the host whatever its firewall says. The rule is over every service, not a list of four, so a service added later is held to it without being named.
  */
 export const PUBLIC_SERVICES = ['proxy'] as const;
 export const PUBLIC_PORTS = ['80', '443'] as const;
 /** The services the stack has today that must be on the loopback address: every one but the proxy. Kept as a list so a test can say which. */
-export const LOOPBACK_ONLY_SERVICES = ['postgres', 'api', 'studio', 'learn', 'minio'] as const;
+export const LOOPBACK_ONLY_SERVICES = ['postgres', 'api', 'studio', 'learn'] as const;
 export const LOOPBACK = '127.0.0.1';
 
 /** A published port as Compose reads it: `[ip:]host:container[/protocol]`. The host port is the second from last field, and the address, if there is one, is the one before it. */

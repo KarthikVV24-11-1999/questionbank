@@ -73,7 +73,7 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
     setBooted(null);
     setTries(tries + 1);
   };
-  // A run that cannot be opened is never a page with no way out (Track R): the person can ask again, or go home.
+  // A run that cannot be opened is never a page with no way out: the person can ask again, or go home.
   const stuck = (what: string): JSX.Element => (
     <main className="qb-page" aria-label="This could not be opened">
       <p role="alert">{what}</p>

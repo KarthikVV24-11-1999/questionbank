@@ -7,7 +7,7 @@ import type { ApplicationContext, BookmarkStore, Clock, ErrorEntryStore, Identif
 
 /**
  * The learner's own notebook and bookmarks (M7-38). Each names `learner` and acts on the caller's own rows only: the learner is the principal, never a field of
- * the request, so there is no way to name someone else's. Learning has no routes yet (the learner surfaces are Track H); these are the handlers the routes will call.
+ * the request, so there is no way to name someone else's. Learning has no routes yet (the learner surfaces come later); these are the handlers the routes will call.
  */
 export const SET_ERROR_CAUSE_POLICY = policy('SetErrorCause', [ROLES.learner]);
 export const LIST_ERROR_ENTRIES_POLICY = policy('ListErrorEntries', [ROLES.learner]);

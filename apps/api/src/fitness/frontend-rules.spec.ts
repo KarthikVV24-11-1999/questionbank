@@ -152,7 +152,7 @@ describe('F24 — no colour literal outside the token layer (§9 rule 16, M0-18)
     expect(violations[0]?.file).toContain('planted-named-color.tsx');
   });
 
-  describe('in a stylesheet and in the page\'s own <style> (Track Q)', () => {
+  describe('in a stylesheet and in the page\'s own <style>', () => {
     const THEME_DIR = 'apps/api/src/fitness-fixtures/as-learn-theme';
     const only = (name: string) => checkNoColorLiterals(REPO_ROOT, { include: [], styleInclude: [`${THEME_DIR}/${name}`] });
 

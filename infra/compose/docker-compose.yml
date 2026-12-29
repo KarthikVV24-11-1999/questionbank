@@ -2,7 +2,7 @@ name: questionbank
 
 # Local and staging Compose for TECH-STACK §14 (M0-20, M8-38, M8-39).
 #
-# Tier 1 (ADR-0013, ADR-0023) since M8 Track I, and no longer Tier 2: the `compose` job in .github/workflows/ci.yml builds the images, brings this stack up with `--wait`, applies the migrations,
+# Tier 1 (ADR-0013, ADR-0023) since the images were built in CI, and no longer Tier 2: the `compose` job in .github/workflows/ci.yml builds the images, brings this stack up with `--wait`, applies the migrations,
 # loads the seed, and runs the journey from sign-up to a first named weakness against it over HTTP. That job's exit code is the claim, and F8 in docs/ARCHITECTURE.md
 # carries the time it measured and the run it came from. `compose-rules.spec.ts` still asserts the properties of this file by parsing it, which is a different and weaker thing.
 # No boot time is claimed anywhere in this repository that a run of that job did not measure.
@@ -22,8 +22,9 @@ name: questionbank
 # The first message sent through SES is a step the owner runs on the host (`mail-smoke`, docs/DEPLOYMENT.md). The proxy gives the stack HTTPS on two host names (infra/compose/proxy/Caddyfile).
 #
 # There is no `ai-fixture` service. It was a local stand-in for an AI provider and nothing in the application or the beta path calls one (the generation pipeline runs against its own
-# fixtures in tests), so the service, its build context and the API's dependency on it were removed rather than a fixture written for a dependency nobody has. `valkey` and `minio` are
-# the same: the application uses neither (no cache or queue; media is a directory), so they are kept for parity with TECH-STACK §14 under the `parity` profile and are not started by default.
+# fixtures in tests), so the service, its build context and the API's dependency on it were removed rather than a fixture written for a dependency nobody has. `valkey` and `minio` were kept under a `parity` profile for TECH-STACK §14 and are dropped: the application uses neither (no cache or queue; media is a directory), and
+# the profile's MinIO image was moved twice (Docker Hub no longer serves it, and quay.io refused the pull from CI) and could be pulled by no run, so nothing could say the profile worked. The restore
+# drill's S3 stand-in is `rclone serve s3` (infra/compose/restore-drill.mjs), which a run does pull.
 
 # Which ports are published, and to whom (D123). Every service publishes on 127.0.0.1 only (the seed commands, the CI journeys and a person on the host reach them on `localhost`, and nothing
 # from outside the host can, whatever its firewall says), except the TLS proxy, which publishes 80 and 443 on every interface and is the only service that may. `compose-rules.ts` fails the
@@ -41,33 +42,6 @@ services:
       - '127.0.0.1:5432:5432'
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 10s
-
-  valkey:
-    image: valkey/valkey:8.0
-    profiles: ['parity']
-    healthcheck:
-      test: ['CMD', 'valkey-cli', 'ping']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
-
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-04-08T15-41-24Z
-    profiles: ['parity']
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: questionbank
-      MINIO_ROOT_PASSWORD: questionbank-local
-    ports:
-      - '127.0.0.1:9000:9000'
-      - '127.0.0.1:9001:9001'
-    healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
       interval: 5s
       timeout: 3s
       retries: 10

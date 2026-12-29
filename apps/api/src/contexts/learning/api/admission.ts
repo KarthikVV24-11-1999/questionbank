@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { RateDecision, RateLimiter, RouteLimits } from '../application/ports.js';
 
 /**
- * How often the profile routes may be asked (M8-20, NFR SEC-09), by where a request came from and by whom it is for: the same two counters, always both, that Track B put before
- * the authentication routes, through the same port. **Every step of onboarding is limited**, the reads and the writes, because each is a database round trip and the scope options a
+ * How often the profile routes may be asked (M8-20, NFR SEC-09), by where a request came from and by whom it is for: the same two counters, always both, that the authentication routes
+ * already have, through the same port. **Every step of onboarding is limited**, the reads and the writes, because each is a database round trip and the scope options a
  * read of a whole taxonomy; the numbers are configuration (`RATE_LIMIT_PROFILE`).
  *
  * This is Learning's own copy of the small class identity has, because a context reaches `platform/` for the role vocabulary and nothing else (ADR-0026) and a shared one would live

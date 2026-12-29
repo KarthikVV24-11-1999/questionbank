@@ -9,13 +9,13 @@ import { screenHref } from './screen-context.js';
 import { useRemote } from './use-remote.js';
 
 /**
- * The end of a practice run (Track P, P-3): how many were right, then each question with its topic and how it went, then the one thing to do next and a way to see where they stand.
+ * The end of a practice run: how many were right, then each question with its topic and how it went, then the one thing to do next and a way to see where they stand.
  * A paper's result is not this and is not changed by it.
  *
  * **Counts and words only.** The topic of a question comes from Learning (`practice/review.ts`) and is left out where there is none; the next action is the home screen's own rule. Where they stand is a
  * link, not a claim made here: a standing is asserted only on enough answers and says "too early to say" until then (D-002), and a run of ten says nothing about a topic that the map would not.
  *
- * **It leads with the count, and each question is a row** (Track Q): the topic on the left, how it went on the right, in a word and a shape. The next step is the button that starts it, the same one the home screen has:
+ * **It leads with the count, and each question is a row**: the topic on the left, how it went on the right, in a word and a shape. The next step is the button that starts it, the same one the home screen has:
  * what the result names is one tap away, and the way back to Home is the one link the screen below carries, not a second.
  */
 const HOW: Readonly<Record<string, { readonly words: string; readonly kind: 'right' | 'wrong' | 'other' }>> = {

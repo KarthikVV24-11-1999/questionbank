@@ -13,8 +13,7 @@ import { connectTestDatabase, type TestDatabase } from '../../testing/database.j
 import { expectValue } from '../../testing/expect-result.js';
 
 /**
- * A finding leads to its remediation (M7-43), proved at the handler level and no further. The roadmap's "one tap" needs a practice route, and there is none to tap (D78,
- * Track H): this holds the chain a tap would run — the report names a concept and says a targeted run would be about it, and that run, started through the seam
+ * A finding leads to its remediation (M7-43), proved at the handler level and no further. The roadmap's "one tap" needs a practice route, and there is none to tap (D78): this holds the chain a tap would run — the report names a concept and says a targeted run would be about it, and that run, started through the seam
  * Learning offers Assessment, is made of items for that concept and no other.
  */
 let database: TestDatabase;

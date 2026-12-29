@@ -3,7 +3,7 @@ import { attemptWithLogDto } from '../../../apps/learn/src/testing/fakes.js';
 import { aRunDocument, aSigner, encode, slotIds } from '../../../apps/learn/src/testing/signed-package.js';
 
 /**
- * A practice run for the browser to sit, served by the test (Track Q): the signed package, the attempt, the events, the check of each answer, its solution and, once it is handed in, its result. The page is the real
+ * A practice run for the browser to sit, served by the test: the signed package, the attempt, the events, the check of each answer, its solution and, once it is handed in, its result. The page is the real
  * one, built; this stands where the server stands, answering what the page asks in the shapes the server answers in, and keeping the one thing a server keeps for a check: the answer it was sent.
  *
  * The first question carries what makes a phone screen difficult, so that a screen that fits it is a screen that fits the rest: an equation that cannot be broken and is wider than 360 pixels, and a table of long words wider than that. The right answer to

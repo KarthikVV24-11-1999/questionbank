@@ -8,8 +8,8 @@ import { policy, type AuthorizationPolicy } from './authorization.js';
  *   - **`system`** is the machine. It may *assemble a draft* and read a form, and
  *     it may run the sweep that applies the clock to stored state — and it may do
  *     **nothing that changes what students are offered**: publication and
- *     scheduling are a person's. Its reach into content is the one Track C gave
- *     it (the published catalogue and the duplicate candidates), and assembly
+ *     scheduling are a person's. Its reach into content is the one the content
+ *     authoring handlers gave it (the published catalogue and the duplicate candidates), and assembly
  *     adds nothing to it: assembling reads through exactly those two handlers.
  *
  * Publication needs step-up. It is the act that freezes a form and counts its

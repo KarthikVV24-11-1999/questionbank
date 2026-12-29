@@ -6,7 +6,7 @@ import { ME, memoryStaff } from '../testing/staff-fakes.js';
 import { Access, NO_STAFF_ROLE } from './Access.js';
 
 
-describe('who may open the Studio (Track R)', () => {
+describe('who may open the Studio', () => {
   it('asks for an email and a password when nobody is signed in, and lets the person in when they are right', async () => {
     const { api, calls } = memoryStaff({ me: null, password: 'right' });
     render(<Access api={api}>{(me) => <p>Welcome {me.userId}</p>}</Access>);

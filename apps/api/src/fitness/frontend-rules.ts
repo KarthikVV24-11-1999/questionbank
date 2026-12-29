@@ -155,7 +155,7 @@ export function checkNoColorLiterals(
     }
   }
 
-  // The stylesheets, and the page's own <style>: the same rule, with one place a colour may be named, the theme block (Track Q).
+  // The stylesheets, and the page's own <style>: the same rule, with one place a colour may be named, the theme block.
   const styled = (options.styleInclude ?? STYLE_INCLUDES)
     .flatMap((entry) => walkStyles(join(root, entry)))
     .map((file) => relative(root, file).replaceAll('\\', '/'))

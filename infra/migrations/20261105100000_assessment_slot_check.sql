@@ -1,4 +1,4 @@
--- Checking an answer makes it final (M8 Track P, P-1, ADR-0066).
+-- Checking an answer makes it final (ADR-0066).
 --
 -- A practice learner is told whether an answer was right, and then shown why. Scoring reads the LAST answer of a slot, so an answer that could
 -- still be changed after the verdict would let a learner read the solution, switch to the right option and be recorded as knowing the topic.

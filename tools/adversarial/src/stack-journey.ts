@@ -97,7 +97,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByLabel('Email address').fill(address);
       await page.getByLabel('Choose a password').fill(PASSWORD);
       await page.getByRole('button', { name: 'Create account' }).click();
-      // signed in by creating it, so the next thing is the exam question and not a request to go to mail (Track P)
+      // signed in by creating it, so the next thing is the exam question and not a request to go to mail
       await page.getByRole('form', { name: 'Your exam' }).waitFor({ timeout: WAIT });
     });
     const message = await timed('read the link from the message', () => messageFor(address));

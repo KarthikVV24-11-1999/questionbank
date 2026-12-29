@@ -163,7 +163,7 @@ export interface SolutionReleases {
 }
 
 /**
- * What makes an answer final (Track P, ADR-0066): one append-only row per attempt and slot, `assessment.slot_check`.
+ * What makes an answer final (ADR-0066): one append-only row per attempt and slot, `assessment.slot_check`.
  *
  * `check` takes the attempt row FOR UPDATE, writes the row and commits, so that every event written before it is in the log the caller reads next and every event
  * after it is refused by the database. It returns the `CheckedSlot` for a slot already checked as for one just checked, and writes nothing the second time. An attempt

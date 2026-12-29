@@ -20,7 +20,7 @@
 -- WHY THE COLUMN TYPE CHANGE IS SAFE. `model_version_id` and `prompt_version_id`
 -- were `text` on `generation_run` and `generation_candidate`, and nothing in a
 -- deployed system has written either: the `ai` tables had no writer before the
--- handlers of M5 Track C, and none has run against a deployed database. The
+-- generation handlers of M5, and none has run against a deployed database. The
 -- guard below asserts that instead of assuming it — it refuses to run over any
 -- existing run, because a run could name a label that is not a UUID, or a UUID
 -- with no registry row, and either would make the conversion lose or invent a

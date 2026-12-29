@@ -133,7 +133,7 @@ export class AssessmentController {
     await this.run(response, headers, 'GetPracticePackage', 200, () => this.parse(attemptIdSchema, { attemptId }), (value) => this.sendPackage(response, value, PRACTICE_PACKAGE_MEDIA_TYPE));
   }
 
-  /** Checks one question of a practice run: its answer becomes final, and the verdict and the right answer come back (Track P, ADR-0066). Sending it again returns the same answer. */
+  /** Checks one question of a practice run: its answer becomes final, and the verdict and the right answer come back (ADR-0066). Sending it again returns the same answer. */
   @Post('/v1/assessment/attempts/:attemptId/slots/:slotId/check')
   async checkSlot(
     @Param('attemptId') attemptId: string,

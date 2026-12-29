@@ -302,7 +302,7 @@ describe('accessibility', () => {
   });
 });
 
-describe('what a person is offered (Track R)', () => {
+describe('what a person is offered', () => {
   const ids = (roles: readonly string[]) => visibleDestinations(roles).map((destination) => destination.id);
 
   it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {

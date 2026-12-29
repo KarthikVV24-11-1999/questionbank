@@ -121,7 +121,7 @@ describe('the controller', () => {
     const none = fakeResponse();
     await controller.publishForm(FORM_ID, {}, none.response);
     expect((calls[1]!.context as { stepUpSatisfied: boolean }).stepUpSatisfied).toBe(false);
-    // the header the caller used to send says nothing now (Track R, ADR-0067): only what the resolver says from the session counts
+    // the header the caller used to send says nothing now (ADR-0067): only what the resolver says from the session counts
     const old = fakeResponse();
     await controller.publishForm(FORM_ID, { 'x-step-up': 'satisfied' }, old.response);
     expect((calls[2]!.context as { stepUpSatisfied: boolean }).stepUpSatisfied).toBe(false);

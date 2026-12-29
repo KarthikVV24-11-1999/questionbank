@@ -36,7 +36,7 @@ import {
 type Refusal = Result<unknown, ApplicationError>;
 
 /**
- * Track C against a real database (§5 — integration never mocks the database).
+ * The authoring handlers against a real database (§5 — integration never mocks the database).
  * The handlers are the first code in this milestone that writes content on
  * somebody's behalf, so every criterion here is proven end to end rather than
  * against a stub repository that would agree with whatever the handler did.

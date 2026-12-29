@@ -14,7 +14,7 @@ import { expectValue } from './expect-result.js';
 
 /**
  * The effort gate over stored facts (FRS 277, M7-36). The rule is the `assessment.solution_release` view, and these tests put events into the real log and ask
- * the real view — per slot, for a practice run that releases a slot when it is checked (Track P, ADR-0066) and for a mock that waits for submission.
+ * the real view — per slot, for a practice run that releases a slot when it is checked (ADR-0066) and for a mock that waits for submission.
  * An answer alone releases nothing while the run is open: the solution cannot be read while the answer can still change.
  *
  * **The check can fail.** The same scenario is run against four planted gates, each wrong in the way the rule exists to prevent, and each is shown to give a different
@@ -101,7 +101,7 @@ const visitCountsGate: Gate = async (attemptId, slotId) =>
 const ignoresDeliveryGate: Gate = async (attemptId, slotId) =>
   (await database.pool.query(`SELECT 1 FROM assessment.response_event WHERE attempt_id = $1 AND slot_id = $2 AND kind IN ('select', 'change', 'skip')`, [attemptId, slotId])).rowCount! > 0;
 
-/** Planted: the rule before Track P. An answer is enough to open a practice slot, so the solution can be read while the answer can still be changed. */
+/** Planted: the rule before an answer was final once checked. An answer is enough to open a practice slot, so the solution can be read while the answer can still be changed. */
 const answeredIsEnoughGate: Gate = async (attemptId, slotId) =>
   (await database.pool.query(`SELECT 1 FROM assessment.response_event WHERE attempt_id = $1 AND slot_id = $2 AND kind IN ('select', 'change', 'skip')`, [attemptId, slotId])).rowCount! > 0 &&
   (await database.pool.query(`SELECT 1 FROM assessment.attempt WHERE attempt_id = $1 AND (state = 'submitted' OR delivery_policy ->> 'feedbackMode' = 'immediate')`, [attemptId])).rowCount! > 0;

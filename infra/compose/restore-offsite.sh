@@ -1,5 +1,5 @@
 #!/bin/sh
-# Restores from the bucket (Track V): `infra/compose/restore-offsite.sh <name | latest>`. It fetches the named copy (names are what `offsite.sh list` shows), and restores the stack from it with restore.sh,
+# Restores from the bucket: `infra/compose/restore-offsite.sh <name | latest>`. It fetches the named copy (names are what `offsite.sh list` shows), and restores the stack from it with restore.sh,
 # which REPLACES the database and the media files. `latest` is the newest `questionbank-<UTC time>.tar` in the folder. Nothing on this host's disk is needed: the host may be a new one.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: restore-offsite.sh <name | latest>" >&2; exit 2; }

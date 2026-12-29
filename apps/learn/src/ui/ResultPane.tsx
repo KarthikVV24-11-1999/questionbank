@@ -3,7 +3,7 @@ import type { ResultDto } from '../api/schemas.js';
 
 /** The result as the server gave it: a number, and the rule behind each mark. It names no answer, because it was never given one. */
 /**
- * The result appears by itself: the session asks for it with a growing gap until it is scored (Track P, P-3). Only when it has stopped asking, after about a minute, does this say so and offer the button.
+ * The result appears by itself: the session asks for it with a growing gap until it is scored. Only when it has stopped asking, after about a minute, does this say so and offer the button.
  */
 export function ResultPane({ result, stopped, onRefresh }: { readonly result: ResultDto | null; readonly stopped: boolean; readonly onRefresh: () => void }): JSX.Element {
   if (result === null || result.status === 'pending' || result.score === undefined) {

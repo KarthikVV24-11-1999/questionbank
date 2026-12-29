@@ -15,7 +15,7 @@ export interface AssessmentApi extends AttemptTransport {
   createPracticeAttempt(request: PracticeRequest, idempotencyKey: string): Promise<AttemptDto>;
   /** The diagnostic (M8-32): the same practice-run route, with the breadth strategy and the learner's declared scope. */
   createDiagnosticAttempt(request: DiagnosticRequest, idempotencyKey: string): Promise<AttemptDto>;
-  /** Checks one slot of a practice run, which makes its answer final: the word, the answer judged and the right answer (Track P, ADR-0066). Sending it again returns the same answer. */
+  /** Checks one slot of a practice run, which makes its answer final: the word, the answer judged and the right answer (ADR-0066). Sending it again returns the same answer. */
   checkSlot(attemptId: string, slotId: string): Promise<SlotCheckDto>;
   /** The solution of a checked question, at the depth asked for (`full` may be refused with 402 where the plan does not hold it). A question not yet checked is 412; one with no solution is 404. */
   getSlotSolution(attemptId: string, slotId: string, depth: 'basic' | 'full'): Promise<SlotSolutionDto>;

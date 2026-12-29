@@ -1,5 +1,5 @@
 #!/bin/sh
-# The bucket the backups are kept in, behind five commands (Track V): `offsite.sh put <file> <name>`, `get <name> <file>`, `list` (one `size;name` a line), `size <name>`, `delete <name>`.
+# The bucket the backups are kept in, behind five commands: `offsite.sh put <file> <name>`, `get <name> <file>`, `list` (one `size;name` a line), `size <name>`, `delete <name>`.
 #
 # Any S3-compatible bucket: Oracle Cloud Object Storage, Cloudflare R2, or the stand-in the restore drill starts. It is run through `rclone`, in its own container (a pinned image, so nothing is
 # installed on the host and nothing but Docker is needed), which is given the settings below as environment variables and never on a command line, where they would be in a process list.

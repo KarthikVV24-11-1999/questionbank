@@ -30,7 +30,7 @@ export interface GenerationDependencies {
 /**
  * Builds every handler the context declares and registers them all through the
  * one registry, so a handler without a policy fails here, at boot, and not when
- * somebody first calls it. The composition root (Track F) calls this; nothing
+ * somebody first calls it. The composition root calls this; nothing
  * else constructs a handler.
  */
 export function composeGenerationHandlers(deps: GenerationDependencies): HandlerRegistry {

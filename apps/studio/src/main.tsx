@@ -24,7 +24,7 @@ import { forgetWhatWasWritten, somethingWouldBeLost } from './write/remembered.j
 import { createWriteApi } from './write/write-api.js';
 
 /**
- * The entry point. Mounts `StudioShell` behind `Access`, which asks the server who is signed in (Track R, ADR-0065).
+ * The entry point. Mounts `StudioShell` behind `Access`, which asks the server who is signed in (ADR-0065).
  *
  * **The session is the learner app's: the same routes, the same cookie.** The cookie is `HttpOnly`, so nothing here can read it, and there is no token in `localStorage` for a script to
  * take. A cookie does not say which port it came from, so signing in here signs the learner app in on the same host, and signing out in either ends both. The second cookie, which the

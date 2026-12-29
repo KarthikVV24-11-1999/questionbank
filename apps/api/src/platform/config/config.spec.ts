@@ -620,7 +620,7 @@ describe('mail through SES and the app address (M8-41)', () => {
     expect(loadConfig(validEnv({ ...SES, AWS_ACCESS_KEY_ID: 'short' }))).toMatchObject({ ok: false, error: { key: 'mailAccessKeyId' } });
   });
 
-  it('takes the Studio address the same way, and leaves it out when it is not given (Track R)', () => {
+  it('takes the Studio address the same way, and leaves it out when it is not given', () => {
     expect(loadConfig(validEnv({ STUDIO_URL: 'http://localhost:4173/' }))).toMatchObject({ ok: true, value: { studioUrl: 'http://localhost:4173' } });
     const none = loadConfig(validEnv({}));
     expect(none.ok && 'studioUrl' in none.value).toBe(false);

@@ -1,4 +1,4 @@
-// The restore drill (M8-50, Track V): `node infra/compose/restore-drill.mjs`, run by boot.mjs after the journeys, against the stack it has just booted and used.
+// The restore drill (M8-50): `node infra/compose/restore-drill.mjs`, run by boot.mjs after the journeys, against the stack it has just booted and used.
 //
 // It takes the stack as the journeys left it (the database, and the media volume, in which it leaves a file of its own), runs the nightly backup (backup-offsite.sh) to an S3 server it starts for the
 // purpose, DESTROYS the database and the file, deletes the copy on this disk, and restores from the copy in the bucket alone (restore-offsite.sh). Then it shows three things: that every table holds the rows it

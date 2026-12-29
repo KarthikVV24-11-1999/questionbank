@@ -5,7 +5,7 @@ import type { PracticeReview } from '../practice/review.js';
 import type { ScreenContext } from './screen-context.js';
 
 /**
- * What the sitting of a practice run is given beyond a paper's (M8-33, Track P): the solution of a question once it is checked, the telling of the outcome to analytics, and the means of adding
+ * What the sitting of a practice run is given beyond a paper's (M8-33): the solution of a question once it is checked, the telling of the outcome to analytics, and the means of adding
  * questions to the run. A paper is given none of them, which is what makes it a paper: its answers are not judged while it is open, and its screen is not changed by any of this.
  */
 export interface PracticeLinks {

@@ -153,7 +153,7 @@ export interface LoggedEventView {
  */
 export interface AttemptWithLogView extends AttemptView {
   readonly events: readonly LoggedEventView[];
-  /** The slots the learner has checked: their answers are final, and a reload or a second device must not unlock them (Track P). */
+  /** The slots the learner has checked: their answers are final, and a reload or a second device must not unlock them. */
   readonly checkedSlotIds: readonly string[];
 }
 

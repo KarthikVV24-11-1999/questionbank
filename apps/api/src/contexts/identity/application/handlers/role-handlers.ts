@@ -217,7 +217,7 @@ export class BootstrapFirstAdminHandler {
   }
 }
 
-/** The page of people an administrator keeps (Track R): everyone with an account, by address, and the roles each holds. A read, so it asks for no password again. */
+/** The page of people an administrator keeps: everyone with an account, by address, and the roles each holds. A read, so it asks for no password again. */
 export class ListPeopleHandler {
   readonly name = 'ListPeople';
   readonly policy = LIST_PEOPLE_POLICY;

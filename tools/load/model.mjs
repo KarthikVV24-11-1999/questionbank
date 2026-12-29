@@ -85,7 +85,7 @@ export function summarise(samples) {
  * (the header of load.mjs says so), and a gate on that number is a gate on the runner's noise: sign-in, at two-thirds of its target and bound by the CPU the generator competes for, failed one CI run
  * in four. So the exit code depends on a different number, a budget for each stream on *this* runner, and the NFR comparison is a reported figure beside it.
  *
- * A budget is set from the runs this repository has produced, with a stated margin of at least twice the worst p95 seen. Observed p95 over the CI runs of M8 Track L (and a laptop), in ms:
+ * A budget is set from the runs this repository has produced, with a stated margin of at least twice the worst p95 seen. Observed p95 over the CI runs of the load test (and a laptop), in ms:
  *   signIn 191 to 215 (laptop 171)   package 35 to 47   events 35 to 89   submission 10 to 13   conceptMap 31 to 39   profile 22 to 23 (p99 105)   resultAvailable 1,584 to 1,890
  * A budget that is **met is not evidence about production**, and one that is **breached is evidence that something changed here**: a regression, or a runner so much worse that the figure means
  * nothing, which is also a thing to look at. Never read a green gate as the NFR being met.

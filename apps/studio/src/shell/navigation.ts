@@ -23,7 +23,7 @@ export interface Destination {
   readonly enabled: boolean;
   /** Why it is not yet reachable — shown to the user, not just to a reviewer. */
   readonly pendingReason?: string;
-  /** Whether the Studio's entry point shows a screen behind it today. A destination without one is not offered to anyone (Track R): a menu lists what works. */
+  /** Whether the Studio's entry point shows a screen behind it today. A destination without one is not offered to anyone: a menu lists what works. */
   readonly live: boolean;
   /** The roles that may use it. A person holding none of them is not offered it. */
   readonly roles: readonly string[];

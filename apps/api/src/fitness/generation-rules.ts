@@ -20,7 +20,7 @@ import { importsOf, readCode } from './source-scan.js';
  * satisfy F1 and still be the coupling this rule exists to prevent. Hence a
  * separate rule rather than a widened one.
  *
- * **Status: governing a real context** (M5 Track A). `contexts/generation/`
+ * **Status: governing a real context** (M5). `contexts/generation/`
  * exists, so the clean-tree assertion is no longer the `no subject` posture
  * F26 takes for the attempt engine. The planted fixture is still what keeps the
  * rule non-vacuous — a rule that has only ever run against a clean tree is not

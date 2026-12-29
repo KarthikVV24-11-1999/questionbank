@@ -77,7 +77,7 @@ export type ResultDto = z.infer<typeof resultSchema>;
 export const signingKeySchema = z.object({ algorithm: z.literal('Ed25519'), keyId: z.string(), publicKey: z.string() });
 
 /**
- * What checking an answer says (Track P, ADR-0066, amending ADR-0050): the word, the answer that was judged and the right answer, of a question that can no longer be changed.
+ * What checking an answer says (ADR-0066, amending ADR-0050): the word, the answer that was judged and the right answer, of a question that can no longer be changed.
  * No marks, no rule, and no key: the right answer is built field by field by the server and reaches a learner by no other route.
  */
 export const slotCheckSchema = z.object({

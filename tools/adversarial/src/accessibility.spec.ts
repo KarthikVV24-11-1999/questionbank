@@ -162,7 +162,7 @@ const SCREENS: readonly Screen[] = [
   { screen: 'a report', state: 'loading', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': 'hang', '/v1/learning/attempts/att-1/pace': 'hang' }, ready: text(/./u) },
   { screen: 'a report', state: 'loaded', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': ok(report()), '/v1/learning/attempts/att-1/pace': ok(pace()), '/v1/learning/concept-names': ok({ concepts: TOPICS.slice(0, 2) }), '/v1/learning/profile': ok(scopedProfile()), '/v1/assessment/attempts/att-1': 'hang' }, ready: text('Kinematics') },
   { screen: 'a report', state: 'failed', path: '/?report=att-1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/attempts/att-1/report': unavailable, '/v1/learning/attempts/att-1/pace': unavailable }, ready: alert },
-  // a practice run, sat and handed in (Track Q): the screens whose design it is
+  // a practice run, sat and handed in: the screens whose design it is
   { screen: 'a practice question', state: 'loaded', path: '/?practice=run-1', practice: true, answers: PRACTICE_BASE, ready: (page) => page.getByRole('region', { name: 'Question 1' }).waitFor() },
   {
     screen: 'a practice question, an option chosen',
@@ -269,7 +269,7 @@ async function answer(route: Route, answers: Readonly<Record<string, Answer>>): 
 }
 
 async function violations(page: Page): Promise<string[]> {
-  // a screen fades in over a tenth of a second (Track Q); axe reads the colours of what it is shown, so it is shown what a person sees once it has settled
+  // a screen fades in over a tenth of a second; axe reads the colours of what it is shown, so it is shown what a person sees once it has settled
   // A screen that changes state (a failing server's message replacing "loading") is drawn again and fades in again, after the first fade has finished: so wait, look again, and go on only when nothing is moving.
   await page.evaluate(async () => {
     for (let looks = 0; looks < 20; looks += 1) {
@@ -376,7 +376,7 @@ describe('every learner screen, in each state it can show, against WCAG 2.2 AA a
 });
 
 /**
- * The design of the screen a student spends their time on (Track Q): where things are, which a stylesheet decides and a unit test in a simulated browser cannot see. Each is a measurement in a real Chrome, of the
+ * The design of the screen a student spends their time on: where things are, which a stylesheet decides and a unit test in a simulated browser cannot see. Each is a measurement in a real Chrome, of the
  * built app, on a run the test serves (`practice-run.ts`).
  */
 describe('the question screen, measured', () => {
@@ -487,7 +487,7 @@ describe('the question screen, measured', () => {
 });
 
 /**
- * Things that touched (Track R): two controls, a button and what is said about it, a topic and the button above it, a heading and the line before it, an empty band inside an option, a sentence whose lines were uneven. Each is a
+ * Things that touched: two controls, a button and what is said about it, a topic and the button above it, a heading and the line before it, an empty band inside an option, a sentence whose lines were uneven. Each is a
  * measurement of the built app in a real Chrome: a gap in pixels between two boxes, and not a look.
  */
 describe('nothing touches, measured', () => {

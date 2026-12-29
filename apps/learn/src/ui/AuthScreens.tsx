@@ -100,7 +100,7 @@ export function RegisterScreen({ identity, waitFor, onOpen }: { readonly identit
         () => false,
       );
     },
-    // Someone signed in goes straight on to choosing their exam, with one quiet line that the link was sent and can wait (Track P, P-4): the first thing they meet is the product, not a request to
+    // Someone signed in goes straight on to choosing their exam, with one quiet line that the link was sent and can wait: the first thing they meet is the product, not a request to
     // leave it for their mail. Someone who is not signed in has nothing to carry on with, and is told to check their mail, as before.
     (signedIn) => onOpen(signedIn ? screenHref({ onboarding: true, mailSent: true }) : authHref('sent')),
   );

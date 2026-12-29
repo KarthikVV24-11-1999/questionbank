@@ -31,7 +31,7 @@ function rig(outcome: RoleChangeOutcome | FirstAdminOutcome = { status: 'changed
   return { calls, audits, assignSubject: new AssignSubjectHandler(deps), removeSubject: new RemoveSubjectHandler(deps), assign: new AssignRoleHandler(deps), remove: new RemoveRoleHandler(deps), bootstrap: new BootstrapFirstAdminHandler(deps) };
 }
 
-describe('a change of roles asks for the password again (Track R, ADR-0067)', () => {
+describe('a change of roles asks for the password again (ADR-0067)', () => {
   it('is refused for an administrator whose session has not typed it, in both directions, and nothing is asked of the store or audited', async () => {
     const { assign, remove, calls, audits } = rig();
     const notStepped: ApplicationContext = { principal: principal(ROLES.admin), correlationId: 'corr-1' };

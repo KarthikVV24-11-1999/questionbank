@@ -13,7 +13,7 @@ import { CheckSlotHandler } from './handlers/slot-check-handler.js';
 import type { ApplicationContext, AuditRecord, ResponseJudge } from './ports.js';
 
 /**
- * Track P — checking an answer: the one place a learner is told whether an answer was right while a run is open, and a surface of the key-free argument
+ * Checking an answer: the one place a learner is told whether an answer was right while a run is open, and a surface of the key-free argument
  * (`docs/KEY-FREE.md`, row `practice-check`). What is served is the verdict on the learner's own answer, once it can no longer change, and the right answer; what is withheld is the
  * key, the rule and the marks, and the right answer is withheld from every response before a check. ADR-0066 (amending ADR-0050) sets out the line.
  */

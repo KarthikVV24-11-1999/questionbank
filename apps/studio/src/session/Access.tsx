@@ -3,7 +3,7 @@ import { STAFF_ROLES, type Me } from '@questionbank/contracts/staff-identity';
 import type { StaffApi } from './staff-api.js';
 
 /**
- * Who may open the Studio (Track R). Three answers and no more: nobody is signed in (a form), someone is signed in with no role in the Studio (one sentence), or someone is
+ * Who may open the Studio. Three answers and no more: nobody is signed in (a form), someone is signed in with no role in the Studio (one sentence), or someone is
  * signed in with one (the Studio, handed who they are). The decision is the server's: `me()` is read from the session on every load, and a role taken away is gone at the next
  * one. The page keeps nothing of its own about who a person is.
  */

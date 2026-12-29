@@ -11,10 +11,10 @@ const slot = (ordinal: number) => ({ slotId: `slot-${ordinal}`, ordinal }) as un
 const entry = (ordinal: number, rest: Partial<PaletteEntry> = {}): PaletteEntry => ({ slot: slot(ordinal), answered: false, flagged: false, current: false, ...rest });
 const show = (entries: PaletteEntry[], extra: { legend?: boolean; onGo?: (id: string) => void } = {}) => render(<Palette entries={entries} onGo={extra.onGo ?? (() => undefined)} {...(extra.legend === undefined ? {} : { legend: extra.legend })} />);
 
-/** What the stylesheet draws from `data-mark`; a button that has a mark has a shape as well as a colour (Track Q). */
+/** What the stylesheet draws from `data-mark`; a button that has a mark has a shape as well as a colour. */
 const mark = (name: RegExp) => screen.getByRole('button', { name }).getAttribute('data-mark');
 
-describe('the palette says how each question stands in words and in a mark, never in colour alone (Track Q)', () => {
+describe('the palette says how each question stands in words and in a mark, never in colour alone', () => {
   it('names a paper question by whether it is answered and flagged, with a mark only for an answer', () => {
     show([entry(1), entry(2, { answered: true }), entry(3, { flagged: true, current: true })]);
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Question 1, not answered', 'Question 2, answered', 'Question 3, not answered, flagged for review']);

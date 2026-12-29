@@ -1,4 +1,4 @@
-// The nightly backup, the copy off the machine, and the restore from the copy, run against a stand-in for docker (Track V). Nothing here needs Docker, a database or a network: the stand-in is a script
+// The nightly backup, the copy off the machine, and the restore from the copy, run against a stand-in for docker. Nothing here needs Docker, a database or a network: the stand-in is a script
 // that answers `docker compose ...` the way the stack would (a dump, a tar of media, a record of what was restored) and `docker run rclone ...` against a directory that stands for the bucket.
 // What this proves is the scripts' own logic: what is copied, that the copy is checked before anything is deleted, which names are deleted and which never, that a failure deletes nothing, that the
 // restore takes the newest, and that no secret is on a command line. What it cannot prove is that a real bucket accepts the copy: the `compose` job's restore drill puts it in a real S3 server and
@@ -106,6 +106,14 @@ function setup() {
   return { world, folder, run, put, stamp, calls: () => readFileSync(join(world, 'calls.log'), 'utf8') };
 }
 
+/** A stand-in for curl that records what it was asked and fails when told to. */
+function fakeCurl(world) {
+  const curl = join(world, 'curl');
+  writeFileSync(curl, `#!/bin/sh\necho "$*" >> "${join(world, 'pings.log')}"\n[ "$FAKE_PING_FAIL" = 1 ] && exit 22\nexit 0\n`);
+  chmodSync(curl, 0o755);
+  return curl;
+}
+
 describe('the nightly backup, copied off the machine', () => {
   it('puts a backup in the bucket, the size of the file, named by its time, and the file on this disk is gone', () => {
     const { folder, run, world } = setup();
@@ -164,6 +172,41 @@ describe('the nightly backup, copied off the machine', () => {
     assert.notEqual(made.status, 0);
     assert.match(made.stderr, /nothing was pruned/u);
     assert.ok(readdirSync(folder).includes(`questionbank-${stamp(40)}.tar`));
+  });
+
+  it('pings the address it is given once, after the copy is checked, and does nothing else with it', () => {
+    const { run, world } = setup();
+    const curl = fakeCurl(world);
+    const made = run('backup-offsite.sh', [], { QB_CURL: curl, QB_BACKUP_PING_URL: 'https://checks.example.test/ping/abc' });
+    assert.equal(made.status, 0, made.stderr);
+    const pings = readFileSync(join(world, 'pings.log'), 'utf8').trim().split('\n');
+    assert.equal(pings.length, 1);
+    assert.match(pings[0], /https:\/\/checks\.example\.test\/ping\/abc$/u);
+    assert.ok(!/(^|\s)(-X|-d|-T|--data\S*|--upload\S*|--request)(\s|$)/u.test(pings[0]), 'the ping is more than a GET');
+    assert.ok(!pings[0].includes('the-secret-value-9f3a'), 'the secret was sent to the ping');
+  });
+
+  it('sends no ping when no address is set, when the copy did not go, and when what arrived is the wrong size', () => {
+    const { run, world } = setup();
+    const curl = fakeCurl(world);
+    const quiet = run('backup-offsite.sh', [], { QB_CURL: curl });
+    assert.equal(quiet.status, 0, quiet.stderr);
+    assert.equal(quiet.stderr, '', 'it said something about a ping nobody asked for');
+    assert.ok(!existsSync(join(world, 'pings.log')), 'a ping was sent with no address');
+    const url = { QB_CURL: curl, QB_BACKUP_PING_URL: 'https://checks.example.test/ping/abc' };
+    assert.notEqual(run('backup-offsite.sh', [], { ...url, FAKE_FAIL_PUT: '1' }).status, 0);
+    assert.notEqual(run('backup-offsite.sh', [], { ...url, FAKE_TRUNCATE_PUT: '1' }).status, 0);
+    assert.ok(!existsSync(join(world, 'pings.log')), 'a night that failed was reported as one that worked');
+  });
+
+  it('does not fail a backup that is in the bucket because the ping failed, and says so', () => {
+    const { run, world, folder } = setup();
+    const curl = fakeCurl(world);
+    const made = run('backup-offsite.sh', [], { QB_CURL: curl, QB_BACKUP_PING_URL: 'https://checks.example.test/ping/abc', FAKE_PING_FAIL: '1' });
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stderr, /the ping to QB_BACKUP_PING_URL failed; the backup is in the bucket/u);
+    assert.equal(readdirSync(folder).length, 1);
+    assert.equal(readFileSync(join(world, 'pings.log'), 'utf8').trim().split('\n').length, 1);
   });
 
   it('refuses, naming the setting, when one is missing', () => {

@@ -80,6 +80,8 @@ QB_BACKUP_REGION=put-the-region-here
 EOF
 ```
 
+**Save a copy of this file now, in your password manager or another place that is not this machine.** It holds the only copy of the four keys the backup cannot be read or used without (the signing keys and the database password): if Oracle reclaims an idle machine, the backup is in the bucket and the keys that go with it are gone. Do it again whenever you change a value.
+
 Check the file with `sudo cat /etc/questionbank/stack.env` and fix a value with `sudo nano /etc/questionbank/stack.env`. Do not leave `put-...-here` in it. Every line from now on starts with `docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml`; the page calls that `$COMPOSE` from here on, so set it once in each session:
 
 ```bash
@@ -154,7 +156,7 @@ echo '17 3 * * * root cd '"$PWD"' && set -a && . /etc/questionbank/stack.env && 
 sudo sh -c 'cd '"$PWD"' && set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/etc/questionbank/stack.env sh infra/compose/backup-offsite.sh'
 ```
 
-The last line ends with "is in the bucket". Look in the bucket's page of your provider: the file `questionbank-<time>.tar` is there. **Look at the log once a week** (`sudo tail /var/log/questionbank-backup.log`): a night that fails says why, and nothing tells you otherwise.
+The last line ends with "is in the bucket". Look in the bucket's page of your provider: the file `questionbank-<time>.tar` is there. **Have a night that fails tell you (optional, free).** Make a check at healthchecks.io's free plan (or any service that emails you when its address has not been asked for in a day), give it a period of one day with a few hours' grace, and add its address to the settings file as `QB_BACKUP_PING_URL=https://hc-ping.com/...`. After each copy that is in the bucket and the right size the backup asks that address once; a night that fails asks nothing, so the service emails you. If the address cannot be reached the backup is still kept and the log says so. Without it, **look at the log once a week** (`sudo tail /var/log/questionbank-backup.log`): a night that fails says why, and nothing else tells you.
 
 **To restore** (this REPLACES the database and the media files with the ones in the copy; whatever was written since is gone):
 
@@ -164,7 +166,7 @@ sudo sh -c 'set -a && . /etc/questionbank/stack.env && set +a && QB_ENV_FILE=/et
 $COMPOSE up -d --wait
 ```
 
-Then walk the smoke path. **On a new machine** (the old one is gone): do steps 1 to 5 of "The commands", with the same settings file, then `restore-offsite.sh latest`, then `up -d --wait`. The copy carries the table of migrations, so the migrator does not run again; the seed does not have to either.
+Then walk the smoke path. **On a new machine** (the old one is gone): do steps 1 to 5 of "The commands", with **the saved copy of the settings file** (the new machine has none, and a backup cannot be used without its keys), then `restore-offsite.sh latest`, then `up -d --wait`. The copy carries the table of migrations, so the migrator does not run again; the seed does not have to either.
 
 Practise it once, before anyone is invited, on the machine you will use: take a backup, restore from it, walk the smoke path. A backup that has never been restored is a hope.
 
@@ -195,7 +197,7 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 | `MEDIA_FILESYSTEM_IN_PRODUCTION` | `true` lets a production process keep media on the local disk (there is no object store adapter, D32). The Compose file sets it and puts the files on the volume `qb-media`, which the backup includes. | no | `false`; the Compose file: `true` |
 | `MAIL_TO_FILES` | `true` writes each message to a file when SES is not set. For a rehearsal: a message holds a link that signs a person in. | no | `false` |
 | `QB_LEARN_HOST`, `QB_STUDIO_HOST` | The two names the proxy serves and gets certificates for. A name ending in `.localhost` is certified by the proxy's own authority, which a browser does not trust unless told to. | no | `learn.localhost`, `studio.localhost`; **set them** |
-| `QB_BACKUP_ENDPOINT`, `QB_BACKUP_BUCKET`, `QB_BACKUP_ACCESS_KEY_ID`, `QB_BACKUP_SECRET_ACCESS_KEY`, `QB_BACKUP_REGION`, `QB_BACKUP_PREFIX`, `QB_BACKUP_KEEP_DAYS` | Read by `infra/compose/offsite.sh` and `backup-offsite.sh`, not by the API. The key and secret are **secret**. | key, secret: **yes** | prefix `questionbank-backups`, keep 14 days |
+| `QB_BACKUP_ENDPOINT`, `QB_BACKUP_BUCKET`, `QB_BACKUP_ACCESS_KEY_ID`, `QB_BACKUP_SECRET_ACCESS_KEY`, `QB_BACKUP_REGION`, `QB_BACKUP_PREFIX`, `QB_BACKUP_KEEP_DAYS`, `QB_BACKUP_PING_URL` (optional: one GET after each checked copy, for a service that emails when a night is missed; its address is a secret to keep out of logs) | Read by `infra/compose/offsite.sh` and `backup-offsite.sh`, not by the API. The key and secret are **secret**. | key, secret: **yes** | prefix `questionbank-backups`, keep 14 days |
 | `AUTH_SIGNING_KEY` | The key the application's tokens are signed with. At least 32 bytes. | **yes** | none: the process will not start without it |
 | `AUDIT_ANCHOR_KEY` | The audit trail's anchor. Must differ from the one above. | **yes** | none |
 | `FORM_PACKAGE_SIGNING_KEY` | Signs the question packages a device verifies. 32 random bytes, base64. | **yes** | none: without it the package routes answer as unavailable |

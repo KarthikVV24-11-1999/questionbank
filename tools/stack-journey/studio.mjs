@@ -1,4 +1,4 @@
-// What the TLS proxy in front of the stack does, and a Studio sign-in through it, over HTTPS against a stack that is up (Track V). The learner journey (journey.mjs) is the path a learner walks;
+// What the TLS proxy in front of the stack does, and a Studio sign-in through it, over HTTPS against a stack that is up. The learner journey (journey.mjs) is the path a learner walks;
 // this is the other half of what the proxy is for: staff sign in to Studio on its own host name, and nothing is reachable in plain text.
 //
 //   STACK_URL         where the learner app is served, https (default https://learn.localhost)

@@ -46,7 +46,7 @@ import { RecordWriter } from './record-writer.js';
  * what is due. Nothing in this class sets a timer of its own.
  */
 /**
- * How long a submitted attempt's result is waited for, asking by itself with a growing gap (Track P, P-3), before the session stops and leaves it to the learner. Scoring is the server's and normally takes
+ * How long a submitted attempt's result is waited for, asking by itself with a growing gap, before the session stops and leaves it to the learner. Scoring is the server's and normally takes
  * seconds; a minute without it is a fault or an outage, which a button and a sentence say better than a screen that is still asking.
  */
 export const RESULT_GIVE_UP_MS = 60_000;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Restores the Compose stack from a backup (M8-50, Track V): `infra/compose/restore.sh <file>`, a file `backup.sh` made.
+# Restores the Compose stack from a backup (M8-50): `infra/compose/restore.sh <file>`, a file `backup.sh` made.
 #
 # It stops the services that write (the API, and the two that proxy to it), drops the `questionbank` database, makes it again, and loads the backup into it, and it replaces the media files on the
 # volume `qb-media` with the ones in the backup. THE DATABASE AND THE FILES ARE REPLACED: whatever they held since the backup is gone. It does not start the services again, because what to do

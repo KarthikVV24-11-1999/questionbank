@@ -2,7 +2,7 @@ import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client'
 import { AnsweredSchema, MeSchema, PeopleSchema, type Me, type Person } from '@questionbank/contracts/staff-identity';
 
 /**
- * What the Studio does with the session (Track R). It signs in through the routes the learner app signs in through, and the session is the same cookie: this code never sees a
+ * What the Studio does with the session. It signs in through the routes the learner app signs in through, and the session is the same cookie: this code never sees a
  * token and keeps none, so there is nothing in `localStorage` to read, forge or leave behind. Every refusal is turned into a sentence here, once, so no screen shows a code.
  */
 export interface StaffApi {

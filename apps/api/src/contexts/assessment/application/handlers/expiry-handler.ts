@@ -40,7 +40,7 @@ export const PRACTICE_IDLE_MS = 48 * 3_600_000;
  * `PRACTICE_IDLE_MS` is submitted here, by the same path a learner's own submission takes: the one that writes a score record, evidence and the events, so there is no second way for a run to be finished. The reason is `expiry`
  * and the event is the practice one (`attemptSubmittedEvent` tells a run from a mock by its having no form), so the relay hands a run to the consumer for runs and a mock to the one for papers, in the same sweep.
  *
- * Track E distinguished an `expiry` submission from a late `manual` one; this is the caller that was missing — without it an
+ * The submission already distinguishes an `expiry` from a late `manual` one; this is the caller that was missing — without it an
  * attempt whose device died stays `in_progress` for good, counting against its student's one active mock. The reason is
  * `expiry`, the key is derived from the attempt (`expiry:<id>`) so a second pass over the same attempt is a replay, and each
  * submission writes its `AttemptSubmitted` event in the same transaction as the state change, as a student's own would — so

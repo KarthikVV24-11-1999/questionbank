@@ -6,11 +6,11 @@ import type { PracticeLinks } from './practice-links.js';
 import { useRemote } from './use-remote.js';
 
 /**
- * What a learner is shown once a question is checked (Track P, P-2; UX-ARCHITECTURE §4 moment 2 and §7): how it came out, in words that name the thing and do not judge the person (§15), then the
+ * What a learner is shown once a question is checked (UX-ARCHITECTURE §4 moment 2 and §7): how it came out, in words that name the thing and do not judge the person (§15), then the
  * solution in the order that moment needs — why the option *they* chose is tempting, the method, and the rest folded away.
  *
  * **What is not there is said, not hidden.** A question with no solution says so plainly; one whose solution cannot be fetched says that, and that opening the question again asks again. A solution
- * with nothing on the learner's own option starts at the method, and says so in its first line: "That's a common trap" is only said where something is written about why *their* option tempts (Track Q).
+ * with nothing on the learner's own option starts at the method, and says so in its first line: "That's a common trap" is only said where something is written about why *their* option tempts.
  */
 const body = (value: unknown) => value as Parameters<typeof ContentRenderer>[0]['body'];
 

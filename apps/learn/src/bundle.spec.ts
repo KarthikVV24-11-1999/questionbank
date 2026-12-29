@@ -43,7 +43,7 @@ describe('the learner bundle is within its budget (M6-58)', () => {
     console.log(`LEARN BUNDLE raw=${built.rawBytes} gzip=${built.gzipBytes} budget=${SPEC.budget.rawBytes}/${SPEC.budget.gzipBytes}`);
   });
 
-  it('counts the stylesheet, which is a file of its own under /assets/, where the service worker keeps it for the app opened with no network (Track Q)', () => {
+  it('counts the stylesheet, which is a file of its own under /assets/, where the service worker keeps it for the app opened with no network', () => {
     const sheets = filesIn(out).filter((file) => file.endsWith('.css'));
     expect(sheets).toHaveLength(1);
     const served = `/${sheets[0]!.slice(out.length + 1).split(sep).join('/')}`;

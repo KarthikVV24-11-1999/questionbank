@@ -73,7 +73,7 @@ describe('the middleware that fills it', () => {
   });
 });
 
-describe('whether the person typed their password again (Track R, ADR-0067)', () => {
+describe('whether the person typed their password again (ADR-0067)', () => {
   const NOW = new Date('2026-12-01T09:00:00.000Z');
   const answerAt = (steppedUpAt: Date | null) => ({ ok: true as const, principal: PRINCIPAL, sessionId: 's1', steppedUpAt });
   const resolverWith = (answer: Parameters<SessionResolutions['record']>[1] | null, now = NOW) => {
