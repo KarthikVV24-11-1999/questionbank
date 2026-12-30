@@ -183,6 +183,9 @@ const READER = [ROLES.learner, ROLES.curriculumCurator, ROLES.contentOps, ROLES.
  */
 const TAXONOMY_READER = [...READER, ROLES.generationPipeline, ROLES.author, ROLES.reviewer] as const;
 
+/** Who may ask which exams and which syllabus versions there are: a teacher needs both to choose a topic, whether or not they are also a student. */
+const CATALOGUE_READER = [...READER, ROLES.author, ROLES.reviewer] as const;
+
 const CURRICULUM_STAFF = [ROLES.curriculumCurator, ROLES.contentOps, ROLES.examOwner] as const;
 
 function toApplicationError(error: RepositoryError): ApplicationError {
@@ -239,7 +242,7 @@ export class GetTaxonomyVersionQuery implements Handler<GetTaxonomyVersion, Taxo
 
 export class ListTaxonomyVersionsQuery implements Handler<ListTaxonomyVersions, readonly TaxonomyVersionView[]> {
   readonly name = 'ListTaxonomyVersions';
-  readonly policy = policy('ListTaxonomyVersions', READER);
+  readonly policy = policy('ListTaxonomyVersions', CATALOGUE_READER);
 
   constructor(private readonly deps: CurriculumQueryDependencies) {}
 
@@ -446,7 +449,7 @@ export class GetExamProfileScoringSpecQuery implements Handler<GetExamProfileSco
 
 export class ListExamsQuery implements Handler<ListExams, readonly ExamView[]> {
   readonly name = 'ListExams';
-  readonly policy = policy('ListExams', READER);
+  readonly policy = policy('ListExams', CATALOGUE_READER);
 
   constructor(private readonly deps: CurriculumQueryDependencies) {}
 

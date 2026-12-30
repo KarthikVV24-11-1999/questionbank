@@ -118,6 +118,33 @@ describe('main.tsx — the mounted tree', () => {
     expect(root.textContent).not.toContain('Everyone with an account');
   });
 
+  it('takes a person who signs in on a page they are not given to their first page, not to "Page not found"', async () => {
+    let signedIn = false;
+    vi.stubGlobal('fetch', async (url: string | URL | Request) => {
+      const path = new URL(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url).pathname;
+      if (path === '/v1/identity/login') signedIn = true;
+      const answer =
+        path === '/v1/identity/me' && !signedIn
+          ? unauthenticated
+          : path === '/v1/identity/me'
+            ? { status: 200, body: { userId: 'u1', roles: ['learner', 'content_ops'] } }
+            : path === '/v1/identity/login'
+              ? { status: 200, body: {} }
+              : { status: 200, body: { questions: [], items: [] } };
+      return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': answer.status >= 400 ? 'application/problem+json' : 'application/json' } });
+    });
+    window.history.replaceState(null, '', '/people');
+    const root = await mount();
+    const { fireEvent } = await import('@testing-library/react');
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Sign in to the Studio'));
+    const [email, password] = [...root.querySelectorAll('input')];
+    fireEvent.change(email!, { target: { value: 'a@example.com' } });
+    fireEvent.change(password!, { target: { value: 'a long and ordinary passphrase' } });
+    fireEvent.submit(root.querySelector('form')!);
+    await vi.waitFor(() => expect(window.location.pathname).toBe('/publish'));
+    expect(root.textContent).not.toContain('Page not found');
+  });
+
   it('shows one sentence and no shell to someone with no role in the Studio', async () => {
     serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner'] } } });
     const root = await mount();

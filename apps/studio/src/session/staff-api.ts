@@ -10,6 +10,8 @@ export interface StaffApi {
   me(): Promise<Me | null>;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  /** Asks for a link to choose a new password to be sent. Says nothing of whether the address has an account. */
+  requestRecovery(email: string): Promise<void>;
   /** Typing the password again: for ten minutes the session may publish, approve and change roles (ADR-0067). */
   stepUp(password: string): Promise<void>;
   people(): Promise<readonly Person[]>;
@@ -65,6 +67,7 @@ export function createStaffApi(client: ApiClient): StaffApi {
     },
     signIn: (email, password) => post('/login', { email, password }),
     signOut: () => post('/logout'),
+    requestRecovery: (email) => post('/password/recovery', { email }),
     stepUp: (password) => post('/step-up', { password }),
     people: () => client.request({ path: '/v1/identity/people', responseSchema: PeopleSchema }).then((answer) => answer.people, (error: unknown) => Promise.reject(said(error))),
     assign: (email, role) => post('/roles/assign', { email, role }),

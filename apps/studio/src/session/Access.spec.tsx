@@ -62,6 +62,27 @@ describe('who may open the Studio', () => {
     expect(screen.queryByLabelText('Email')).toBeNull();
   });
 
+  it('sends a link to someone who has forgotten their password, from the sign-in, without saying whether the address has an account', async () => {
+    const { api, calls } = memoryStaff({ me: null });
+    render(<Access api={api}>{() => null}</Access>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Forgotten your password?' }));
+    await userEvent.type(screen.getByLabelText('Email'), 'a@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Send the link' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('If that address has an account, a message is on its way.');
+    expect(calls).toContain('requestRecovery a@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByRole('heading', { name: 'Sign in to the Studio' })).toBeInTheDocument();
+  });
+
+  it('puts the address back to the front when a person signs out, so the next one does not start on their page', async () => {
+    window.history.replaceState(null, '', '/people');
+    const { api } = memoryStaff({ me: ME(['admin']) });
+    render(<Access api={api}>{(_me, signOut) => <button type="button" onClick={signOut}>leave</button>}</Access>);
+    await userEvent.click(await screen.findByRole('button', { name: 'leave' }));
+    await screen.findByRole('heading', { name: 'Sign in to the Studio' });
+    expect(window.location.pathname).toBe('/');
+  });
+
   it('scans clean at the sign-in, and at the sentence for someone with no role', async () => {
     const out = render(<Access api={memoryStaff({ me: null }).api}>{() => null}</Access>);
     await screen.findByRole('heading', { name: 'Sign in to the Studio' });

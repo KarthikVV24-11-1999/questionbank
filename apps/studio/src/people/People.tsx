@@ -223,6 +223,8 @@ function PersonRow({ person, mine, run }: { readonly person: Person; readonly mi
   const offered = SUBJECTS.filter(([id]) => !held.includes(id));
   const writesOrReviews = person.roles.some((role) => NEEDS_SUBJECT.includes(role));
   const chooseId = useId();
+  // every account starts as a student; a member of staff who holds that role too loses nothing by keeping it, and taking it away is not offered
+  const staff = person.roles.some((role) => role !== 'learner');
   return (
     <tr>
       <th scope="row">
@@ -234,7 +236,7 @@ function PersonRow({ person, mine, run }: { readonly person: Person; readonly mi
           {person.roles.map((one) => (
             <li key={one}>
               {nameOf(one)}
-              {mine ? null : (
+              {mine || (one === 'learner' && staff) ? null : (
                 <button type="button" aria-label={`Take the ${nameOf(one).toLowerCase()} role from ${person.email}`} onClick={() => run({ kind: 'remove', email: person.email, value: one })}>
                   Take away
                 </button>

@@ -247,6 +247,20 @@ describe('one question, from a teacher to a student', () => {
     expect((await http().get('/v1/authoring/questions/approved').set(authOf(staff.operator))).body.questions.map((question: { itemId: string }) => question.itemId)).not.toContain(itemId);
   });
 
+  it('lets a teacher who is not also a student list the exams and the syllabus versions, which writing and uploading both ask for', async () => {
+    const { admin } = await staffed();
+    await typeThePasswordAgain(admin);
+    for (const role of ['author', 'reviewer']) {
+      const teacher = await signUp(`only-${role}`);
+      expect((await give(admin, teacher, role)).status).toBe(200);
+      const taken = await http().post('/v1/identity/roles/remove').set(authOf(admin)).send({ email: teacher.email, role: 'learner' });
+      expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+      expect((await http().get('/v1/identity/me').set(authOf(teacher))).body.roles).toEqual([role]);
+      expect((await http().get('/v1/exams').set(authOf(teacher))).status).toBe(200);
+      expect((await http().get('/v1/taxonomy-versions?examFamily=JEE').set(authOf(teacher))).status).toBe(200);
+    }
+  });
+
   it('refuses a student every route of authoring, and publication to anyone but a person who typed the password again', async () => {
     const staff = await staffed();
     const { itemId, itemVersionId } = await writeAndSend(staff);

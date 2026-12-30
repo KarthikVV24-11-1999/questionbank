@@ -43,7 +43,7 @@ const upload = createUploadApi(client);
 const review = createReviewApi(client);
 const publish = createPublishApi(client);
 
-function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly subjects: readonly string[]; readonly signOut: () => void }): JSX.Element {
+function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly subjects: readonly string[]; readonly signedInHere: boolean; readonly signOut: () => void }): JSX.Element {
   const { activeDestinationId, search, navigate } = useRoute();
   const offered = visibleDestinations(roles);
   // a path the person has not been offered is the same as one that is not there
@@ -51,9 +51,13 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
   const first = offered[0];
   // the address of the Studio itself is not a page: it opens the first screen the person may use, in place of itself, so that Back does not return to it
   const atTheDoor = window.location.pathname === '/';
+  // a page the person is not given, met straight after signing in, is somebody else's leftover address and not a mistype: they are taken to their first page
+  const justArrived = useRef(signedInHere);
+  const astray = shown === null && justArrived.current;
   useEffect(() => {
-    if (atTheDoor && first !== undefined) navigate(first.id, { replace: true });
-  }, [atTheDoor, first, navigate]);
+    if ((atTheDoor || astray) && first !== undefined) navigate(first.id, { replace: true });
+    if (shown !== null) justArrived.current = false;
+  }, [atTheDoor, astray, shown, first, navigate]);
 
   if (first === undefined) return <NothingYet roles={roles} signOut={signOut} />;
   const openQuestion = new URLSearchParams(search).get('question');
@@ -73,7 +77,7 @@ function App({ myUserId, roles, subjects, signOut }: { readonly myUserId: string
       {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
-      {shown === null && !atTheDoor ? (
+      {shown === null && !atTheDoor && !astray ? (
         <div role="alert">
           <h2>Page not found</h2>
           <p>There is nothing here. Use the sidebar to go somewhere that exists.</p>
@@ -137,6 +141,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <Access api={staff}>{(me, signOut) => <App myUserId={me.userId} roles={me.roles} subjects={me.subjects ?? []} signOut={() => { forgetWhatWasWritten(); signOut(); }} />}</Access>
+    <Access api={staff}>{(me, signOut, signedInHere) => <App myUserId={me.userId} roles={me.roles} subjects={me.subjects ?? []} signedInHere={signedInHere} signOut={() => { forgetWhatWasWritten(); signOut(); }} />}</Access>
   </StrictMode>,
 );

@@ -25,6 +25,15 @@ describe('the page an administrator keeps people on', () => {
     expect(within(screen.getByRole('row', { name: /asha@example.com/u })).getByText('None needed')).toBeInTheDocument();
   });
 
+  it('does not offer to take the student role from a member of staff, and still offers it for someone who is only a student', async () => {
+    const { api } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    expect(screen.queryByRole('button', { name: 'Take the learner role from ravi@example.com' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Take the author role from ravi@example.com' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take the learner role from asha@example.com' })).toBeInTheDocument();
+  });
+
   it('says what each of the five roles can do, and offers those five', async () => {
     const { api } = memoryStaff({ people });
     render(<People api={api} myUserId="u-me" />);
