@@ -16,13 +16,20 @@ const setup = (options: Parameters<typeof memoryWrite>[0] = {}, props: Partial<P
   return { ...fake, storage, view };
 };
 
+const topicField = () => screen.getByRole('combobox', { name: 'Topic' });
+const offeredTopics = (): string[] => within(screen.getByRole('listbox', { name: 'Topic' })).queryAllByRole('option').map((option) => option.textContent ?? '');
+async function chooseTopic(user: ReturnType<typeof userEvent.setup>, path: string): Promise<void> {
+  await user.click(topicField());
+  await user.click(screen.getByRole('option', { name: path }));
+}
+
 /** Fills the whole form of a four-option question the way a teacher would, top to bottom. */
 async function fillIn(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await screen.findByRole('form', { name: 'Write a question' });
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Topic' }), 'c-kin');
+  await chooseTopic(user, 'Physics › Mechanics › Kinematics');
   await user.type(screen.getByLabelText('Question'), 'A ball is dropped from rest.');
   for (let option = 1; option <= 4; option += 1) await user.type(screen.getByLabelText(`Option ${option}`), `Answer ${option}`);
-  await user.click(screen.getByLabelText('Option 2 is the right one'));
+  await user.click(screen.getByLabelText('Right answer: option 2'));
   await user.type(screen.getByLabelText('Step 1'), 'Use v = gt.');
   await user.click(screen.getByLabelText('My own work'));
 }
@@ -33,16 +40,17 @@ describe('the exam, when there are two syllabi that share names', () => {
     const { calls } = setup({ topics: BOTH_SYLLABI }, { subjects: ['physics'] });
     const exam = await screen.findByLabelText('Which exam is it for?');
     expect(exam).toHaveValue('');
-    const topic = screen.getByRole('combobox', { name: 'Topic' });
-    expect(within(topic).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose the exam first']);
+    expect(topicField()).toBeDisabled();
+    expect(topicField()).toHaveAttribute('placeholder', 'Choose the exam first');
     await user.selectOptions(exam, 'JEE');
-    const jee = within(topic).getAllByRole('option').map((option) => option.textContent ?? '');
-    expect(jee).toContain('Physics › Kinematics');
-    expect(jee).not.toContain('Physics › Mechanics › Kinematics');
+    await user.type(topicField(), 'kinematics');
+    expect(offeredTopics()).toContain('Physics › Kinematics');
+    expect(offeredTopics()).not.toContain('Physics › Mechanics › Kinematics');
+    await user.tab();
     await user.selectOptions(exam, 'NEET');
-    const neet = within(screen.getByRole('combobox', { name: 'Topic' })).getAllByRole('option').map((option) => option.textContent ?? '');
-    expect(neet).toContain('Physics › Mechanics › Kinematics');
-    expect(neet).not.toContain('Physics › Kinematics');
+    await user.type(topicField(), 'kinematics');
+    expect(offeredTopics()).toContain('Physics › Mechanics › Kinematics');
+    expect(offeredTopics()).not.toContain('Physics › Kinematics');
     expect(calls.filter((call) => call === 'topics')).toHaveLength(1);
   });
 
@@ -56,19 +64,39 @@ describe('the exam, when there are two syllabi that share names', () => {
     const user = userEvent.setup();
     setup({ topics: BOTH_SYLLABI }, { subjects: ['physics'] });
     await user.selectOptions(await screen.findByLabelText('Which exam is it for?'), 'JEE');
-    const jeeKinematics = BOTH_SYLLABI.find((topic) => topic.exam === 'JEE' && topic.path === 'Physics › Kinematics')!;
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Topic' }), jeeKinematics.conceptIdentityId);
-    expect(screen.getByRole('combobox', { name: 'Topic' })).toHaveValue(jeeKinematics.conceptIdentityId);
+    await chooseTopic(user, 'Physics › Kinematics');
+    expect(topicField()).toHaveValue('Physics › Kinematics');
     await user.selectOptions(screen.getByLabelText('Which exam is it for?'), 'NEET');
-    expect(screen.getByRole('combobox', { name: 'Topic' })).toHaveValue('');
+    expect(topicField()).toHaveValue('');
   });
 });
 
 describe('the page a teacher writes a question on', () => {
-  it('asks for the subject only when the person has more than one, and never lists a subject they lack', async () => {
-    setup({}, { subjects: ['physics', 'chemistry'] });
-    const subject = await screen.findByLabelText('Subject');
-    expect(within(subject).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a subject', 'Physics', 'Chemistry']);
+  it('takes the subject from the topic chosen, and offers the topics of the subjects the person has and no other', async () => {
+    const user = userEvent.setup();
+    const { kept } = setup({}, { subjects: ['physics', 'chemistry'] });
+    await screen.findByRole('form', { name: 'Write a question' });
+    expect(screen.queryByLabelText('Subject')).toBeNull();
+    await user.click(topicField());
+    expect(offeredTopics()).toEqual(['Physics › Mechanics', 'Physics › Mechanics › Kinematics', 'Chemistry › Organic chemistry']);
+    await user.click(screen.getByRole('option', { name: 'Chemistry › Organic chemistry' }));
+    await user.type(screen.getByLabelText('Question'), 'Which of these is an alkane?');
+    for (let option = 1; option <= 4; option += 1) await user.type(screen.getByLabelText(`Option ${option}`), `Answer ${option}`);
+    await user.click(screen.getByLabelText('Right answer: option 2'));
+    await user.type(screen.getByLabelText('Step 1'), 'Single bonds only.');
+    await user.click(screen.getByLabelText('My own work'));
+    await waitFor(() => expect(kept.at(-1)?.subject).toBe('chemistry'), { timeout: 20_000 });
+    // once the account holds it, its subject stays: only that subject's topics are offered
+    await user.click(topicField());
+    expect(offeredTopics()).toEqual(['Chemistry › Organic chemistry']);
+  }, 30_000);
+
+  it('leaves out the topics of a subject the person lacks', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole('form', { name: 'Write a question' });
+    await user.click(topicField());
+    expect(offeredTopics()).toEqual(['Physics › Mechanics', 'Physics › Mechanics › Kinematics']);
   });
 
   it('does not ask for a subject a person with one subject has no choice about', async () => {
@@ -226,10 +254,17 @@ describe('the page a teacher writes a question on', () => {
     await screen.findByLabelText('Question');
     await user.click(screen.getByLabelText('Question'));
     await user.paste('Find $\\frac{1}{2}mv^2$ now.');
-    const words = screen.getByLabelText(/In words, for someone who cannot see/u);
+    expect(screen.getByText('Read aloud as: 1 over 2 m v squared')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Read aloud words for/u)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit the words for equation 1 in question' }));
+    const words = screen.getByLabelText('Read aloud words for equation 1 in question');
+    expect(words).toHaveFocus();
     expect(words).toHaveValue('1 over 2 m v squared');
     await user.clear(words);
     await user.type(words, 'kinetic energy');
+    await user.click(screen.getByRole('button', { name: 'Done editing the words for equation 1 in question' }));
+    expect(screen.getByText('Read aloud as: kinetic energy')).toBeInTheDocument();
+    for (const one of screen.getAllByRole('textbox')) expect(one.getAttribute('aria-label') ?? '').not.toMatch(/[\\{}$]/u);
     await fillIn(user);
     await waitFor(() => expect(kept.length).toBeGreaterThan(0), { timeout: 5_000 });
     expect(JSON.stringify(toItemContent(kept[kept.length - 1] as never).stem)).toContain('kinetic energy');
@@ -240,10 +275,19 @@ describe('the page a teacher writes a question on', () => {
     setup();
     const box = await screen.findByLabelText('Question');
     await user.type(box, 'Speed is  now');
-    box.focus();
     (box as HTMLTextAreaElement).setSelectionRange(9, 9);
-    await user.selectOptions(await screen.findByLabelText('Put into question'), 'Equation in the sentence');
+    // one toolbar, under the box that has the cursor, and it is gone from there once the cursor is in another
+    expect(screen.getAllByRole('toolbar')).toHaveLength(1);
+    await user.click(within(screen.getByRole('toolbar', { name: 'Put into question' })).getByRole('button', { name: 'Equation' }));
     expect(box).toHaveValue('Speed is $x$ now');
+    await user.click(screen.getByLabelText('Option 1'));
+    expect(screen.getAllByRole('toolbar')).toHaveLength(1);
+    expect(screen.getByRole('toolbar', { name: 'Put into option 1' })).toBeInTheDocument();
+    // one stop for Tab, and the arrows move along it
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Equation' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: 'On its own line' })).toHaveFocus();
     await user.click(box);
     await user.paste(' $\\frac{1}{$');
     expect(await screen.findByText(/This equation cannot be drawn/u)).toBeInTheDocument();

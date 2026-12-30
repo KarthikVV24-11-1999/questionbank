@@ -20,7 +20,6 @@ describe('what the page can name as still to do', () => {
     const blank = blankDraft('');
     const named = whatIsMissing(blank, 2).map((one) => [one.field, one.text]);
     expect(named).toEqual([
-      ['subject', 'Choose the subject this question is in.'],
       ['topic', 'Choose the topic.'],
       ['stem', 'Write the question.'],
       ['option-a', 'Option 1 is empty.'],
@@ -32,6 +31,10 @@ describe('what the page can name as still to do', () => {
       ['source', 'Say where the question came from.'],
     ]);
     for (const one of whatIsMissing(blank, 2)) expect(one.text).not.toMatch(/[A-Z_]{4,}|\[|\(.*\)/u);
+  });
+
+  it('asks for the subject only once a topic is chosen that does not say it', () => {
+    expect(whatIsMissing({ ...whole(), subject: '' }, 2).map((one) => [one.field, one.text])).toEqual([['subject', 'Choose the subject this question is in.']]);
   });
 
   it('does not ask for the subject of a person who has only one', () => {

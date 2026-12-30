@@ -1,5 +1,5 @@
 import type { Topic } from '../write/write-api.js';
-import { COLUMNS } from './columns.js';
+import { COLUMNS, EXAMPLE_MARK, type ColumnKey } from './columns.js';
 
 /**
  * The two spreadsheets the page hands back (DEC-M8-47): the template, and the rows to mend. The spreadsheet writer is loaded only when one is asked for. Every cell is written as text,
@@ -15,34 +15,69 @@ async function xlsx(sheets: readonly { readonly sheet: string; readonly data: re
 }
 
 /**
- * Three worked examples, each a different kind. They are about nothing in particular, so that they can be in any subject, and they are put under topics the author is given in the exam
- * the file is for, so that the template uploaded as it is passes.
+ * One worked example for each subject, each right on its own: its topic, question, options, answer and solution. An example is in the template only for an author who has its subject, and
+ * only for an exam whose syllabus has its topic (mathematics is JEE's alone, biology NEET's). Each is marked as an example, and Upload leaves a row that is still marked out.
  */
-const EXAMPLES: readonly (readonly string[])[] = [
-  ['', 'medium', 'If $x = 3$, what is the value of $2x + 1$?', '$5$', '$6$', '$7$', '$9$', 'C', '', '', 'Adds 2 instead of doubling.', 'Doubles and forgets the 1.', '', 'Squares $x$.', 'Replace $x$ by 3 first.\n\nThen $2 \\times 3 + 1 = 7$, which is option 3.'],
-  ['', 'easy', 'Which of these numbers is prime?', '9', '15', '21', '17', 'option 4', '', '', 'It is 3 times 3.', 'It is 3 times 5.', 'It is 3 times 7.', '', '17 has no divisors other than 1 and itself; the others are each a multiple of 3.'],
-  ['', 'hard', 'A cart moves at $4\\ \\mathrm{m/s}$ for $5\\ \\mathrm{s}$. How far does it go, in metres?', '', '', '', '', '20', '0.5', 'm', '', '', '', '', 'Distance is speed times time.\n\nSo $4 \\times 5 = 20$ m.'],
+const EXAMPLES: readonly (Readonly<Partial<Record<ColumnKey, string>>> & { readonly subject: string; readonly topic: string })[] = [
+  {
+    subject: 'physics',
+    topic: 'Kinematics',
+    difficulty: 'Medium',
+    question: 'A car starts from rest and speeds up uniformly at $2\\ \\mathrm{m/s^2}$. How far does it travel in $5\\ \\mathrm{s}$?',
+    option1: '$5\\ \\mathrm{m}$',
+    option2: '$10\\ \\mathrm{m}$',
+    option3: '$25\\ \\mathrm{m}$',
+    option4: '$50\\ \\mathrm{m}$',
+    answer: 'C',
+    why1: 'Works out half of $a t$, and does not square the time.',
+    why2: 'Finds the speed after 5 seconds, not the distance.',
+    why4: 'Leaves out the half in $\\frac{1}{2} a t^2$.',
+    solution: 'The car starts from rest, so the distance is $s = \\frac{1}{2} a t^2$.\n\n$s = \\frac{1}{2} \\times 2 \\times 5^2 = 25\\ \\mathrm{m}$.',
+  },
+  {
+    subject: 'chemistry',
+    topic: 'Hydrocarbons',
+    difficulty: 'Easy',
+    question: 'Which is the general formula of an alkane with $n$ carbon atoms?',
+    option1: '$\\mathrm{C}_{n}\\mathrm{H}_{2n+2}$',
+    option2: '$\\mathrm{C}_{n}\\mathrm{H}_{2n}$',
+    option3: '$\\mathrm{C}_{n}\\mathrm{H}_{2n-2}$',
+    option4: '$\\mathrm{C}_{n}\\mathrm{H}_{n}$',
+    answer: 'A',
+    why2: 'That is an alkene, with one double bond.',
+    why3: 'That is an alkyne, with one triple bond.',
+    why4: 'Gives each carbon one hydrogen, as in benzene.',
+    solution: 'An alkane has only single bonds. Each carbon in the chain holds two hydrogen atoms, and each of the two ends holds one more, which makes $2n+2$.',
+  },
+  {
+    subject: 'mathematics',
+    topic: 'Quadratic equations in the real system',
+    difficulty: 'Easy',
+    question: 'What is the larger root of $x^2 - 5x + 6 = 0$?',
+    answer: '3',
+    solution: 'Factorise: $(x - 2)(x - 3) = 0$.\n\nThe roots are 2 and 3, so the larger one is 3.',
+  },
+  {
+    subject: 'biology',
+    topic: 'Cell: The Unit of Life',
+    difficulty: 'Easy',
+    question: 'In a eukaryotic cell that respires with oxygen, where is most of the ATP made?',
+    option1: 'Ribosome',
+    option2: 'Mitochondrion',
+    option3: 'Golgi apparatus',
+    option4: 'Lysosome',
+    answer: 'B',
+    why1: 'Ribosomes make proteins, not ATP.',
+    why3: 'The Golgi apparatus packs and sends proteins.',
+    why4: 'Lysosomes break material down.',
+    solution: 'Aerobic respiration finishes in the mitochondrion, where most of a cell’s ATP is made.',
+  },
 ];
 
-/** A topic an example can be filed under: one the author is given, in the exam, whose name is not shared by another topic of that exam, so that its name alone is enough. */
-function exampleTopics(topics: readonly Topic[], subjects: readonly string[], exam: string): string[] {
-  const inExam = topics.filter((topic) => topic.exam === exam);
-  const names = new Map<string, number>();
-  for (const topic of inExam) names.set(topic.name.toLowerCase(), (names.get(topic.name.toLowerCase()) ?? 0) + 1);
-  const mine = inExam.filter((topic) => topic.subject !== null && subjects.includes(topic.subject));
-  // a leaf is a topic nothing else is under
-  const leaves = mine.filter((topic) => !inExam.some((other) => other.path.startsWith(`${topic.path} › `)));
-  const named = (list: readonly Topic[]): string[] => list.map((topic) => ((names.get(topic.name.toLowerCase()) ?? 0) === 1 ? topic.name : topic.path));
-  const chosen = named(leaves.length > 0 ? leaves : mine);
-  return chosen.length === 0 ? [''] : chosen;
-}
-
 export async function templateFile(topics: readonly Topic[], subjects: readonly string[], exam: string): Promise<Blob> {
-  const heading = COLUMNS.map((column) => bold(column.title));
-  // the examples are written in the order of the columns, which is the order of the table above
-  const order = ['topic', 'difficulty', 'question', 'option1', 'option2', 'option3', 'option4', 'answer', 'tolerance', 'unit', 'why1', 'why2', 'why3', 'why4', 'solution'] as const;
-  const under = exampleTopics(topics, subjects, exam);
-  const examples = EXAMPLES.map((example, at) => COLUMNS.map((column) => text(column.key === 'topic' ? (under[at % under.length] as string) : (example[order.indexOf(column.key as (typeof order)[number])] ?? ''))));
+  const heading = [...COLUMNS.map((column) => bold(column.title)), bold('Note')];
+  const inExam = topics.filter((topic) => topic.exam === exam);
+  const examples = EXAMPLES.filter((example) => subjects.includes(example.subject) && inExam.some((topic) => topic.subject === example.subject && topic.name === example.topic)).map((example) => [...COLUMNS.map((column) => text(example[column.key] ?? '')), text(EXAMPLE_MARK)]);
   const listed = topics.filter((topic) => topic.subject === null || subjects.includes(topic.subject)).map((topic) => [text(topic.name), text(topic.path), text(topic.subject ?? ''), text(topic.exam)]);
   return xlsx([
     { sheet: 'Questions', data: [heading, ...examples] },

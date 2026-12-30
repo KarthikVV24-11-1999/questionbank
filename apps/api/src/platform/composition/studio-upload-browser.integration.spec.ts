@@ -239,20 +239,24 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     // the template: three worked examples and a sheet of topics; uploaded as it is, it passes
     const [templateDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the template' }).click()]);
     const template = await rowsOfXlsx(readFileSync((await templateDownload.path()) as string) as Buffer);
-    expect(template[0]).toEqual(HEADINGS);
-    expect(template).toHaveLength(4);
+    expect(template[0]).toEqual([...HEADINGS, 'Note']);
+    // one example, for the one subject this author has, marked as an example
+    expect(template).toHaveLength(2);
+    expect(template[1]?.[HEADINGS.length]).toBe('Example: delete this row');
     await page.getByLabel('My own work').check();
-    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'question-template.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync((await templateDownload.path()) as string) });
-    await page.getByText('3 can be added.', { exact: true }).waitFor();
+    await page.getByLabel(/Drop your spreadsheet here/u).setInputFiles({ name: 'question-template.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync((await templateDownload.path()) as string) });
+    // uploaded as it is, the example is left out: there is nothing of the teacher's own to add
+    await page.getByText('This file has only the template’s example rows.').waitFor();
+    expect(await page.getByRole('button', { name: /^Add the/u }).count()).toBe(0);
 
     // ---- eight rows, two bad: the file is read, and every row said, before anything is kept ----
     const first = await xlsxOf([mcq(1), mcq(2), mcq(3, { 'Option 3': '' }), mcq(4), numeric(5), mcq(6, { Topic: 'Zebras' }), mcq(7), mcq(8)]);
-    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
+    await page.getByLabel(/Drop your spreadsheet here/u).setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
     await page.getByText('6 can be added, 2 need mending.', { exact: true }).waitFor();
-    expect(await page.getByRole('heading', { name: /^Row \d+:/u }).allInnerTexts()).toEqual(['Row 2: ready to add', 'Row 3: ready to add', 'Row 4: needs mending', 'Row 5: ready to add', 'Row 6: ready to add', 'Row 7: needs mending', 'Row 8: ready to add', 'Row 9: ready to add']);
-    const bad3 = page.getByRole('listitem', { name: 'Row 4' });
+    expect(await page.locator('tbody tr').evaluateAll((rows) => rows.map((row) => `${row.getAttribute('aria-label')}: ${row.querySelector('td:last-child strong')?.textContent?.toLowerCase()}`))).toEqual(['Row 2: ready to add', 'Row 3: ready to add', 'Row 4: needs mending', 'Row 5: ready to add', 'Row 6: ready to add', 'Row 7: needs mending', 'Row 8: ready to add', 'Row 9: ready to add']);
+    const bad3 = page.getByRole('row', { name: 'Row 4' });
     await bad3.getByText('Option 3 is empty.').waitFor();
-    await page.getByRole('listitem', { name: 'Row 7' }).getByText(/“Zebras” is not a topic/u).waitFor();
+    await page.getByRole('row', { name: 'Row 7' }).getByText(/“Zebras” is not a topic/u).waitFor();
     // the good ones are shown as a student will see them, equations drawn
     expect(await page.getByRole('region', { name: 'Row 2 as a student will see it' }).locator('math').count()).toBeGreaterThan(0);
     expect(await page.locator('main').innerText()).not.toMatch(NO_CODES);
@@ -264,7 +268,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await page.getByText('6 can be added, 2 need mending.', { exact: true }).waitFor();
 
     // ---- the six are added, each a draft of this author's, and sent together ----
-    await page.getByRole('button', { name: 'Add the 6 good ones' }).click();
+    await page.getByRole('button', { name: 'Add the 6 good ones' }).first().click();
     await page.getByText('Added 6.', { exact: true }).waitFor();
     await scan(page, 'upload-kept');
     await page.getByRole('button', { name: 'See them in My questions' }).click();
@@ -277,10 +281,10 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
     await page.getByLabel('JEE', { exact: true }).check();
     await page.getByLabel('My own work').check();
-    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
+    await page.getByLabel(/Drop your spreadsheet here/u).setInputFiles({ name: 'week-one.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: first });
     await page.getByText('0 can be added, 2 need mending.', { exact: true }).waitFor({ timeout: 30_000 });
     await expect.poll(async () => page.getByText('This file has already been added: this one is among them.').count(), { timeout: 30_000 }).toBe(6);
-    expect(await page.getByRole('button', { name: 'Add the 0 good ones' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: /^Add the/u }).count()).toBe(0);
 
     // ---- the two bad rows, taken away with the reason beside each, mended, uploaded and sent ----
     const [mendDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the rows to mend' }).click()]);
@@ -291,9 +295,9 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     expect(mending[2]!.at(-1)).toMatch(/is not a topic/u);
     const mended = [mcq(3), mcq(6)];
     const second = await xlsxOf(mended);
-    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'mended.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: second });
+    await page.getByLabel(/Drop your spreadsheet here/u).setInputFiles({ name: 'mended.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: second });
     await page.getByText('2 can be added.', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Add the 2 good ones' }).click();
+    await page.getByRole('button', { name: 'Add the 2 good ones' }).first().click();
     await page.getByText('Added 2.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'See them in My questions' }).click();
     await page.getByRole('button', { name: 'Send all for review (2)' }).click();
@@ -367,14 +371,14 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     page.on('response', (answer) => {
       if (answer.url().includes('/v1/authoring/import-batches') && answer.request().method() === 'POST') checks.push(answer.status());
     });
-    await page.getByLabel('The spreadsheet (.xlsx or .csv)').setInputFiles({ name: 'two-hundred.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: big });
+    await page.getByLabel(/Drop your spreadsheet here/u).setInputFiles({ name: 'two-hundred.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: big });
     await page.getByText('200 can be added.', { exact: true }).waitFor({ timeout: 120_000 });
     await expect.poll(() => checks.length, { timeout: 120_000 }).toBe(10);
     times['check200Ms'] = Date.now() - started;
     expect(checks.every((status) => status === 200)).toBe(true);
     expect(await page.getByRole('alert').count()).toBe(0);
     started = Date.now();
-    await page.getByRole('button', { name: 'Add the 200 good ones' }).click();
+    await page.getByRole('button', { name: 'Add the 200 good ones' }).first().click();
     await page.getByText('Added 200.', { exact: true }).waitFor({ timeout: 240_000 });
     times['add200Ms'] = Date.now() - started;
     expect(checks.slice(10).every((status) => status === 200)).toBe(true);

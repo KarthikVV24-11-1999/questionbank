@@ -1,7 +1,8 @@
 import { ContentRenderer, MINIMUM_DEVICE_PROFILE, type ContentBody } from '@questionbank/content-renderer';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useId, useState, type JSX } from 'react';
 import type { Topic } from '../write/write-api.js';
+import { DIFFICULTY_WORDS } from './difficulty.js';
 
 /**
  * A question as the people who decide on it see it: the way a student sees it, then the answer, the solution, why each wrong option tempts, and where it came from. Reviewing and
@@ -64,21 +65,22 @@ export function whereFrom(version: Version): string {
   return `Licensed from someone else.${reference}${credit}`;
 }
 
-export function Answer({ version, solution, marked = false }: { readonly version: Version; /** `undefined` while it is being read, `null` when there is none. */ readonly solution: AuthoringSolutionForQuestion | null | undefined; /** The options above already carry the mark and the reasons, so they are not said again. */ readonly marked?: boolean }): JSX.Element {
+export function Answer({ version, solution, marked = false, solutionOnly = false }: { /** Only the worked solution, for a row of an upload. */ readonly solutionOnly?: boolean; readonly version: Version; /** `undefined` while it is being read, `null` when there is none. */ readonly solution: AuthoringSolutionForQuestion | null | undefined; /** The options above already carry the mark and the reasons, so they are not said again. */ readonly marked?: boolean }): JSX.Element {
   // a number has no option to carry its mark, so it is always said
   const saidAbove = marked && version.itemType === 'SINGLE_CORRECT_MCQ';
+  const own = useId();
   const options = optionsOf(version);
   const analyses = solution?.content.distractorAnalyses ?? [];
   return (
     <>
       {saidAbove ? null : (
-        <section aria-labelledby="qb-answer">
-          <h3 id="qb-answer">The right answer</h3>
+        <section aria-labelledby={`qb-answer-${own}`}>
+          <h3 id={`qb-answer-${own}`}>The right answer</h3>
           <p>{answerWords(version)}</p>
         </section>
       )}
-      <section aria-labelledby="qb-solution">
-        <h3 id="qb-solution">The solution</h3>
+      <section aria-labelledby={`qb-solution-${own}`}>
+        <h3 id={`qb-solution-${own}`}>The solution</h3>
         {solution === undefined ? (
           <p>Loading the solution…</p>
         ) : solution === null ? (
@@ -93,9 +95,9 @@ export function Answer({ version, solution, marked = false }: { readonly version
           </ol>
         )}
       </section>
-      {saidAbove || analyses.length === 0 ? null : (
-        <section aria-labelledby="qb-tempts">
-          <h3 id="qb-tempts">Why each wrong option tempts</h3>
+      {solutionOnly || saidAbove || analyses.length === 0 ? null : (
+        <section aria-labelledby={`qb-tempts-${own}`}>
+          <h3 id={`qb-tempts-${own}`}>Why each wrong option tempts</h3>
           <ul>
             {analyses.map((analysis) => {
               const at = options.findIndex((option) => option.optionId === analysis.optionId);
@@ -109,15 +111,15 @@ export function Answer({ version, solution, marked = false }: { readonly version
           </ul>
         </section>
       )}
-      <section aria-labelledby="qb-from">
-        <h3 id="qb-from">Where it came from</h3>
-        <p>{whereFrom(version)}</p>
-      </section>
+      {solutionOnly ? null : (
+        <section aria-labelledby={`qb-from-${own}`}>
+          <h3 id={`qb-from-${own}`}>Where it came from</h3>
+          <p>{whereFrom(version)}</p>
+        </section>
+      )}
     </>
   );
 }
-
-const DIFFICULTY_WORDS: Readonly<Record<string, string>> = { foundational: 'Foundational', moderate: 'Moderate', challenging: 'Challenging', advanced: 'Advanced' };
 
 /** The topics by name, read once, for a screen that shows where a question sits. Until they arrive, or if they cannot be read, the topic is said to be unnamed. */
 export function useTopics(load: (() => Promise<readonly Topic[]>) | undefined): readonly Topic[] {

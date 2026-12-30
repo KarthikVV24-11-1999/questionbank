@@ -1,3 +1,4 @@
+import { withUnitsSaid } from './units.js';
 import { chemToMathML } from '@questionbank/content-renderer/chem-to-mathml';
 import type { Block, Inline } from '@questionbank/content-renderer/content-body';
 import { latexToMathML } from '@questionbank/content-renderer/latex-to-mathml';
@@ -117,7 +118,7 @@ export function describeEquation(equation: Pick<Equation, 'kind' | 'source'>): s
     const said = drawn.ok ? sayMathML(drawn.mathml, { chemistry: true }) : equation.source;
     return `${/→|⇌|←|↔|⇒/u.test(drawn.ok ? drawn.mathml : '') ? 'the reaction' : 'the chemical formula'} ${said}`;
   }
-  const drawn = latexToMathML(equation.source);
+  const drawn = latexToMathML(withUnitsSaid(equation.source));
   return drawn.ok ? sayMathML(drawn.mathml) : equation.source.replace(/\\/gu, ' ').replace(/[{}]/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 

@@ -76,6 +76,24 @@ function serveBuild(dist: string): Promise<Server> {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
+/** The topic is found and chosen with the keyboard alone: type part of its name, and Enter. */
+async function chooseTopic(page: Page): Promise<void> {
+  const field = page.getByRole('combobox', { name: 'Topic' });
+  await field.focus();
+  await page.keyboard.type('kinem');
+  await page.getByRole('option', { name: 'Physics › Mechanics › Kinematics' }).waitFor();
+  await page.keyboard.press('Enter');
+  expect(await field.inputValue()).toBe('Physics › Mechanics › Kinematics');
+  expect(await field.getAttribute('aria-expanded')).toBe('false');
+}
+
+/** The words an equation is read aloud as, changed by opening them. */
+async function sayEquation(page: Page, words: string): Promise<void> {
+  await page.getByRole('button', { name: 'Edit the words for equation 1 in question' }).click();
+  await page.getByLabel('Read aloud words for equation 1 in question').fill(words);
+  await page.getByRole('button', { name: 'Done editing the words for equation 1 in question' }).click();
+}
+
 beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
@@ -186,11 +204,11 @@ async function give(page: Page, who: Person, role: string, subject?: string): Pr
 /** Fills the whole form of a four-option question, top to bottom, the way a teacher would. */
 async function writeFourOptions(page: Page): Promise<void> {
   await page.getByRole('form', { name: 'Write a question' }).waitFor();
-  await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
+  await chooseTopic(page);
   await page.getByLabel('Question', { exact: true }).fill(STEM_ONE);
-  await page.getByLabel(/In words, for someone who cannot see/u).fill('a equals g times sine theta');
+  await sayEquation(page, 'a equals g times sine theta');
   for (const [n, text] of ['g', 'g sin θ', 'g cos θ', 'zero'].entries()) await page.getByLabel(`Option ${n + 1}`, { exact: true }).fill(text);
-  await page.getByLabel('Option 2 is the right one').check();
+  await page.getByLabel('Right answer: option 2').check();
   await page.getByLabel('Why might a student choose option 1?', { exact: true }).fill('Forgot that the ramp takes part of the weight.');
   await page.getByLabel('Step 1', { exact: true }).fill('Only the component of the weight along the ramp accelerates the block.');
   await page.getByLabel('My own work').check();
@@ -199,7 +217,7 @@ async function writeFourOptions(page: Page): Promise<void> {
 async function writeNumber(page: Page): Promise<void> {
   await page.getByRole('form', { name: 'Write a question' }).waitFor();
   await page.getByLabel('The answer is a number').check();
-  await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
+  await chooseTopic(page);
   await page.getByLabel('Question', { exact: true }).fill(STEM_TWO);
   await page.getByLabel('The right answer, as a number').fill('19.6');
   await page.getByLabel('How far off may a student be?').fill('0.1');
@@ -246,16 +264,16 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await page.getByRole('form', { name: 'Write a question' }).waitFor();
     expect(new URL(page.url()).pathname).toBe('/write');
     await scan(page, 'write-blank');
-    await page.getByRole('combobox', { name: 'Topic' }).selectOption({ label: 'Physics › Mechanics › Kinematics' });
+    await chooseTopic(page);
     await page.getByLabel('Question', { exact: true }).fill(STEM_ONE);
-    await page.getByLabel(/In words, for someone who cannot see/u).fill('a equals g times sine theta');
+    await sayEquation(page, 'a equals g times sine theta');
     await page.waitForFunction(() => Object.keys(window.localStorage).some((key) => key.startsWith('qb-write:')));
     await page.close();
     page = await teacher.context.newPage();
     await page.goto(`${origin}/write`);
     await page.getByText('Picked up where you left off').waitFor();
     expect(await page.getByLabel('Question', { exact: true }).inputValue()).toBe(STEM_ONE);
-    expect(await page.getByLabel(/In words, for someone who cannot see/u).inputValue()).toBe('a equals g times sine theta');
+    await page.getByText('Read aloud as: a equals g times sine theta').waitFor();
     await writeFourOptions(page);
     await page.getByText('Saved to your account.', { exact: true }).waitFor();
     // the address now carries the question, so that a reload finds it

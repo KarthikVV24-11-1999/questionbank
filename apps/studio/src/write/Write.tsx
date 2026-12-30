@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } fr
 import { ContentRenderer, MINIMUM_DEVICE_PROFILE, type ContentBody } from '@questionbank/content-renderer';
 import { parseQuestionText } from '@questionbank/question-text';
 import { useAutosave } from '../authoring/use-autosave.js';
-import { WordsBox } from './WordsBox.js';
+import { ActiveBox, WordsBox } from './WordsBox.js';
+import { TopicField } from '../questions/TopicField.js';
+import { DIFFICULTY_BANDS, DIFFICULTY_WORDS } from '../questions/difficulty.js';
 import { STORAGE_PREFIX, copyHash, type Remembered } from './remembered.js';
 import { reasonWords, stateWords, type Comment } from './review-words.js';
 import { SolutionDisagrees, StaleSave, type Topic, type WriteApi } from './write-api.js';
@@ -27,7 +29,8 @@ import {
 } from './write-model.js';
 
 /**
- * Write: one page, in the order a teacher thinks: subject, topic, the question, its options, the right one, why each wrong one is tempting, the worked solution, and where it came from.
+ * Write: one page, in the order a teacher thinks: exam, topic (which says its subject), type and difficulty, the question, its options with the right one marked on it, why each wrong one is
+ * tempting, the worked solution, and where it came from.
  *
  * **It keeps itself, in two places.** Whatever is typed is kept on this computer at once, so a closed tab loses nothing. Once the question has what the server needs to hold it (a topic, a
  * question, its options and answer, a solution and a source) it is kept in the account too, and mended in place from then on: a question that was sent back is the same question, never a new
@@ -97,7 +100,8 @@ export function Write(props: WriteProps): JSX.Element {
   const [draft, setDraft] = useState<WriteDraft>(initial);
   const [topics, setTopics] = useState<readonly Topic[]>([]);
   const [topicsFailed, setTopicsFailed] = useState(false);
-  const [search, setSearch] = useState('');
+  const [activeBox, setActiveBox] = useState<string | null>(null);
+  const boxes = useMemo(() => ({ active: activeBox, setActive: setActiveBox }), [activeBox]);
   const [chosenExam, setChosenExam] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [kept, setKept] = useState<Kept>('nothing');
@@ -114,7 +118,6 @@ export function Write(props: WriteProps): JSX.Element {
   const ownAddress = useRef<string | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const summaryRef = useRef<HTMLDivElement>(null);
-  const searchId = useId();
   const typeName = useId();
   const sourceName = useId();
 
@@ -376,8 +379,18 @@ export function Write(props: WriteProps): JSX.Element {
   // the exam is the person's to choose, as the two syllabi share names; it is not guessed unless there is only one, and a question already given a topic is in that topic's exam
   const exams = [...new Set(topics.map((topic) => topic.exam))].sort();
   const exam = exams.length === 1 ? (exams[0] as string) : (picked?.exam ?? chosenExam);
-  const topicChoices = topics.filter((topic) => topic.exam === exam).filter((topic) => (draft.subject === '' ? true : topic.subject === null || topic.subject === draft.subject)).filter((topic) => topic.path.toLowerCase().includes(search.trim().toLowerCase()));
   const locked = draft.itemId !== null;
+  // the subject is the topic's, so every topic of the person's subjects is offered; a question the account already holds keeps its subject
+  const topicChoices = topics
+    .filter((topic) => topic.exam === exam)
+    .filter((topic) => topic.subject === null || (locked && draft.subject !== '' ? topic.subject === draft.subject : offered.includes(topic.subject)));
+  const chooseTopic = (topic: Topic | null): void =>
+    edit((current) => ({
+      ...current,
+      topicId: topic?.conceptIdentityId ?? '',
+      taxonomyVersionId: topic?.taxonomyVersionId ?? '',
+      subject: locked ? current.subject : (topic?.subject ?? (offered.length === 1 ? (offered[0] as string) : '')),
+    }));
   const setOption = (optionId: string, change: (option: OptionDraft) => OptionDraft): void => edit((current) => ({ ...current, options: current.options.map((option) => (option.optionId === optionId ? change(option) : option)) }));
   const setStep = (stepId: string, body: string): void => edit((current) => ({ ...current, steps: current.steps.map((step) => (step.stepId === stepId ? { ...step, body } : step)) }));
 
@@ -404,6 +417,7 @@ export function Write(props: WriteProps): JSX.Element {
           : 'Nothing written yet.';
 
   return (
+    <ActiveBox.Provider value={boxes}>
     <form className="qb-write qb-studio-stack" aria-label="Write a question" onSubmit={(event) => event.preventDefault()} noValidate>
       {comment === null ? null : (
         <section className="qb-card" aria-label="What the reviewer said">
@@ -429,19 +443,45 @@ export function Write(props: WriteProps): JSX.Element {
         </div>
       ) : null}
 
-      {offered.length > 1 ? (
-        <Field id={FIELDS.subject} label="Subject">
-          <select id={FIELDS.subject} value={draft.subject} disabled={locked} {...noted(FIELDS.subject)} onChange={(event) => edit((current) => ({ ...current, subject: event.target.value, topicId: '' }))}>
-            <option value="">Choose a subject</option>
-            {offered.map((subject) => (
-              <option key={subject} value={subject}>
-                {subjectName(subject)}
-              </option>
-            ))}
-          </select>
-          {note(FIELDS.subject)}
-        </Field>
-      ) : null}
+      <section aria-labelledby="topic-heading">
+        <h2 id="topic-heading">Topic</h2>
+        {exams.length > 1 ? (
+          <Field id="exam" label="Which exam is it for?">
+            <select id="exam" value={exam} disabled={locked} onChange={(event) => (setChosenExam(event.target.value), edit((current) => ({ ...current, topicId: '', taxonomyVersionId: '' })))}>
+              <option value="">Choose the exam</option>
+              {exams.map((one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <TopicField
+          id={FIELDS.topic}
+          label="Topic"
+          topics={topicChoices}
+          chosen={picked}
+          disabled={exam === ''}
+          placeholder={exam === '' ? 'Choose the exam first' : 'Type part of a topic’s name'}
+          describedBy={noteFor(FIELDS.topic) === undefined ? undefined : `${FIELDS.topic}-note`}
+          onChoose={chooseTopic}
+        />
+        {note(FIELDS.topic)}
+        {offered.length > 1 && picked !== undefined && picked.subject === null ? (
+          <Field id={FIELDS.subject} label="Subject">
+            <select id={FIELDS.subject} value={draft.subject} disabled={locked} {...noted(FIELDS.subject)} onChange={(event) => edit((current) => ({ ...current, subject: event.target.value }))}>
+              <option value="">Choose a subject</option>
+              {offered.map((subject) => (
+                <option key={subject} value={subject}>
+                  {subjectName(subject)}
+                </option>
+              ))}
+            </select>
+            {note(FIELDS.subject)}
+          </Field>
+        ) : null}
+      </section>
 
       <fieldset>
         <legend>What kind of question is it?</legend>
@@ -458,47 +498,15 @@ export function Write(props: WriteProps): JSX.Element {
         ))}
       </fieldset>
 
-      <section aria-labelledby="topic-heading">
-        <h2 id="topic-heading">Topic</h2>
-        {exams.length > 1 ? (
-          <Field id="exam" label="Which exam is it for?">
-            <select id="exam" value={exam} disabled={locked} onChange={(event) => (setChosenExam(event.target.value), edit((current) => ({ ...current, topicId: '', taxonomyVersionId: '' })))}>
-              <option value="">Choose the exam</option>
-              {exams.map((one) => (
-                <option key={one} value={one}>
-                  {one}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
-        <Field id={searchId} label="Search for the topic by name">
-          <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
-        </Field>
-        <Field id={FIELDS.topic} label="Topic">
-          <select id={FIELDS.topic} value={draft.topicId} {...noted(FIELDS.topic)} onChange={(event) => {
-            const chosen = topics.find((topic) => topic.conceptIdentityId === event.target.value);
-            edit((current) => ({ ...current, topicId: event.target.value, taxonomyVersionId: chosen?.taxonomyVersionId ?? '' }));
-          }}>
-            <option value="">{exam === '' ? 'Choose the exam first' : topicChoices.length === 0 ? 'No topic matches' : 'Choose a topic'}</option>
-            {picked !== undefined && !topicChoices.includes(picked) ? <option value={picked.conceptIdentityId}>{picked.path}</option> : null}
-            {topicChoices.map((topic) => (
-              <option key={topic.conceptIdentityId} value={topic.conceptIdentityId}>
-                {topic.path}
-              </option>
-            ))}
-          </select>
-          {note(FIELDS.topic)}
-        </Field>
-        <Field id="difficulty" label="How hard is it?">
-          <select id="difficulty" value={draft.difficulty} onChange={(event) => edit((current) => ({ ...current, difficulty: event.target.value as WriteDraft['difficulty'] }))}>
-            <option value="foundational">Foundational</option>
-            <option value="moderate">Moderate</option>
-            <option value="challenging">Challenging</option>
-            <option value="advanced">Advanced</option>
-          </select>
-        </Field>
-      </section>
+      <Field id="difficulty" label="How hard is it?">
+        <select id="difficulty" value={draft.difficulty} onChange={(event) => edit((current) => ({ ...current, difficulty: event.target.value as WriteDraft['difficulty'] }))}>
+          {DIFFICULTY_BANDS.map((band) => (
+            <option key={band} value={band}>
+              {DIFFICULTY_WORDS[band]}
+            </option>
+          ))}
+        </select>
+      </Field>
 
       <section aria-labelledby="question-heading">
         <h2 id="question-heading">The question</h2>
@@ -511,24 +519,24 @@ export function Write(props: WriteProps): JSX.Element {
           <h2 id="options-heading">The options</h2>
           <p className="qb-muted">Mark the right one, then say why each of the others would tempt a student.</p>
           <fieldset id={FIELDS.answer} {...noted(FIELDS.answer)}>
-            <legend>Which option is right?</legend>
-            {draft.options.map((option, index) => (
-              <label key={option.optionId} className="qb-choice">
-                <input type="radio" name="right-option" checked={draft.correctOptionId === option.optionId} onChange={() => edit((current) => ({ ...current, correctOptionId: option.optionId }))} />
-                {`Option ${index + 1} is the right one`}
-              </label>
-            ))}
+            <legend className="qb-visually-hidden">Which option is right?</legend>
             {note(FIELDS.answer)}
+            {draft.options.map((option, index) => (
+              <div key={option.optionId} className="qb-card">
+                <div className="qb-option-head">
+                  <h3>{`Option ${index + 1}`}</h3>
+                  <label className="qb-choice">
+                    <input type="radio" name="right-option" checked={draft.correctOptionId === option.optionId} onChange={() => edit((current) => ({ ...current, correctOptionId: option.optionId }))} />
+                    Right answer<span className="qb-visually-hidden">{`: option ${index + 1}`}</span>
+                  </label>
+                </div>
+                <WordsBox id={optionField(option.optionId)} label={`Option ${index + 1}`} value={option.body} onChange={(body) => setOption(option.optionId, (existing) => ({ ...existing, body }))} descriptions={draft.descriptions} onDescribe={describeEquation} note={noteFor(optionField(option.optionId))} rows={2} />
+                {draft.correctOptionId === option.optionId ? null : (
+                  <WordsBox id={`why-${option.optionId}`} label={`Why might a student choose option ${index + 1}?`} value={option.misconception} onChange={(misconception) => setOption(option.optionId, (existing) => ({ ...existing, misconception }))} descriptions={draft.descriptions} onDescribe={describeEquation} rows={2} />
+                )}
+              </div>
+            ))}
           </fieldset>
-          {draft.options.map((option, index) => (
-            <div key={option.optionId} className="qb-card">
-              <h3>{`Option ${index + 1}`}</h3>
-              <WordsBox id={optionField(option.optionId)} label={`Option ${index + 1}`} value={option.body} onChange={(body) => setOption(option.optionId, (existing) => ({ ...existing, body }))} descriptions={draft.descriptions} onDescribe={describeEquation} note={noteFor(optionField(option.optionId))} rows={2} />
-              {draft.correctOptionId === option.optionId ? null : (
-                <WordsBox id={`why-${option.optionId}`} label={`Why might a student choose option ${index + 1}?`} value={option.misconception} onChange={(misconception) => setOption(option.optionId, (existing) => ({ ...existing, misconception }))} descriptions={draft.descriptions} onDescribe={describeEquation} rows={2} />
-              )}
-            </div>
-          ))}
         </section>
       ) : (
         <section aria-labelledby="number-heading">
@@ -639,5 +647,6 @@ export function Write(props: WriteProps): JSX.Element {
         </p>
       </div>
     </form>
+    </ActiveBox.Provider>
   );
 }

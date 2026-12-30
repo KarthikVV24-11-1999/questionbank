@@ -148,7 +148,7 @@ describe('Publish', () => {
     await user.click(await screen.findByRole('button', { name: 'Open: 1. The oldest question.' }));
     const about = await screen.findByLabelText('About this question');
     await waitFor(() => expect(about).toHaveTextContent('Physics › Mechanics › Kinematics'));
-    expect(about).toHaveTextContent('Moderate');
+    expect(about).toHaveTextContent('Medium');
   });
 
   it('publishes the ticked ones behind one password, and says which were published', async () => {

@@ -1,7 +1,7 @@
-import type { DifficultyBand } from '@questionbank/contracts/content-schemas';
+import { DIFFICULTY_ACCEPTED, DIFFICULTY_LIST } from '../questions/difficulty.js';
 import { dollarProblem, whatIsMissing, blankDraft, FIELDS, optionField, OPTION_IDS, type Source, type WriteDraft } from '../write/write-model.js';
 import type { Topic } from '../write/write-api.js';
-import { COLUMNS, readHeadings, type Column, type ColumnKey } from './columns.js';
+import { COLUMNS, EXAMPLE_MARK, readHeadings, type Column, type ColumnKey } from './columns.js';
 
 /**
  * Checking an uploaded file before anything is kept (DEC-M8-47). Each row becomes the same thing Write holds, and is judged by the same rules (`whatIsMissing`), so that a row that
@@ -40,21 +40,6 @@ export interface Declaration {
   readonly licenceReference: string;
   readonly credit: string;
 }
-
-const DIFFICULTIES: Readonly<Record<string, DifficultyBand>> = {
-  foundational: 'foundational',
-  easy: 'foundational',
-  simple: 'foundational',
-  moderate: 'moderate',
-  medium: 'moderate',
-  average: 'moderate',
-  challenging: 'challenging',
-  hard: 'challenging',
-  difficult: 'challenging',
-  advanced: 'advanced',
-  veryhard: 'advanced',
-  verydifficult: 'advanced',
-};
 
 const squash = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/gu, '');
 const trigrams = (text: string): Set<string> => new Set(Array.from({ length: Math.max(0, text.length - 2) }, (_, at) => text.slice(at, at + 3)));
@@ -115,6 +100,8 @@ export interface CheckedFile {
   readonly rows: readonly CheckedRow[];
   /** Said of the file as a whole, when no row can be read at all. */
   readonly problem: string | null;
+  /** The rows still marked as the template's examples, which are left out. */
+  readonly examples: number;
 }
 
 /** A row's right answer, as an option: A to D, 1 to 4, "option 2", or the words of the option itself. */
@@ -163,17 +150,22 @@ export const topicKey = (typed: string): string => squash(typed);
  */
 export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlySet<string>, topics: readonly Topic[], declaration: Declaration | null, subjects: readonly string[], chosen: ReadonlyMap<string, Topic> = new Map(), exam: string | null = null): CheckedFile {
   const headingAt = headingRowOf(rows);
-  if (headingAt < 0) return { rows: [], problem: 'This file has nothing in it.' };
+  if (headingAt < 0) return { rows: [], problem: 'This file has nothing in it.', examples: 0 };
   const { at, missing } = readHeadings(rows[headingAt] as readonly string[]);
-  if (missing.length > 0) return { rows: [], problem: `The first row must name the columns. These are missing: ${missing.map((column: Column) => column.title).join(', ')}. Download the template to see them all.` };
+  if (missing.length > 0) return { rows: [], problem: `The first row must name the columns. These are missing: ${missing.map((column: Column) => column.title).join(', ')}. Download the template to see them all.`, examples: 0 };
 
   const inExam = topics.filter((topic) => exam === null || topic.exam === exam);
   const mine = inExam.filter((topic) => topic.subject === null || subjects.includes(topic.subject));
   const checked: CheckedRow[] = [];
   const seen = new Map<string, number>();
+  let examples = 0;
   rows.forEach((cells, index) => {
     if (index <= headingAt || cells.every((cell) => cell.trim() === '')) return;
     const rowNumber = index + 1;
+    if (cells.some((cell) => squash(cell) === squash(EXAMPLE_MARK))) {
+      examples += 1;
+      return;
+    }
     const problems: Problem[] = [];
     const say = (column: string, text: string): void => void problems.push({ column, text });
     const get = (key: ColumnKey): string => cellOf(cells, at, key);
@@ -192,9 +184,9 @@ export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlyS
     if (picked === undefined && typedTopic === '') say('Topic', 'The topic is empty.');
     else if (topic.topic === null) say('Topic', whyNoTopic(typedTopic, topic, inExam, topics, subjects, exam));
 
-    const difficulty = DIFFICULTIES[squash(get('difficulty'))];
-    if (get('difficulty') === '') say('Difficulty', 'The difficulty is empty. Use easy, medium, hard or advanced.');
-    else if (difficulty === undefined) say('Difficulty', `“${get('difficulty')}” is not a difficulty. Use easy, medium, hard or advanced.`);
+    const difficulty = DIFFICULTY_ACCEPTED[squash(get('difficulty'))];
+    if (get('difficulty') === '') say('Difficulty', `The difficulty is empty. Use ${DIFFICULTY_LIST}.`);
+    else if (difficulty === undefined) say('Difficulty', `“${get('difficulty')}” is not a difficulty. Use ${DIFFICULTY_LIST}.`);
 
     const answerIndex = isNumber ? -1 : optionAnswered(get('answer'), optionTexts);
     if (!isNumber && get('answer') !== '' && answerIndex < 0) say('Right answer', `“${get('answer')}” is not one of the options. Write A, B, C or D, or the number of the option.`);
@@ -244,7 +236,7 @@ export function checkFile(rows: readonly (readonly string[])[], dates: ReadonlyS
     if (problems.length === 0 && !seen.has(key)) seen.set(key, rowNumber);
     checked.push({ rowNumber, cells, problems, suggestions: topic.topic === null ? (topic.several.length > 0 ? topic.several : topic.nearest) : [], draft, repeatsRow: repeats, notes, topicTyped: typedTopic });
   });
-  if (checked.length === 0) return { rows: [], problem: 'This file has a row of column names and no questions.' };
-  return { rows: checked, problem: null };
+  if (checked.length === 0) return { rows: [], problem: examples > 0 ? 'This file has only the template’s example rows. Put your own questions under them, and delete the examples.' : 'This file has a row of column names and no questions.', examples };
+  return { rows: checked, problem: null, examples };
 }
 

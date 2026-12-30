@@ -48,7 +48,7 @@ describe('a row', () => {
   it('says what is wrong in the words Write uses, beside the name of the column', () => {
     expect(said(check(row({ 'Option 3': '', 'Right answer': 'E' })).rows)).toEqual(['Right answer: “E” is not one of the options. Write A, B, C or D, or the number of the option.', 'Option 3: Option 3 is empty.']);
     expect(said(check(row({ Solution: '', Question: '' })).rows)).toEqual(['Question: Write the question.', 'Solution: Write the worked solution.']);
-    expect(said(check(row({ Difficulty: 'tricky' })).rows)[0]).toBe('Difficulty: “tricky” is not a difficulty. Use easy, medium, hard or advanced.');
+    expect(said(check(row({ Difficulty: 'tricky' })).rows)[0]).toBe('Difficulty: “tricky” is not a difficulty. Use Easy, Medium, Hard or Very hard.');
     expect(said(check(row({ Difficulty: '' })).rows)[0]).toMatch(/Difficulty: The difficulty is empty/u);
   });
 

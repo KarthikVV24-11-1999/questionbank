@@ -31,6 +31,9 @@ export const COLUMNS: readonly Column[] = [
   { key: 'solution', title: 'Solution', aliases: ['solution', 'workedsolution', 'worksolution', 'steps', 'working'], required: true },
 ];
 
+/** What the template's example rows say of themselves, under a column of its own. A row that still says it is not read as a question. */
+export const EXAMPLE_MARK = 'Example: delete this row';
+
 const squash = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/gu, '');
 
 /** Which column each heading in the first row is, by position; headings that are none of ours are ignored, and a column named twice is read from its first. */

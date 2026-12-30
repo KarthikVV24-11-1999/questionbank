@@ -115,7 +115,8 @@ function equationsIn(text: string, field: string): Missing[] {
 /** Everything the page can name as still to do before the question can be kept in an account and sent. Several at once, each beside its field. */
 export function whatIsMissing(draft: WriteDraft, subjectsToChooseFrom: number): readonly Missing[] {
   const missing: Missing[] = [];
-  if (subjectsToChooseFrom > 1 && draft.subject === '') missing.push({ field: FIELDS.subject, text: 'Choose the subject this question is in.' });
+  // the subject comes with the topic; it is only asked for by itself where a topic does not say one
+  if (subjectsToChooseFrom > 1 && draft.subject === '' && draft.topicId !== '') missing.push({ field: FIELDS.subject, text: 'Choose the subject this question is in.' });
   if (draft.topicId === '') missing.push({ field: FIELDS.topic, text: 'Choose the topic.' });
   if (bodyIsEmpty(draft.stem)) missing.push({ field: FIELDS.stem, text: 'Write the question.' });
   missing.push(...equationsIn(draft.stem, FIELDS.stem));

@@ -104,21 +104,35 @@ describe('the template', () => {
       reader.readAsArrayBuffer(blob);
     });
 
+  const read = async (exam: string, subjects: string[]) => readUpload('template.xlsx', await asBytes(await templateFile(BOTH_SYLLABI, subjects, exam)));
+
   it.each([
-    ['JEE', ['physics']],
-    ['NEET', ['biology']],
-    ['JEE', ['chemistry', 'mathematics']],
-    ['NEET', ['physics', 'chemistry', 'biology']],
-  ])('for %s and %j, downloaded and uploaded as it is, passes, every example in the author\'s own subjects', async (exam, subjects) => {
-    const read = await readUpload('template.xlsx', await asBytes(await templateFile(BOTH_SYLLABI, subjects, exam)));
-    const file = checkFile(read.rows, read.dates, BOTH_SYLLABI, own, subjects, new Map(), exam);
+    ['JEE', ['physics'], ['physics']],
+    ['NEET', ['biology'], ['biology']],
+    ['JEE', ['chemistry', 'mathematics', 'biology'], ['chemistry', 'mathematics']],
+    ['NEET', ['physics', 'chemistry', 'mathematics', 'biology'], ['physics', 'chemistry', 'biology']],
+  ])('for %s and %j has one example each for %j, every one marked as an example', async (exam, subjects, expected) => {
+    const made = await read(exam, subjects);
+    const file = checkFile(made.rows, made.dates, BOTH_SYLLABI, own, subjects, new Map(), exam);
+    expect(file.rows).toHaveLength(0);
+    expect(file.examples).toBe(expected.length);
+    expect(file.problem).toMatch(/only the template’s example rows/u);
+  });
+
+  it.each(['JEE', 'NEET'])('for %s has examples that are whole questions on the topic they name, once the mark is taken off', async (exam) => {
+    const subjects = ['physics', 'chemistry', 'mathematics', 'biology'];
+    const made = await read(exam, subjects);
+    const unmarked = made.rows.map((cells) => cells.map((cell) => (cell === 'Example: delete this row' ? '' : cell)));
+    const file = checkFile(unmarked, made.dates, BOTH_SYLLABI, own, subjects, new Map(), exam);
     expect(file.problem).toBeNull();
-    expect(file.rows).toHaveLength(3);
     for (const one of file.rows) {
       expect(one.problems, `row ${one.rowNumber}`).toEqual([]);
-      expect(subjects).toContain(one.draft!.subject);
-      expect(one.draft!.topicId.startsWith(`${exam}:`)).toBe(true);
+      expect(one.notes, `row ${one.rowNumber}`).toEqual([]);
+      const topic = BOTH_SYLLABI.find((found) => found.conceptIdentityId === one.draft!.topicId)!;
+      expect([topic.exam, topic.subject]).toEqual([exam, one.draft!.subject]);
+      expect(topic.name).toBe(one.topicTyped);
     }
+    expect(file.rows.map((one) => one.draft!.subject)).toEqual(exam === 'JEE' ? ['physics', 'chemistry', 'mathematics'] : ['physics', 'chemistry', 'biology']);
   });
 
   it('has an Exam column on its Topics sheet, listing only the author\'s subjects', async () => {

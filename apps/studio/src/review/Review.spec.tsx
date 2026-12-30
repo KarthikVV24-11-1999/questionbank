@@ -198,7 +198,7 @@ describe('Review', () => {
     await user.click(await main());
     const about = await screen.findByLabelText('About this question');
     await waitFor(() => expect(about).toHaveTextContent('Physics › Mechanics › Kinematics'));
-    expect(about).toHaveTextContent('Moderate');
+    expect(about).toHaveTextContent('Medium');
   });
 
   it('reads Someone else has decided this one, with the next question offered', async () => {
