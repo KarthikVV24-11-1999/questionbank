@@ -206,7 +206,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
             </div>
           )}
           {practice === undefined || current === null || checked === undefined ? null : <AfterCheck key={current.slotId} slot={current} check={checked} practice={practice} />}
-          <div className="qb-tools">
+          <div className="qb-tools qb-tools--pair">
             {current === null || practice === undefined || finalHere ? null : (
               <button type="button" onClick={() => session.clear(current.slotId)} disabled={(answers.get(current.slotId)?.answer ?? null) === null}>
                 Clear my answer

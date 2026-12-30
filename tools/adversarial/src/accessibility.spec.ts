@@ -545,9 +545,16 @@ describe('nothing touches, measured', () => {
     try {
       const clear = await box(page.getByRole('button', { name: 'Clear my answer' }));
       const flag = await box(page.getByRole('button', { name: 'Flag for review' }));
-      // side by side now, and not one above the other
+      // side by side, and not one above the other
       expect(flag.x - (clear.x + clear.width)).toBeGreaterThanOrEqual(MIN_GAP);
       expect(Math.abs(flag.y - clear.y)).toBeLessThan(2);
+      // and still so in a font wider than this machine's, as another machine's may be: the words wrap inside a button before a button moves under the other
+      await page.addStyleTag({ content: 'button { letter-spacing: 0.25em; }' });
+      const wideClear = await box(page.getByRole('button', { name: 'Clear my answer' }));
+      const wideFlag = await box(page.getByRole('button', { name: 'Flag for review' }));
+      expect(wideFlag.x - (wideClear.x + wideClear.width)).toBeGreaterThanOrEqual(MIN_GAP);
+      expect(Math.abs(wideFlag.y - wideClear.y)).toBeLessThan(2);
+      expect(await sidewaysOverflow(page)).toBe(0);
     } finally {
       await page.close();
     }

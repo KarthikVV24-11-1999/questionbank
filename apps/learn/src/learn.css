@@ -640,3 +640,12 @@ h2 {
   margin: 0;
   font-size: inherit;
 }
+
+/* the pair beside a question stays a pair however wide the font is: each gives way, and its words wrap, before one drops under the other */
+.qb-tools--pair {
+  flex-wrap: nowrap;
+}
+.qb-tools--pair > button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
