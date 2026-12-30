@@ -92,6 +92,7 @@ export const ProvenanceSchema = z.object({
   "generationRunId": z.string().optional(),
   "confidence": z.number().optional(),
   "importBatchId": z.string().optional(),
+  "importSource": z.string().optional(),
 }).strict();
 
 export type Provenance = z.infer<typeof ProvenanceSchema>;
@@ -261,8 +262,17 @@ export const AuthoringMyQuestionsPageSchema = z.object({
 
 export type AuthoringMyQuestionsPage = z.infer<typeof AuthoringMyQuestionsPageSchema>;
 
+export const AuthoringApprovalSchema = z.object({
+  "itemId": z.string(),
+  "at": z.string(),
+  "by": z.string().optional(),
+}).strict();
+
+export type AuthoringApproval = z.infer<typeof AuthoringApprovalSchema>;
+
 export const AuthoringApprovedQuestionsPageSchema = z.object({
   "questions": z.array(AuthoringItemSchema),
+  "approvals": z.array(AuthoringApprovalSchema).optional(),
 }).strict();
 
 export type AuthoringApprovedQuestionsPage = z.infer<typeof AuthoringApprovedQuestionsPageSchema>;

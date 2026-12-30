@@ -211,6 +211,7 @@ export const itemProvenance = content.table('item_provenance', {
   generationRunId: uuid('generation_run_id'),
   confidence: numeric('confidence', { precision: 4, scale: 3 }),
   importBatchId: uuid('import_batch_id'),
+  importSource: text('import_source'),
 });
 
 export const solution = content.table(

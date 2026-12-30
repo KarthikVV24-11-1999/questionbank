@@ -1,5 +1,5 @@
 /*
- * Studio's own styles, drawn over the shared theme (`@questionbank/theme`), which `main.tsx` imports first. Desktop only: the shell refuses a window under 1280 px, so nothing here is drawn
+ * Studio's own styles, drawn over the shared theme (`@questionbank/theme`), which `main.tsx` imports first. Desktop only: the shell refuses a window under 1024 px, so nothing here is drawn
  * smaller. Calm and keyboard first: one column of work beside a plain list of places, a focus ring that is always visible, and no motion beyond the theme's own fade.
  * Only the theme's properties are used; a colour is never named here.
  */
@@ -185,7 +185,7 @@ body {
 
 .qb-write {
   display: grid;
-  grid-template-columns: minmax(0, 44rem) 24rem;
+  grid-template-columns: minmax(0, 44rem) minmax(16rem, 24rem);
   align-items: start;
   column-gap: var(--qb-space-400);
 }
@@ -400,7 +400,7 @@ body {
   border-collapse: collapse;
 }
 .qb-table th,
-.qb-table td {
+.qb-table .qb-address {
   padding: var(--qb-space-100);
   border-bottom: 1px solid var(--qb-color-border-subtle);
   text-align: left;
@@ -420,4 +420,50 @@ body {
 [role='group'] > button[aria-pressed='true'] {
   border-color: var(--qb-color-accent);
   font-weight: 600;
+}
+
+/* a question in a list: drawn, and no taller than a few lines */
+.qb-line {
+  max-height: 4.5em;
+  overflow: hidden;
+  font-weight: 400;
+}
+.qb-line p {
+  margin: 0;
+}
+input[type='radio'],
+input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--qb-color-accent);
+}
+.qb-studio-stack fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* the question keeps room to be read, a button keeps its words on one line, and an address breaks and does not push the table past the window */
+.qb-table th[scope='row'] {
+  min-width: 12rem;
+}
+
+.qb-table .qb-address {
+  overflow-wrap: anywhere;
+}
+
+.qb-table td button {
+  white-space: nowrap;
+}
+
+/* in a narrow window a row's buttons stand one under another */
+@media (max-width: 1279px) {
+  .qb-table {
+    font-size: 0.875rem;
+  }
+
+  .qb-table td .qb-inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

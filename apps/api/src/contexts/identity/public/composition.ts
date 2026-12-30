@@ -19,7 +19,7 @@ export { sessionCookies } from '../api/session-cookies.js';
 import { BundledPasswordList } from '../infrastructure/bundled-password-list.js';
 import { BoundedPasswordHasher } from '../infrastructure/bounded-password-hasher.js';
 import { ScryptPasswordHasher } from '../infrastructure/scrypt-password-hasher.js';
-import { PostgresCredentialStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore } from '../infrastructure/postgres-stores.js';
+import { PostgresCredentialStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
 import { PostgresPrincipalResolver, SessionResolutions, sessionAuthentication, type AuthLogger } from '../infrastructure/session-principals.js';
 import { CryptoTokenFactory } from '../infrastructure/token-factory.js';
 
@@ -176,6 +176,8 @@ const BOOTSTRAP_PRINCIPAL = Object.freeze({ kind: 'system' as const, id: '000000
  * Makes the first administrator (M8-12), for an operator with access to the database; `bootstrap-admin.ts` is the command line around it. Nothing in the application's routes calls it.
  * The result says what happened in the words of the handler's refusals, so the command can print them.
  */
+export const staffEmails = (pool: Pool) => (userIds: readonly string[]): Promise<ReadonlyMap<string, string>> => emailsOf(pool, userIds);
+
 export async function bootstrapFirstAdmin(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit'>, email: string, correlationId: string) {
   return new BootstrapFirstAdminHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }).handle({ email }, { principal: BOOTSTRAP_PRINCIPAL, correlationId });
 }

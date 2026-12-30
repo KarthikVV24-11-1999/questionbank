@@ -84,6 +84,8 @@ export interface MyQuestionsPage {
 
 export interface ApprovedQuestionsPage {
   readonly questions: readonly AuthoringItemView[];
+  /** Who approved each, and when, for those with a decision to read. */
+  readonly approvals: readonly { readonly itemId: string; readonly at: string; readonly by?: string }[];
 }
 
 function fromContent(error: ContentError): ApplicationError {
@@ -94,6 +96,8 @@ export interface QuestionQueryDependencies {
   readonly items: ItemRepository;
   readonly solutions: SolutionRepository;
   readonly reviews: ReviewDecisionRepository;
+  /** Who a member of staff is, for the lists that say who did something. Absent, nobody is named. */
+  readonly staffNames?: (userIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 }
 
 /**
@@ -195,7 +199,18 @@ export class ListApprovedForPublicationHandler implements Handler<ListApprovedFo
     if (!permitted.ok) return err(permitted.error);
     const found = await this.deps.items.findByState('approved', WAITING_LIMIT);
     if (!found.ok) return err(fromContent(found.error));
-    return ok({ questions: Object.freeze(found.value.map(toAuthoringItemView)) });
+    const decided: { itemId: string; at: string; reviewerId: string }[] = [];
+    for (const item of found.value) {
+      const approval = await this.deps.reviews.findApprovalFor('item_version', latestVersionOf(item).versionId);
+      // a question with no decision to read is still listed: what is missing is only who and when
+      if (approval.ok) decided.push({ itemId: item.itemId, at: approval.value.decidedAt, reviewerId: approval.value.reviewer.id });
+    }
+    const names = (await this.deps.staffNames?.([...new Set(decided.map((one) => one.reviewerId))])) ?? new Map<string, string>();
+    const approvals = decided.map((one) => {
+      const by = names.get(one.reviewerId);
+      return Object.freeze({ itemId: one.itemId, at: one.at, ...(by === undefined ? {} : { by }) });
+    });
+    return ok({ questions: Object.freeze(found.value.map(toAuthoringItemView)), approvals: Object.freeze(approvals) });
   }
 }
 

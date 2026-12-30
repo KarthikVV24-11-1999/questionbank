@@ -9,12 +9,22 @@ const ShortTopicsSchema = z.object({
 
 /** A topic students are weak on that has too few published questions to practise it with. */
 export type ShortTopic = z.infer<typeof ShortTopicsSchema>['topics'][number];
+/** Who approved a waiting question, and when. */
+export interface Approval {
+  readonly itemId: string;
+  readonly at: string;
+  readonly by?: string | undefined;
+}
+export interface Approved {
+  readonly questions: readonly AuthoringItem[];
+  readonly approvals: readonly Approval[];
+}
 
 export interface PublishApi {
   /** The topics students need that have fewer than ten published questions, the emptiest first. */
   shortTopics(): Promise<readonly ShortTopic[]>;
   /** The approved questions, oldest first. */
-  approved(): Promise<readonly AuthoringItem[]>;
+  approved(): Promise<Approved>;
   solution(itemId: string, itemVersionId: string): Promise<AuthoringSolutionForQuestion | null>;
   /** Throws `PasswordNeeded` when the password must be given again first. */
   publish(itemId: string, itemVersionId: string): Promise<void>;
@@ -78,7 +88,7 @@ export function createPublishApi(client: ApiClient): PublishApi {
     showAgain: (itemId, reason) => act(`/v1/authoring/items/${itemId}/reinstatement`, { justification: reason }),
     retire: (itemId, reason) => act(`/v1/authoring/items/${itemId}/retirement`, { retirementReason: reason }),
     shortTopics: () => client.request({ path: '/v1/learning/topics-short-of-questions', responseSchema: ShortTopicsSchema }).then((page) => page.topics, (error: unknown) => Promise.reject(said(error))),
-    approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => page.questions, (error: unknown) => Promise.reject(said(error))),
+    approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => ({ questions: page.questions, approvals: page.approvals ?? [] }), (error: unknown) => Promise.reject(said(error))),
     solution: (itemId, itemVersionId) =>
       client
         .request({ path: `/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`, responseSchema: AuthoringSolutionForQuestionSchema })

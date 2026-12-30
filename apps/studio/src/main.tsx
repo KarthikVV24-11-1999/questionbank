@@ -20,6 +20,7 @@ import { Write } from './write/Write.js';
 import { Review } from './review/Review.js';
 import { createReviewApi } from './review/review-api.js';
 import { Publish } from './publish/Publish.js';
+import { NeededTopics } from './needed/NeededTopics.js';
 import { createPublishApi } from './publish/publish-api.js';
 import { forgetWhatWasWritten, somethingWouldBeLost } from './write/remembered.js';
 import { createWriteApi } from './write/write-api.js';
@@ -78,6 +79,7 @@ function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly my
       {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} onWaiting={(total) => setCount('review-queue', total)} {...(offered.some((destination) => destination.id === 'publish') ? { onPublish: () => navigate('publish') } : {})} /> : null}
       {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} onWaiting={(total) => setCount('publish', total)} /> : null}
+      {shown === 'needed-topics' ? <NeededTopics shortTopics={publish.shortTopics} {...(offered.some((destination) => destination.id === 'write') ? { onWrite: () => navigate('write') } : {})} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
       {shown === null && !atTheDoor && !astray ? (

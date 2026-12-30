@@ -50,6 +50,8 @@ export interface Provenance {
   readonly generationRunId?: string;
   readonly confidence?: number;
   readonly importBatchId?: string;
+  /** What the upload was called: the file's name. */
+  readonly importSource?: string;
 }
 
 export type ProvenanceErrorCode =

@@ -276,3 +276,31 @@ describe('the responses of an attempt with the time each took (M7-46)', () => {
     expect(result.ok === false && result.error).toMatchObject({ kind: 'Unavailable', code: 'SOURCE_UNAVAILABLE', message: 'content could not be read: TAXONOMY_DOWN' });
   });
 });
+
+describe('the questions of an attempt that had no answer', () => {
+  const slots = [slot(1, 'correct'), slot(2, 'unattempted')];
+  const read = (options: Parameters<typeof seams>[0]) => seams(options).unansweredSlotsForAttempt(LEARNER, ATTEMPT.attemptId);
+  const down = { ok: false, error: { kind: 'Unavailable', code: 'DOWN' } };
+
+  it('are each said with their topic, and only to the learner whose attempt it is', async () => {
+    const mine = await read({ outcomes: good(slots) });
+    expect(mine.ok && mine.value.map((one) => one.slotRef)).toEqual(['s2']);
+    const theirs = await read({ outcomes: good(slots), timings: () => ({ ok: true, value: { learnerRef: randomUUID(), slots: [] } }) });
+    expect(theirs.ok && theirs.value).toEqual([]);
+    const none = await read({ outcomes: good([slot(1, 'correct')]) });
+    expect(none.ok && none.value).toEqual([]);
+    const untagged = await read({ outcomes: good(slots), taxonomy: () => ({ ok: true, value: [] }) });
+    expect(untagged.ok && untagged.value).toEqual([]);
+  });
+
+  it('are refused as unavailable, naming who could not be read, when any of the three cannot', async () => {
+    for (const [options, who] of [
+      [{ timings: () => down }, 'assessment'],
+      [{ outcomes: down }, 'scoring'],
+      [{ outcomes: good(slots), taxonomy: () => down }, 'content'],
+    ] as const) {
+      const result = await read({ outcomes: good(slots), ...options });
+      expect(result.ok === false && result.error).toMatchObject({ kind: 'Unavailable', message: expect.stringContaining(who) });
+    }
+  });
+});

@@ -33,7 +33,7 @@ describe('main.tsx — the mounted tree', () => {
     return seen;
   };
   const mount = async () => {
-    // jsdom's default `innerWidth` (1024) is below the 1280px gate `ViewportGate` enforces (FRONTEND §2): widened so this exercises the mounted shell, not the gate's own alert.
+    // a laptop's width, so that the screens are drawn as they are on one
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
     const root = document.createElement('div');
     root.id = 'root';
@@ -63,7 +63,7 @@ describe('main.tsx — the mounted tree', () => {
     await vi.waitFor(() => expect(root.querySelector('.qb-studio-shell')).not.toBeNull());
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Write'));
     expect(window.location.pathname).toBe('/write');
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Write', 'Upload', 'My questions']);
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Write', 'Upload', 'My questions', 'Topics to write']);
     expect([...root.querySelectorAll('button')].some((button) => button.textContent === 'Sign out')).toBe(true);
     // an author with one subject is not asked which
     await vi.waitFor(() => expect(root.querySelector('form[aria-label="Write a question"]')).not.toBeNull());
@@ -98,7 +98,7 @@ describe('main.tsx — the mounted tree', () => {
     window.history.replaceState(null, '', '/');
     const root = await mount();
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Review'));
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Review', 'Publish']);
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Review', 'Publish', 'Topics to write']);
     expect(window.location.pathname).toBe('/review');
   });
 

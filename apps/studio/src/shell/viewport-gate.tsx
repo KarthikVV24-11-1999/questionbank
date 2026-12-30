@@ -2,7 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import { MINIMUM_VIEWPORT_WIDTH } from './navigation.js';
 
 /**
- * Below 1280 px the Studio renders an explicit "use a larger screen" gate and
+ * Below 1024 px the Studio renders an explicit "use a larger screen" gate and
  * **no authoring surface at all** (FRONTEND §2, §9).
  *
  * Not a responsive squeeze: an authoring tool on a phone is a fiction, and

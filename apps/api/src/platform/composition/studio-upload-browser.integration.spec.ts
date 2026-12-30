@@ -22,6 +22,7 @@ import { seedPublishedSyllabus } from '../../testing/published-syllabus.js';
 import { unlimited } from '../../testing/rate-limits.js';
 import { createRecordingTelemetry } from '../observability/recording-telemetry.js';
 import { createApplication } from './app-factory.js';
+import { BACKGROUND, type Background } from './background.js';
 
 /**
  * An author uploads a spreadsheet, in a real Chrome, against both apps as they are built, the real API and a real Postgres, so that a teacher's spreadsheet is judged the way a teacher will meet it (DEC-M8-47): eight rows, two of them bad; the two are named,
@@ -273,6 +274,8 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await scan(page, 'upload-kept');
     await page.getByRole('button', { name: 'See them in My questions' }).click();
     await page.getByRole('button', { name: 'Send all for review (6)' }).waitFor();
+    // the upload is named by its file, as the server kept it
+    expect(await page.getByLabel('Which questions').locator('option:checked').innerText()).toMatch(/^week-one\.xlsx, .*\(6 questions\)$/u);
     await scan(page, 'my-questions-upload');
     await page.getByRole('button', { name: 'Send all for review (6)' }).click();
     await page.getByText(/^6 sent for review\./u).waitFor();
@@ -303,25 +306,29 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await page.getByRole('button', { name: 'Send all for review (2)' }).click();
     await page.getByText(/^2 sent for review\./u).waitFor();
 
-    // ---- the reviewer approves one; Content operations publishes it from a tick, behind the password ----
+    // ---- the reviewer approves two; Content operations publishes them from their ticks, behind the password ----
     const checking = await newPerson();
     await signIn(checking.page, reviewer);
     await checking.page.getByRole('button', { name: 'Review the next question' }).click();
     await checking.page.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
-    await checking.page.getByRole('button', { name: 'Approve' }).click();
-    await checking.page.getByText(/Approved\./u).waitFor();
+    for (let approved = 0; approved < 2; approved += 1) {
+      await checking.page.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
+      await Promise.all([checking.page.waitForResponse((answer) => answer.url().includes('/review-decisions')), checking.page.getByRole('button', { name: 'Approve' }).click()]);
+    }
     await checking.context.close();
 
     const ops = await newPerson();
     await signIn(ops.page, operator);
-    await ops.page.getByRole('heading', { name: /Waiting to be published \(1\)/u }).waitFor();
-    await ops.page.getByRole('checkbox', { name: /^Tick: / }).check();
+    await ops.page.getByRole('heading', { name: /Waiting to be published \(2\)/u }).waitFor();
+    // who approved it is said, and how long ago
+    await ops.page.getByRole('cell', { name: reviewer.email }).first().waitFor();
+    await ops.page.getByRole('button', { name: 'Tick all' }).click();
     await scan(ops.page, 'publish-ticked');
-    await ops.page.getByRole('button', { name: 'Publish the 1 ticked' }).click();
+    await ops.page.getByRole('button', { name: 'Publish the 2 ticked' }).click();
     await ops.page.getByRole('form', { name: 'Password check' }).waitFor();
     await ops.page.getByLabel('Your password').fill(PASSWORD);
     await ops.page.getByRole('button', { name: 'Go on' }).click();
-    await ops.page.getByText('Published 1.', { exact: true }).waitFor();
+    await ops.page.getByText('Published 2.', { exact: true }).waitFor();
     await ops.context.close();
 
     // ---- a student is given it in practice, and the equations are drawn ----
@@ -351,13 +358,31 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     const question = learner.page.getByRole('region', { name: 'Question 1' });
     await question.waitFor();
     expect(await question.locator('math').count()).toBeGreaterThan(0);
-    if ((await question.getByRole('radio').count()) > 0) await question.getByRole('radio').nth(1).check();
-    else await question.getByRole('textbox').fill('20');
+    // answered wrongly on purpose: every option question in the sheet has its second option right, and every number one is 20
+    if ((await question.getByRole('radio').count()) > 0) await question.getByRole('radio').nth(0).check();
+    else await question.getByRole('textbox').fill('999');
     await learner.page.getByRole('button', { name: 'Check answer' }).click();
     const after = learner.page.getByRole('region', { name: 'After checking' });
     await after.waitFor();
     await after.getByText('Loading the explanation…').waitFor({ state: 'detached' });
     expect(await after.locator('math').count()).toBeGreaterThan(0);
+
+    // ---- and home then recommends the topic of the answer got wrong, saying so ----
+    await learner.page.getByRole('button', { name: 'Finish', exact: true }).click();
+    // the run is scored as it is handed in, and learning hears of it from the relay, which a deployment runs on a timer and the test runs by hand
+    await expect.poll(async () => (await app.get<Background>(BACKGROUND).relay.drain(new Date())).delivered, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () => {
+          await learner.page.goto(learnOrigin);
+          await learner.page.getByRole('heading', { name: 'What to do next' }).waitFor();
+          await learner.page.getByText('Looking at where you are…').waitFor({ state: 'detached' });
+          return learner.page.locator('main').innerText();
+        },
+        { timeout: 30_000, interval: 1_000 },
+      )
+      .toContain('You got 1 of 1 wrong on this.');
+    expect(await learner.page.locator('main').innerText()).toContain('Kinematics');
     await learner.context.close();
 
     // ---- two hundred rows: checked, and added; the time each takes is written down ----

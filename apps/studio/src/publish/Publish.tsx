@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type JSX } from 'react';
+import { Fragment, useEffect, useState, type JSX } from 'react';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { reasonsFor } from '@questionbank/contracts/review-taxonomy';
 import { About, Answer, AsAStudentSees, useTopics } from '../questions/QuestionView.js';
@@ -8,7 +8,9 @@ import { reasonWords } from '../write/review-words.js';
 import { PasswordNeeded } from '../session/staff-api.js';
 import { PasswordCheck } from './PasswordCheck.js';
 import { Published } from './Published.js';
-import type { PublishApi, ShortTopic } from './publish-api.js';
+import { QuestionLine } from '../questions/QuestionLine.js';
+import { ago } from '../questions/when.js';
+import type { Approval, PublishApi } from './publish-api.js';
 
 /**
  * Publish: what is approved and waiting, oldest first, and, on its second tab, what is already live. A question opens as a student will see it, with its answer and solution beside it, and Publish makes it live for students. When
@@ -45,16 +47,14 @@ export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishP
   const [sending, setSending] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
-  const [short, setShort] = useState<readonly ShortTopic[] | 'unread'>([]);
-  const shortId = useId();
+  const [approvals, setApprovals] = useState<ReadonlyMap<string, Approval>>(new Map());
 
   const load = (): void => {
-    // beside the list and never in its way: what is short of questions does not stop anything being published
-    api.shortTopics().then(setShort, () => setShort('unread'));
     api.approved().then(
-      (found) => {
-        setList(found);
-        onWaiting?.(found.length);
+      ({ questions, approvals: decided }) => {
+        setList(questions);
+        setApprovals(new Map(decided.map((one) => [one.itemId, one])));
+        onWaiting?.(questions.length);
         setFailed(null);
       },
       (error: unknown) => setFailed(error instanceof Error ? error.message : 'The list could not be loaded.'),
@@ -183,91 +183,108 @@ export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishP
               {ticked.size === list.length ? 'Untick all' : 'Tick all'}
             </button>
           </div>
-          <ul className="qb-list">
-            {list.map((item, index) => {
-              const version = item.versions.at(-1);
-              const label = `${index + 1}. ${startOf(item)}`;
-              return (
-                <li key={item.itemId} className="qb-card">
-                  <label className="qb-choice">
-                    <input
-                      type="checkbox"
-                      checked={ticked.has(item.itemId)}
-                      disabled={busy}
-                      onChange={() => setTicked((was) => (was.has(item.itemId) ? new Set([...was].filter((id) => id !== item.itemId)) : new Set([...was, item.itemId])))}
-                    />
-                    <span className="qb-visually-hidden">{`Tick: ${label}`}</span>
-                  </label>
-                  <h3>{label}</h3>
-                  <div className="qb-inline">
-                    <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>
-                      {open === item.itemId ? 'Close' : 'Open'}
-                    </button>
-                    <button type="button" className="qb-button--main" disabled={busy} aria-label={`Publish: ${label}`} onClick={() => void publish(item)}>
-                      Publish
-                    </button>
-                    <button
-                      type="button"
-                      aria-expanded={sending === item.itemId}
-                      aria-label={`Send back to the author: ${label}`}
-                      onClick={() => {
-                        setSending(sending === item.itemId ? null : item.itemId);
-                        setReason('');
-                        setComment('');
-                      }}
-                    >
-                      Send back to the author
-                    </button>
-                  </div>
-                  {sending === item.itemId ? (
-                    <form aria-label={`Send back: ${label}`} className="qb-write" onSubmit={(event) => event.preventDefault()}>
-                      <div className="qb-field">
-                        <label htmlFor={`why-${item.itemId}`}>Why?</label>
-                        <select id={`why-${item.itemId}`} value={reason} onChange={(event) => setReason(event.target.value)}>
-                          <option value="">Choose the reason</option>
-                          {reasonsFor('request_changes').map((one) => (
-                            <option key={one.code} value={one.code}>
-                              {reasonWords(one.code)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="qb-field">
-                        <label htmlFor={`say-${item.itemId}`}>Your comment for the author</label>
-                        <textarea id={`say-${item.itemId}`} value={comment} onChange={(event) => setComment(event.target.value)} />
-                      </div>
-                      <button type="button" disabled={busy} onClick={() => void sendBack(item)}>
-                        Send it back
-                      </button>
-                    </form>
-                  ) : null}
-                  {open === item.itemId && version !== undefined ? (
-                    <div>
-                      <About version={version} topics={topics} />
-                      <AsAStudentSees version={version} label={`As a student sees it: ${label}`} />
-                      <Answer version={version} solution={solutions[item.itemId]} />
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+          <table className="qb-table">
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="qb-visually-hidden">Tick</span>
+                </th>
+                <th scope="col">Question</th>
+                <th scope="col">Topic</th>
+                <th scope="col">Approved by</th>
+                <th scope="col">When</th>
+                <th scope="col">What you can do</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((item, index) => {
+                const version = item.versions.at(-1);
+                const label = `${index + 1}. ${startOf(item)}`;
+                const tag = version?.taxonomyTags.find((one) => one.isPrimary) ?? version?.taxonomyTags[0];
+                const topic = topics.find((one) => one.conceptIdentityId === tag?.conceptIdentityId);
+                const approval = approvals.get(item.itemId);
+                return (
+                  <Fragment key={item.itemId}>
+                    <tr aria-label={label}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Tick: ${label}`}
+                          checked={ticked.has(item.itemId)}
+                          disabled={busy}
+                          onChange={() => setTicked((was) => (was.has(item.itemId) ? new Set([...was].filter((id) => id !== item.itemId)) : new Set([...was, item.itemId])))}
+                        />
+                      </td>
+                      <th scope="row">
+                        <QuestionLine stem={version?.stem} />
+                      </th>
+                      <td>{topic === undefined ? '' : `${topic.exam}: ${topic.path}`}</td>
+                      <td className="qb-address">{approval?.by ?? ''}</td>
+                      <td>{approval === undefined ? '' : ago(approval.at)}</td>
+                      <td>
+                        <div className="qb-inline">
+                          <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>
+                            {open === item.itemId ? 'Close' : 'Open'}
+                          </button>
+                          <button type="button" className="qb-button--main" disabled={busy} aria-label={`Publish: ${label}`} onClick={() => void publish(item)}>
+                            Publish
+                          </button>
+                          <button
+                            type="button"
+                            aria-expanded={sending === item.itemId}
+                            aria-label={`Send back to the author: ${label}`}
+                            onClick={() => {
+                              setSending(sending === item.itemId ? null : item.itemId);
+                              setReason('');
+                              setComment('');
+                            }}
+                          >
+                            Send back to the author
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {sending === item.itemId || open === item.itemId ? (
+                      <tr>
+                        <td colSpan={6}>
+                          {sending === item.itemId ? (
+                            <form aria-label={`Send back: ${label}`} className="qb-write" onSubmit={(event) => event.preventDefault()}>
+                              <div className="qb-field">
+                                <label htmlFor={`why-${item.itemId}`}>Why?</label>
+                                <select id={`why-${item.itemId}`} value={reason} onChange={(event) => setReason(event.target.value)}>
+                                  <option value="">Choose the reason</option>
+                                  {reasonsFor('request_changes').map((one) => (
+                                    <option key={one.code} value={one.code}>
+                                      {reasonWords(one.code)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="qb-field">
+                                <label htmlFor={`say-${item.itemId}`}>Your comment for the author</label>
+                                <textarea id={`say-${item.itemId}`} value={comment} onChange={(event) => setComment(event.target.value)} />
+                              </div>
+                              <button type="button" disabled={busy} onClick={() => void sendBack(item)}>
+                                Send it back
+                              </button>
+                            </form>
+                          ) : null}
+                          {open === item.itemId && version !== undefined ? (
+                            <div>
+                              <About version={version} topics={topics} />
+                              <AsAStudentSees version={version} label={`As a student sees it: ${label}`} />
+                              <Answer version={version} solution={solutions[item.itemId]} />
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </>
-      )}
-      {short === 'unread' ? <p>The topics that are short of questions could not be loaded.</p> : null}
-      {short === 'unread' || short.length === 0 ? null : (
-        <section aria-labelledby={shortId} className="qb-card">
-          <h2 id={shortId}>Topics students need, with too few questions</h2>
-          <p>Students are being told to practise these, and each has fewer than ten published questions.</p>
-          <ul>
-            {short.map((topic) => (
-              <li key={topic.conceptIdentityId}>
-                <strong>{topic.name}</strong>
-                {topic.path.length === 0 ? '' : ` (${topic.path.join(', ')})`}: {topic.published} {topic.published === 1 ? 'question' : 'questions'}, needed by {topic.students} {topic.students === 1 ? 'student' : 'students'}
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
         </>
       )}

@@ -28,7 +28,7 @@ import { AnalyticsEdge } from '../analytics/edge.js';
 import { ServerEmitter } from '../analytics/server-emitter.js';
 import { LocalDirectorySink, MemorySink, type AnalyticsSink } from '../analytics/sink.js';
 import { createLogger } from '../observability/logger.js';
-import { defaultMail, identityPrincipals, register as registerIdentity, sessionCookies, type BreachedPasswords, type MailPort, type PasswordHasher } from '../../contexts/identity/public/composition.js';
+import { defaultMail, identityPrincipals, register as registerIdentity, sessionCookies, staffEmails, type BreachedPasswords, type MailPort, type PasswordHasher } from '../../contexts/identity/public/composition.js';
 import { createJsonTelemetry, type Telemetry } from '../observability/telemetry.js';
 import { instrumentPool } from '../observability/instrumented-pool.js';
 import { TelemetryInterceptor } from '../observability/telemetry.interceptor.js';
@@ -189,6 +189,7 @@ export async function createApplication(
     audit,
     principals,
     entitlements: new BetaEntitlements(),
+    staffNames: staffEmails(pool),
     reviewPolicy: {
       warnAfterHours: config.reviewWarnAfterHours,
       escalateAfterHours: config.reviewEscalateAfterHours,

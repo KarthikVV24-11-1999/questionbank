@@ -16,8 +16,9 @@ describe('topics students need that have too few questions', () => {
     expect(answer.ok && answer.value.topics.map((topic) => [topic.name, topic.published, topic.students])).toEqual([['topic d', 0, 7], ['topic b', 0, 2], ['topic a', 9, 9]]);
   });
 
-  it('is for the people who add questions, not for students or writers', async () => {
-    for (const role of ['learner', 'author', 'reviewer']) {
+  it('is for the people who write and publish questions, not for students or reviewers', async () => {
+    expect((await handler([], {}).handle({}, as('author'))).ok).toBe(true);
+    for (const role of ['learner', 'reviewer']) {
       const refused = await handler([], {}).handle({}, as(role));
       expect(!refused.ok && refused.error.kind).toBe('Authorization');
     }

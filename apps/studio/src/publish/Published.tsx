@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent, type JSX } from 'react';
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type JSX } from 'react';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { About, Answer, AsAStudentSees } from '../questions/QuestionView.js';
 import type { Topic } from '../write/write-api.js';
 import { wordsOf } from '../questions/words-of.js';
 import { PasswordNeeded } from '../session/staff-api.js';
 import { PasswordCheck } from './PasswordCheck.js';
+import { QuestionLine } from '../questions/QuestionLine.js';
 import type { LiveQuestions, PublishApi } from './publish-api.js';
 
 /**
@@ -110,62 +111,85 @@ export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element 
       ) : (
         <>
           <p role="status">{`${page.total} ${page.total === 1 ? 'question' : 'questions'}${page.total > page.questions.length ? `, ${page.offset + 1} to ${page.offset + page.questions.length} shown` : ''}`}</p>
-          <ul className="qb-list">
+          <table className="qb-table">
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                <th scope="col">Topic</th>
+                <th scope="col">For students</th>
+                <th scope="col">What you can do</th>
+              </tr>
+            </thead>
+            <tbody>
             {page.questions.map((item) => {
               const version = item.versions.at(-1);
               const label = startOf(item);
               const stopped = item.lifecycleState === 'suspended';
               const offered: readonly Deed[] = stopped ? ['showAgain', 'retire'] : ['stop', 'retire'];
+              const tag = version?.taxonomyTags.find((one) => one.isPrimary) ?? version?.taxonomyTags[0];
+              const topic = topics.find((one) => one.conceptIdentityId === tag?.conceptIdentityId);
               return (
-                <li key={item.itemId} className="qb-card">
-                  <h3>{label}</h3>
-                  <p>
-                    <strong>{stopped ? 'Stopped: students are not shown it' : 'Live for students'}</strong>
-                  </p>
-                  <div className="qb-inline">
-                    <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>
-                      {open === item.itemId ? 'Close' : 'Open'}
-                    </button>
-                    {offered.map((deed) => (
-                      <button key={deed} type="button" aria-label={`${DEEDS[deed].button}: ${label}`} onClick={() => ask(item, deed)}>
-                        {DEEDS[deed].button}
-                      </button>
-                    ))}
-                  </div>
-                  {asked?.item.itemId === item.itemId ? (
-                    <form
-                      aria-label={`${DEEDS[asked.deed].button}: ${label}`}
-                      className="qb-write"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void carryOut();
-                      }}
-                    >
-                      <label className="qb-field">
-                        {DEEDS[asked.deed].why}
-                        <textarea autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
-                      </label>
+                <Fragment key={item.itemId}>
+                  <tr aria-label={label}>
+                    <th scope="row">
+                      <QuestionLine stem={version?.stem} />
+                    </th>
+                    <td>{topic === undefined ? '' : `${topic.exam}: ${topic.path}`}</td>
+                    <td>{stopped ? 'Stopped: students are not shown it' : 'Live for students'}</td>
+                    <td>
                       <div className="qb-inline">
-                        <button type="submit" className="qb-button--main" disabled={busy}>
-                          {DEEDS[asked.deed].go}
+                        <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>
+                          {open === item.itemId ? 'Close' : 'Open'}
                         </button>
-                        <button type="button" onClick={() => (setAsked(null), setNeeding(false))}>
-                          Leave it as it is
-                        </button>
+                        {offered.map((deed) => (
+                          <button key={deed} type="button" aria-label={`${DEEDS[deed].button}: ${label}`} onClick={() => ask(item, deed)}>
+                            {DEEDS[deed].button}
+                          </button>
+                        ))}
                       </div>
-                    </form>
+                    </td>
+                  </tr>
+                  {asked?.item.itemId === item.itemId || open === item.itemId ? (
+                    <tr>
+                      <td colSpan={4}>
+                        {asked?.item.itemId === item.itemId ? (
+                          <form
+                            aria-label={`${DEEDS[asked.deed].button}: ${label}`}
+                            className="qb-write"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void carryOut();
+                            }}
+                          >
+                            <label className="qb-field">
+                              {DEEDS[asked.deed].why}
+                              <textarea autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
+                            </label>
+                            <div className="qb-inline">
+                              <button type="submit" className="qb-button--main" disabled={busy}>
+                                {DEEDS[asked.deed].go}
+                              </button>
+                              <button type="button" onClick={() => (setAsked(null), setNeeding(false))}>
+                                Leave it as it is
+                              </button>
+                            </div>
+                          </form>
+                        ) : null}
+                        {open === item.itemId && version !== undefined ? (
+                          <div>
+                            <About version={version} topics={topics} />
+                            <AsAStudentSees version={version} label={`As a student sees it: ${label}`} />
+                            <Answer version={version} solution={solutions[item.itemId]} />
+                          </div>
+                        ) : null}
+                      </td>
+                    </tr>
                   ) : null}
-                  {open === item.itemId && version !== undefined ? (
-                    <div>
-                      <About version={version} topics={topics} />
-                      <AsAStudentSees version={version} label={`As a student sees it: ${label}`} />
-                      <Answer version={version} solution={solutions[item.itemId]} />
-                    </div>
-                  ) : null}
-                </li>
+                </Fragment>
               );
             })}
-          </ul>
+            </tbody>
+          </table>
           {page.total > page.questions.length ? (
             <nav aria-label="Pages of published questions" className="qb-inline">
               <button type="button" disabled={page.offset === 0} onClick={() => setSought((was) => ({ ...was, offset: Math.max(0, was.offset - 20) }))}>

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { REVIEWER_SAID, memoryWrite, myQuestion } from '../testing/write-fakes.js';
+import { parseQuestionText } from '@questionbank/question-text';
 import { MyQuestions, PAGE_SIZE } from './MyQuestions.js';
 
 const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void; upload?: string | null } = {}) => {
@@ -14,7 +15,8 @@ const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?
 describe('the list of a teacher\'s own questions', () => {
   it('says where each question stands, in words, and offers each the one thing that can be done with it', async () => {
     show({ items: [myQuestion('draft', undefined, 'q1', 'A draft'), myQuestion('in_review', undefined, 'q2', 'Waiting one'), myQuestion('changes_requested', REVIEWER_SAID, 'q3', 'Sent back'), myQuestion('approved', undefined, 'q4', 'Approved one'), myQuestion('published', undefined, 'q5', 'Live one')] });
-    const rows = await screen.findAllByRole('listitem');
+    await screen.findByRole("table");
+    const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(5);
     expect(within(rows[0] as HTMLElement).getByText('Draft')).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText('Waiting for review')).toBeInTheDocument();
@@ -92,7 +94,7 @@ describe('the list of a teacher\'s own questions', () => {
 
   it('has nothing an accessibility check can find', async () => {
     const { view } = show({ items: [myQuestion('changes_requested', REVIEWER_SAID), myQuestion('in_review', undefined, 'q2')] });
-    await screen.findAllByRole('listitem');
+    await screen.findByRole('table');
     expect(await accessibilityViolations(view.container)).toEqual([]);
   });
 
@@ -107,13 +109,13 @@ describe('the list of a teacher\'s own questions', () => {
       const user = userEvent.setup();
       show({ items: [fromUpload('draft', 'a1', 'Uploaded first', 'batch-1'), fromUpload('in_review', 'a2', 'Uploaded second', 'batch-1'), fromUpload('draft', 'b1', 'From another file', 'batch-2'), fromUpload('draft', 'w1', 'Written here', null)] });
       await screen.findByText('Written here');
-      expect(screen.getAllByRole('listitem')).toHaveLength(4);
-      await user.selectOptions(screen.getByLabelText('Which questions'), screen.getByRole('option', { name: /Upload of .* \(2 questions\)/u }));
-      expect(screen.getAllByRole('listitem').map((one) => within(one).getByRole('heading').textContent)).toEqual(['Uploaded first', 'Uploaded second']);
+      expect(screen.getAllByRole('rowheader')).toHaveLength(4);
+      await user.selectOptions(screen.getByLabelText('Which questions'), screen.getByRole('option', { name: /^Upload, .*\(2 questions\)/u }));
+      expect(screen.getAllByRole('rowheader').map((one) => one.textContent)).toEqual(['Uploaded first', 'Uploaded second']);
       await user.selectOptions(screen.getByLabelText('Where they stand'), 'in_review');
-      expect(screen.getAllByRole('listitem').map((one) => within(one).getByRole('heading').textContent)).toEqual(['Uploaded second']);
+      expect(screen.getAllByRole('rowheader').map((one) => one.textContent)).toEqual(['Uploaded second']);
       await user.selectOptions(screen.getByLabelText('Which questions'), 'none');
-      expect(screen.queryAllByRole('listitem')).toEqual([]);
+      expect(screen.queryAllByRole('rowheader')).toEqual([]);
       expect(screen.getByRole('status')).toHaveTextContent('0 questions');
     });
 
@@ -127,11 +129,11 @@ describe('the list of a teacher\'s own questions', () => {
       const user = userEvent.setup();
       show({ items: Array.from({ length: PAGE_SIZE + 5 }, (_, at) => fromUpload('draft', `q${at}`, `Question ${at}`, 'batch-1')) });
       await screen.findByText('Question 0');
-      expect(screen.getAllByRole('listitem')).toHaveLength(PAGE_SIZE);
+      expect(screen.getAllByRole('rowheader')).toHaveLength(PAGE_SIZE);
       expect(screen.getByRole('status')).toHaveTextContent(`${PAGE_SIZE + 5} questions, 1 to ${PAGE_SIZE} shown`);
       expect(screen.getByRole('button', { name: 'Earlier ones' })).toBeDisabled();
       await user.click(screen.getByRole('button', { name: 'Later ones' }));
-      expect(screen.getAllByRole('listitem')).toHaveLength(5);
+      expect(screen.getAllByRole('rowheader')).toHaveLength(5);
       expect(screen.getByRole('button', { name: 'Later ones' })).toBeDisabled();
     });
 
@@ -177,7 +179,7 @@ describe('getting rid of a question', () => {
     await user.click(screen.getByRole('button', { name: 'Remove it' }));
     expect(await screen.findByText('Removed from your list.')).toBeInTheDocument();
     expect(fake.calls).toContain('remove q1');
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Turned down' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('row', { name: 'Turned down' })).toBeNull());
   });
 
   it('deletes every draft of one upload at once, and nothing that has been sent', async () => {
@@ -188,5 +190,46 @@ describe('getting rid of a question', () => {
     await user.click(screen.getByRole('button', { name: 'Delete them' }));
     expect(await screen.findByText('2 deleted.')).toBeInTheDocument();
     expect(fake.calls.filter((call) => call.startsWith('delete'))).toEqual(['delete q1', 'delete q2']);
+  });
+});
+
+describe('the table of questions', () => {
+  it('draws each question with its topic, how hard it is and how long ago it was written', async () => {
+    const made = myQuestion('draft', undefined, 'q1', 'A speed.');
+    const version = made.question.versions.at(-1)!;
+    show({ items: [{ ...made, question: { ...made.question, versions: [{ ...version, stem: parseQuestionText('A speed $v = 2$ is given.') as never }] } }] });
+    const row = await screen.findByRole('row', { name: /^A speed/u });
+    expect(within(row).getByRole('rowheader').querySelector('math')).not.toBeNull();
+    await waitFor(() => expect(within(row).getByText('JEE: Physics › Mechanics › Kinematics')).toBeInTheDocument());
+    expect(within(row).getByText('Medium')).toBeInTheDocument();
+    expect(within(row).getByText(/ago$|^\d+ \w+ \d{4}$|^yesterday$/u)).toBeInTheDocument();
+  });
+
+  it('ticks drafts in any view, and sends or deletes only those ticked', async () => {
+    const user = userEvent.setup();
+    const { calls } = show({ items: [myQuestion('draft', undefined, 'q1', 'First draft'), myQuestion('draft', undefined, 'q2', 'Second draft'), myQuestion('in_review', undefined, 'q3', 'Waiting one')] });
+    expect(await screen.findByRole('row', { name: 'Waiting one' })).not.toContainElement(screen.queryByRole('checkbox', { name: 'Tick: Waiting one' }));
+    expect(screen.queryByRole('button', { name: /ticked/u })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Tick: Second draft' }));
+    await user.click(screen.getByRole('button', { name: 'Send the 1 ticked for review' }));
+    await screen.findByText('1 sent for review.');
+    expect(calls.filter((one) => one.startsWith('send'))).toEqual(['send q2']);
+    await user.click(screen.getByRole('checkbox', { name: 'Tick every draft on this page' }));
+    await user.click(screen.getByRole('button', { name: /^Delete the \d ticked$/u }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete them' }));
+    await screen.findByText(/deleted\./u);
+    expect(screen.queryByRole('row', { name: 'First draft' })).toBeNull();
+  });
+
+  it('names an upload by its file and the time, so that two of one day are told apart', async () => {
+    const uploaded = (itemId: string, batch: string, file: string, at: string) => {
+      const made = myQuestion('draft', undefined, itemId, `Question ${itemId}`);
+      const version = made.question.versions.at(-1)!;
+      return { ...made, question: { ...made.question, versions: [{ ...version, createdAt: at, provenance: { ...version.provenance, importBatchId: batch, importSource: file } }] } };
+    };
+    show({ items: [uploaded('a', 'b1', 'week-one.xlsx', '2026-12-30T09:00:00.000Z'), uploaded('b', 'b2', 'week-two.xlsx', '2026-12-30T11:00:00.000Z')] });
+    const choice = await screen.findByLabelText('Which questions');
+    const named = within(choice).getAllByRole('option').map((one) => one.textContent ?? '');
+    expect(named.slice(2)).toEqual([expect.stringMatching(/^week-one\.xlsx, 30 Dec.*\(1 question\)$/u), expect.stringMatching(/^week-two\.xlsx, 30 Dec.*\(1 question\)$/u)]);
   });
 });

@@ -57,7 +57,7 @@ Dashboard · Authoring · Review Queue · Content Health · Taxonomy · Exams & 
 | Decision | Justification |
 |---|---|
 | Sidebar, not tabs; command palette (⌘K) as the primary navigation | Reviewers work keyboard-first at 60+ items/hour (PRD §4 P4). |
-| Studio is desktop-only below 1280 px, with an explicit "use a larger screen" gate | An authoring tool on a phone is a fiction; pretending otherwise costs real engineering. |
+| Studio is desktop-only below 1024 px, with an explicit "use a larger screen" gate | An authoring tool on a phone is a fiction; pretending otherwise costs real engineering. |
 
 ---
 
@@ -171,7 +171,7 @@ React subscribes; React never owns. It persists on every event, not on unmount. 
 |---|---|
 | Mobile-first from a **360 px floor**; breakpoints 360 / 480 / 768 / 1024 / 1280 | The minimum supported device (NFR §2) is the default test target, not an afterthought. |
 | Learn on desktop is a centred, wider column — **not a redesign** | Students overwhelmingly use phones; a bespoke desktop layout is cost without return. |
-| Studio has a hard 1280 px minimum with an explicit gate below it | See §2. |
+| Studio has a hard 1024 px minimum with an explicit gate below it | The smallest laptop screen. It was 1280 px until the screens were checked at 1024 × 768. See §2. |
 | Exam runtime keeps item presentation identical across sizes; only the palette relocates (bottom sheet ↔ sidebar) | Item presentation is exam fidelity and must not vary. |
 | Fluid type via `clamp()`; OS text scaling to 200% must not break layout | ACC-08, and Indian Android users scale text more than Western defaults assume. |
 | Container queries for components appearing in multiple contexts | An ItemCard in a list and in a review pane should not need two implementations. |

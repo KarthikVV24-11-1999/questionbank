@@ -300,6 +300,8 @@ describe('a slow minute on the runner: three runs and the middle one', () => {
 
   it('counts a failed operation from whichever run had it, and does not repeat a run for one', () => {
     assert.equal(signIn([run(fine), run(fine, { ok: 199, failures: { 500: 1 } }), run(fine)]).fails, true);
+    const failed = run(fine, { ok: 199, failures: { 500: 1 } });
+    assert.deepEqual(combineRuns([failed, failed, run(fine)]).signIn.failures, { 500: 2 });
     assert.equal(worthRepeating(judge(run(over))), true);
     assert.equal(worthRepeating(judge(run(over, { ok: 199, failures: { 500: 1 } }))), false);
     assert.equal(worthRepeating(judge(run(fine))), false);

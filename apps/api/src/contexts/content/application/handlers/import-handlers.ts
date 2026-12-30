@@ -112,9 +112,10 @@ function revalidateBodies(
 }
 
 /** Own work is `original`; licensed work is `licensed` and names whom to credit (a licence cannot be recorded without the credit it demands). */
-function authoredProvenance(licensing: CreateLicensingStatusProps, batchId: string): Parameters<typeof createItemVersion>[0]['provenance'] {
-  if (licensing.status !== 'licensed') return { sourceType: 'original', importBatchId: batchId };
-  return { sourceType: 'licensed', authorRef: licensing.attribution as string, importBatchId: batchId };
+function authoredProvenance(licensing: CreateLicensingStatusProps, batchId: string, source: string): Parameters<typeof createItemVersion>[0]['provenance'] {
+  const from = { importBatchId: batchId, importSource: source };
+  if (licensing.status !== 'licensed') return { sourceType: 'original', ...from };
+  return { sourceType: 'licensed', authorRef: licensing.attribution as string, ...from };
 }
 
 export class ImportItemBatchHandler implements Handler<ImportItemBatch, ImportReport> {
@@ -232,7 +233,7 @@ export class ImportItemBatchHandler implements Handler<ImportItemBatch, ImportRe
         // the batch and the source, so a defect found later can be traced to
         // the corpus it came from rather than to "an import, some time".
         provenance: authored
-          ? authoredProvenance(record.licensing ?? header.licensing, header.batchId)
+          ? authoredProvenance(record.licensing ?? header.licensing, header.batchId, header.source)
           : {
               sourceType: 'previous_year',
               sourceExam: record.sourceExam ?? header.source,

@@ -328,3 +328,10 @@ export class PostgresRoleStore implements RoleStore {
     });
   }
 }
+
+/** The addresses of these users, for another context's lists that say who did something. An id that is nobody's is left out. */
+export async function emailsOf(pool: Pool, userIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  if (userIds.length === 0) return new Map();
+  const { rows } = await pool.query<{ user_id: string; email: string }>('SELECT user_id, email FROM identity.app_user WHERE user_id = ANY($1::uuid[])', [[...userIds]]);
+  return new Map(rows.map((row) => [row.user_id, row.email]));
+}

@@ -79,6 +79,8 @@ function serveBuild(dist: string): Promise<Server> {
 /** The topic is found and chosen with the keyboard alone: type part of its name, and Enter. */
 async function chooseTopic(page: Page): Promise<void> {
   const field = page.getByRole('combobox', { name: 'Topic' });
+  // shut until the topics have arrived, when focusing it would go nowhere
+  await expect.poll(() => field.isEnabled()).toBe(true);
   await field.focus();
   await page.keyboard.type('kinem');
   await page.getByRole('option', { name: 'Physics › Mechanics › Kinematics' }).waitFor();
@@ -226,6 +228,13 @@ async function writeNumber(page: Page): Promise<void> {
   await page.getByLabel('My own work').check();
 }
 
+/** A number question under its own words, so that it is told apart from the others. */
+async function writeAnother(page: Page, stem: string): Promise<void> {
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await writeNumber(page);
+  await page.getByLabel('Question', { exact: true }).fill(stem);
+}
+
 const sendFromWrite = async (page: Page): Promise<void> => {
   await page.getByText('Saved to your account.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Send for review' }).click();
@@ -234,7 +243,7 @@ const sendFromWrite = async (page: Page): Promise<void> => {
 
 describe('the whole path of a question, in a browser, through both apps as they are built', () => {
   it('goes from three roles given, to a question written, reviewed, mended, approved and published, to a student reading its solution', async () => {
-    const [admin, author, reviewer, operator, student] = (await Promise.all(['admin', 'author', 'reviewer', 'operator', 'student'].map(signUp))) as [Person, Person, Person, Person, Person];
+    const [admin, author, reviewer, operator, student, classmate] = (await Promise.all(['admin', 'author', 'reviewer', 'operator', 'student', 'classmate'].map(signUp))) as [Person, Person, Person, Person, Person, Person];
     const lines: string[] = [];
     expect(await bootstrapAdmin([admin.email], () => ({ ok: true as const, value: { databaseUrl: DATABASE_URL } }), (line) => void lines.push(line))).toBe(0);
     const asAuthor = authOf(author);
@@ -380,7 +389,33 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await rpage.getByRole('button', { name: 'Approve' }).click();
     await rpage.getByText(/Nothing is waiting for you to review/u).waitFor();
     await scan(rpage, 'review-nothing-waiting');
+
+    // ---- the author gets rid of two: a draft is deleted, and one that was not accepted leaves their list ----
+    await writeAnother(page, 'A turned down question about a stone that falls for three seconds.');
+    await sendFromWrite(page);
+    await rpage.getByRole('button', { name: 'Look again' }).click();
+    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    await rpage.getByRole('button', { name: 'Do not accept' }).click();
+    await rpage.getByLabel('Why?').selectOption({ index: 1 });
+    await rpage.getByLabel('Your comment for the author').fill('We have this one already.');
+    await rpage.getByRole('button', { name: 'Turn it down' }).click();
+    await rpage.getByText(/Nothing is waiting for you to review/u).waitFor();
     await checking.context.close();
+    await writeAnother(page, 'A draft about a stone that is to be thrown away.');
+    await page.getByText('Saved to your account.', { exact: true }).waitFor();
+    await page.waitForTimeout(1_500);
+    await page.getByRole('button', { name: 'My questions', exact: true }).click();
+    const turnedDown = page.getByRole('row', { name: /^A turned down question/u });
+    await turnedDown.getByRole('button', { name: /^Remove from my list/u }).click();
+    await page.getByRole('button', { name: 'Remove it' }).click();
+    await page.getByText('Removed from your list.').waitFor();
+    await turnedDown.waitFor({ state: 'detached' });
+    const thrownAway = page.getByRole('row', { name: /^A draft about a stone/u });
+    await thrownAway.getByRole('button', { name: /^Delete:/u }).click();
+    await page.getByRole('button', { name: 'Delete it' }).click();
+    await page.getByText('Deleted.', { exact: true }).waitFor();
+    await thrownAway.waitFor({ state: 'detached' });
+    await scan(page, 'my-questions-after-deleting');
 
     // ---- Content operations publishes both, typing the password ----
     const ops = await newPerson();
@@ -403,7 +438,6 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await ops.page.getByText(/^Published: /u).waitFor();
     await ops.page.getByText('Nothing is waiting to be published.').waitFor();
     await scan(ops.page, 'publish-empty');
-    await ops.context.close();
 
     // ---- a student is given them in practice, answers, and reads the solutions ----
     const learner = await newPerson();
@@ -447,6 +481,43 @@ describe('the whole path of a question, in a browser, through both apps as they 
     }
     expect(solutions.join('\n')).toContain('Only the component of the weight along the ramp accelerates the block.');
     expect(solutions.join('\n')).toContain('The speed is g times t, which is 9.8 times 2.');
+
+    // ---- the publisher stops showing one, and the next practice a student is given does not have it: a classmate's, who has seen neither, so that only the stopping can keep it out ----
+    await ops.page.getByRole('button', { name: 'Published', exact: true }).click();
+    const stone = ops.page.getByRole('row', { name: /^A stone falls from rest/u });
+    await stone.getByRole('button', { name: /^Stop showing to students/u }).click();
+    await ops.page.getByLabel('Why should students stop seeing it?').fill('The answer needs checking.');
+    await ops.page.getByRole('button', { name: 'Stop showing it' }).click();
+    const stopped = ops.page.getByText(/^Students are no longer shown it/u);
+    await stopped.or(ops.page.getByRole('form', { name: 'Password check' })).first().waitFor();
+    if (!(await stopped.isVisible())) {
+      await ops.page.getByLabel('Your password').fill(PASSWORD);
+      await ops.page.getByRole('button', { name: 'Go on' }).click();
+    }
+    await stopped.waitFor();
+    await scan(ops.page, 'published-stopped');
+    await ops.page.getByRole('button', { name: 'Show to students again', exact: false }).first().waitFor();
+    await ops.page.getByRole('button', { name: 'Topics to write', exact: true }).click();
+    await ops.page.getByRole('region', { name: 'Topics to write' }).waitFor();
+    await scan(ops.page, 'topics-to-write');
+    await ops.context.close();
+    const login = await http().post('/v1/identity/login').send({ email: classmate.email, password: PASSWORD });
+    const asClassmate = authOf({ ...classmate, auth: `Bearer ${login.body.sessionToken as string}` });
+    const next = await http().post('/v1/assessment/practice-attempts').set(asClassmate).set('Idempotency-Key', randomUUID()).send({ examProfileVersionId: syllabus.profileVersionId, selectionStrategy: 'filtered', scopeFilter: {}, difficultyBand: 'moderate', count: 2 });
+    expect(next.status, JSON.stringify(next.body)).toBe(201);
+    const nextId = next.body.attempt.attemptId as string;
+    expect((await http().post(`/v1/assessment/attempts/${nextId}/start`).set(asClassmate)).status).toBe(200);
+    await learner.context.clearCookies();
+    await learner.page.goto(learnOrigin);
+    await learner.page.getByLabel('Email address').fill(classmate.email);
+    await learner.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await learner.page.getByRole('button', { name: 'Sign in' }).click();
+    await learner.page.getByRole('link', { name: 'Choose your exam' }).waitFor();
+    await learner.page.goto(`${learnOrigin}/?practice=${nextId}`);
+    const only = learner.page.getByRole('region', { name: 'Question 1' });
+    await only.waitFor();
+    expect(await only.innerText()).toContain('slopes at angle');
+    expect(await learner.page.getByRole('button', { name: /^Question 2(,|$)/u }).count()).toBe(0);
     await learner.context.close();
 
     // ---- signing out takes what was being written off the computer, and asks first when it is not in the account ----

@@ -9,7 +9,7 @@ import type { ApplicationContext, CurriculumSource, NeededTopicReader, Published
  * A topic is one students need when a student's mastery of it is weak or developing, which is what their home screen recommends from. No student is named: the answer says how
  * many, and nothing about who.
  */
-export const LIST_TOPICS_SHORT_OF_QUESTIONS_POLICY = policy('ListTopicsShortOfQuestions', [ROLES.contentOps, ROLES.admin]);
+export const LIST_TOPICS_SHORT_OF_QUESTIONS_POLICY = policy('ListTopicsShortOfQuestions', [ROLES.author, ROLES.contentOps, ROLES.admin]);
 
 /** A full practice run is ten questions; under that, a student is given a short one. */
 export const ENOUGH_QUESTIONS = 10;

@@ -9,23 +9,15 @@ import { Publish } from './Publish.js';
 const two = [approvedQuestion('a', 'The oldest question.'), approvedQuestion('b', 'The newer question.')];
 
 describe('Publish', () => {
-  it('names the topics students need that are short of questions, and says so when they cannot be read without hiding the list', async () => {
-    const short = [{ conceptIdentityId: 'c', name: 'Mole concept', path: ['Chemistry', 'Basic concepts'], students: 3, published: 1 }];
-    const { api, stepUp } = memoryPublish({ items: two, short });
-    const { unmount } = render(<Publish api={api} stepUp={stepUp} />);
-    const section = await screen.findByRole('region', { name: 'Topics students need, with too few questions' });
-    expect(within(section).getByRole('listitem')).toHaveTextContent('Mole concept (Chemistry, Basic concepts): 1 question, needed by 3 students');
-    unmount();
-    render(<Publish api={memoryPublish({ items: two, short: new Error('down') }).api} stepUp={stepUp} />);
-    expect(await screen.findByText('The topics that are short of questions could not be loaded.')).toBeInTheDocument();
-    expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(2);
-  });
-
-  it('lists what is approved, oldest first, and says plainly when nothing is', async () => {
+  it('lists what is approved, oldest first, drawn, with its topic, who approved it and how long ago, and says plainly when nothing is', async () => {
     const { api, stepUp } = memoryPublish({ items: two });
-    const { unmount } = render(<Publish api={api} stepUp={stepUp} />);
-    const headings = await screen.findAllByRole('heading', { level: 3 });
-    expect(headings.map((one) => one.textContent)).toEqual(['1. The oldest question.', '2. The newer question.']);
+    const { unmount } = render(<Publish api={api} stepUp={stepUp} topics={async () => TOPICS} />);
+    const rows = await screen.findAllByRole('row', { name: /question\.$/u });
+    expect(rows.map((one) => one.getAttribute('aria-label'))).toEqual(['1. The oldest question.', '2. The newer question.']);
+    await waitFor(() => expect(within(rows[0]!).getAllByRole('cell')[1]).toHaveTextContent('JEE: Physics'));
+    expect(within(rows[0]!).getByRole('rowheader')).toHaveTextContent('The oldest question.');
+    expect(within(rows[0]!).getByText('ravi@school.test')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('2 hours ago')).toBeInTheDocument();
     unmount();
     render(<Publish api={memoryPublish().api} stepUp={stepUp} />);
     expect(await screen.findByText('Nothing is waiting to be published.')).toBeInTheDocument();
@@ -57,7 +49,7 @@ describe('Publish', () => {
     expect(await screen.findByText('Published: The newer question.')).toBeInTheDocument();
     expect(fake.calls.filter((call) => call.startsWith('publish'))).toEqual(['publish b', 'publish b']);
     expect(screen.queryByRole('form', { name: 'Password check' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: '2. The newer question.' })).toBeNull();
+    expect(screen.queryByRole('row', { name: '2. The newer question.' })).toBeNull();
   });
 
   it('says a refusal as a sentence and keeps the question in the list', async () => {
@@ -66,7 +58,7 @@ describe('Publish', () => {
     render(<Publish api={fake.api} stepUp={fake.stepUp} />);
     await user.click(await screen.findByRole('button', { name: 'Publish: 1. The oldest question.' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot be published');
-    expect(screen.getByRole('heading', { name: '1. The oldest question.' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: '1. The oldest question.' })).toBeInTheDocument();
   });
 
   it('lets Content operations send an approved question back with a reason and a comment, so that none is left that can neither be published nor changed', async () => {
@@ -163,8 +155,8 @@ describe('Publish', () => {
     expect(await screen.findByText('Published 2.')).toBeInTheDocument();
     expect(calls.filter((one) => one.startsWith('stepUp'))).toHaveLength(1);
     expect(calls.filter((one) => one.startsWith('publish'))).toEqual(['publish a', 'publish a', 'publish c']);
-    expect(screen.queryByRole('heading', { name: /The oldest question/u })).toBeNull();
-    expect(screen.getByRole('heading', { name: /The newer question/u })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /The oldest question/u })).toBeNull();
+    expect(screen.getByRole('row', { name: /The newer question/u })).toBeInTheDocument();
   });
 
   it('names a ticked question that could not be published and publishes the rest', async () => {
@@ -204,7 +196,7 @@ describe('what is already live', () => {
     const user = await openTab(fake);
     await user.type(screen.getByRole('searchbox', { name: 'Find by words in the question' }), 'gas{Enter}');
     expect(await screen.findByText('1 question')).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((one) => one.textContent)).toEqual(['A gas is heated.']);
+    expect(screen.getAllByRole('rowheader').map((one) => one.textContent)).toEqual(['A gas is heated.']);
     await user.clear(screen.getByRole('searchbox'));
     await user.type(screen.getByRole('searchbox'), 'nothing like it{Enter}');
     expect(await screen.findByText('No published question holds those words.')).toBeInTheDocument();
@@ -235,7 +227,7 @@ describe('what is already live', () => {
     await user.type(screen.getByRole('textbox'), 'Replaced.');
     await user.click(screen.getByRole('button', { name: 'Retire it' }));
     expect(await screen.findByText('Retired: A gas is heated.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'A gas is heated.' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('row', { name: 'A gas is heated.' })).toBeNull());
     expect(await accessibilityViolations(document.body)).toEqual([]);
   });
 });

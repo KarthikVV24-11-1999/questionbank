@@ -147,6 +147,8 @@ export interface ContentCompositionDeps {
    * will later replace. Optional so a module wired without one still refuses the paid depth.
    */
   readonly entitlements?: Entitlements;
+  /** Staff addresses by user id, for the lists that say who approved a question. Identity's, handed over by the composition root. */
+  readonly staffNames?: (userIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   /**
    * The raw numbers, not a constructed `ReviewPolicy` (M4-26). `createReviewPolicy`
    * lives in `domain/review/review-policy.ts`; `platform/composition/` may
@@ -223,6 +225,7 @@ function assemble(deps: ContentCompositionDeps) {
     solutions,
     assets,
     reviews,
+    ...(deps.staffNames === undefined ? {} : { staffNames: deps.staffNames }),
     store: deps.mediaStore,
     renderer,
     entitlements,

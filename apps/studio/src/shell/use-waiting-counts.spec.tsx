@@ -7,7 +7,7 @@ import { useWaitingCounts } from './use-waiting-counts.js';
 describe('the counts beside Review and Publish', () => {
   it('reads only the ones the person is offered, and keeps what it had when a count cannot be read', async () => {
     const waiting = vi.fn(async () => ({ total: 6 }));
-    const approved = vi.fn(async (): Promise<readonly unknown[]> => {
+    const approved = vi.fn(async (): Promise<{ questions: readonly unknown[] }> => {
       throw new Error('down');
     });
     const offered = visibleDestinations(['reviewer']);

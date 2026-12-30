@@ -1405,6 +1405,7 @@ components:
         generationRunId: { type: string }
         confidence: { type: number }
         importBatchId: { type: string }
+        importSource: { type: string, description: 'The name of the uploaded file.' }
 
     NumericAnswerSpec:
       type: object
@@ -1569,6 +1570,16 @@ components:
       required: [questions]
       properties:
         questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
+        approvals: { type: array, items: { $ref: '#/components/schemas/AuthoringApproval' } }
+
+    AuthoringApproval:
+      type: object
+      additionalProperties: false
+      required: [itemId, at]
+      properties:
+        itemId: { type: string }
+        at: { type: string }
+        by: { type: string, description: 'The address of the reviewer who approved it.' }
 
     AuthoringLiveQuestionsPage:
       type: object

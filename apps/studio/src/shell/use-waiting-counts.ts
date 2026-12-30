@@ -9,7 +9,7 @@ export function useWaitingCounts(
   shown: string | null,
   offered: readonly Destination[],
   waiting: () => Promise<{ readonly total: number }>,
-  approved: () => Promise<readonly unknown[]>,
+  approved: () => Promise<{ readonly questions: readonly unknown[] }>,
 ): readonly [Readonly<Record<string, number>>, (destinationId: string, total: number) => void] {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
   const set = useCallback((destinationId: string, total: number) => setCounts((was) => (was[destinationId] === total ? was : { ...was, [destinationId]: total })), []);
@@ -18,7 +18,7 @@ export function useWaitingCounts(
 
   useEffect(() => {
     if (reviews) void waiting().then((found) => set('review-queue', found.total), () => undefined);
-    if (publishes) void approved().then((found) => set('publish', found.length), () => undefined);
+    if (publishes) void approved().then((found) => set('publish', found.questions.length), () => undefined);
   }, [shown, reviews, publishes, waiting, approved, set]);
 
   return [counts, set];

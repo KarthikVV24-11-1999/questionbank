@@ -21,10 +21,10 @@ function renderShell(overrides: Partial<Parameters<typeof StudioShell>[0]> = {})
   return { ...result, onNavigate };
 }
 
-describe('the 1280 px gate (FRONTEND §2, §9)', () => {
+describe('the 1024 px gate (FRONTEND §2, §9)', () => {
   // Asserted at the boundary itself, because an off-by-one here is a Studio
   // that refuses to open on the exact screen it was specified for.
-  it('gates at 1279 and does not at 1280', () => {
+  it('gates at 1023 and does not at 1024', () => {
     const gated = render(
       <ViewportGate width={MINIMUM_VIEWPORT_WIDTH - 1}>
         <p>authoring</p>
@@ -51,11 +51,11 @@ describe('the 1280 px gate (FRONTEND §2, §9)', () => {
 
   it('says how wide the window actually is, so the message is actionable', () => {
     render(
-      <ViewportGate width={1024}>
+      <ViewportGate width={800}>
         <p>authoring</p>
       </ViewportGate>,
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('1024');
+    expect(screen.getByRole('alert')).toHaveTextContent('800');
   });
 });
 
@@ -122,6 +122,8 @@ describe('the sidebar (FRONTEND §2)', () => {
     expect(screen.getByRole('button', { name: 'Review' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Topics to write' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Queue Management' })).toHaveFocus();
 
@@ -306,14 +308,14 @@ describe('what a person is offered', () => {
   const ids = (roles: readonly string[]) => visibleDestinations(roles).map((destination) => destination.id);
 
   it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {
-    expect(ids(['author'])).toEqual(['write', 'upload', 'my-questions']);
+    expect(ids(['author'])).toEqual(['write', 'upload', 'my-questions', 'needed-topics']);
     expect(ids(['reviewer'])).toEqual(['review-queue']);
-    expect(ids(['content_ops'])).toEqual(['publish']);
+    expect(ids(['content_ops'])).toEqual(['publish', 'needed-topics']);
     // a person with several roles sees every screen their roles open, once
-    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'upload', 'my-questions', 'review-queue', 'publish']);
+    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'upload', 'my-questions', 'review-queue', 'publish', 'needed-topics']);
     expect(ids(['curriculum_curator'])).toEqual([]);
     expect(ids(['admin'])).toEqual(['people']);
-    expect(ids(['admin', 'author'])).toEqual(['write', 'upload', 'my-questions', 'people']);
+    expect(ids(['admin', 'author'])).toEqual(['write', 'upload', 'my-questions', 'needed-topics', 'people']);
     expect(ids(['learner'])).toEqual([]);
     expect(ids([])).toEqual([]);
     for (const destination of visibleDestinations(['admin', 'author', 'reviewer', 'content_ops', 'curriculum_curator', 'exam_owner', 'ops'])) {

@@ -139,6 +139,7 @@ interface ProvenanceRow {
   readonly generation_run_id: string | null;
   readonly confidence: string | null;
   readonly import_batch_id: string | null;
+  readonly import_source: string | null;
 }
 
 function toIsoInstant(value: Date): string {
@@ -526,8 +527,8 @@ export class PostgresItemRepository implements ItemRepository {
     await client.query(
       `INSERT INTO content.item_provenance
          (item_version_id, source_type, source_exam, source_year, source_session, author_ref,
-          model_version_id, prompt_version_id, generation_run_id, confidence, import_batch_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          model_version_id, prompt_version_id, generation_run_id, confidence, import_batch_id, import_source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         versionId,
         provenance.sourceType,
@@ -540,6 +541,7 @@ export class PostgresItemRepository implements ItemRepository {
         provenance.generationRunId ?? null,
         provenance.confidence ?? null,
         provenance.importBatchId ?? null,
+        provenance.importSource ?? null,
       ],
     );
   }
@@ -889,6 +891,7 @@ export class PostgresItemRepository implements ItemRepository {
           ? null
           : Number(provenanceRow.confidence),
         importBatchId: provenanceRow?.import_batch_id ?? null,
+        importSource: provenanceRow?.import_source ?? null,
       }),
     });
 

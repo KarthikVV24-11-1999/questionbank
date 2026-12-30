@@ -27,7 +27,7 @@ describe('Review', () => {
 
   it('keeps to one subject when that is chosen, and prefers a question already held', async () => {
     const user = userEvent.setup();
-    const counts = { total: 3, subjects: [{ subject: 'physics', waiting: 2, held: false, oldestSince: '2026-01-01T00:00:00.000Z' }, { subject: 'chemistry', waiting: 1, held: true }] };
+    const counts = { total: 3, subjects: [{ subject: 'physics', waiting: 2, held: false, oldestSince: '2026-01-01T00:00:00.000Z' }, { subject: 'chemistry', waiting: 1, held: true, oldestSince: '2026-02-01T00:00:00.000Z' }] };
     const held = memoryReview({ waiting: counts });
     const { unmount } = render(<Review api={held.api} subjects={['physics', 'chemistry']} />);
     await user.click(await main());

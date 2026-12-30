@@ -695,7 +695,9 @@ describe('nothing is judged until the end where that is what the run is', () => 
     expect([...(kit.rig.records.rows.get('run-1')?.values() ?? [])].filter((row) => row.event.kind === 'skip').map((row) => row.event.slot)).toEqual([slotIds[0]]);
     expect(screen.queryByText(/correct answer|that is right|common trap/iu)).toBeNull();
     expect(kit.rig.transport.checked.size).toBe(0);
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
+    // on the way out, the one passed over and the one said not to be known are counted apart
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('1 question is not answered. 1 you marked as not known.');
   });
 
   it('a learner may choose to check a run at the end, and the choice is made at its start', async () => {

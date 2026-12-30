@@ -41,6 +41,8 @@ export const DESTINATIONS: readonly Destination[] = Object.freeze([
   // the reviewer's screen, and Content operations' screen for what is approved
   { id: 'review-queue', label: 'Review', path: '/review', enabled: true, live: true, roles: ['reviewer'] },
   { id: 'publish', label: 'Publish', path: '/publish', enabled: true, live: true, roles: ['content_ops'] },
+  // what students need more questions on, for those who write them and those who publish them
+  { id: 'needed-topics', label: 'Topics to write', path: '/topics-to-write', enabled: true, live: true, roles: ['author', 'content_ops'] },
   { id: 'queue-management', label: 'Queue Management', path: '/review/queue-management', enabled: true, live: false, roles: ['content_ops'] },
   {
     id: 'content-health',
@@ -81,8 +83,8 @@ export function visibleDestinations(roles: readonly string[]): readonly Destinat
   return DESTINATIONS.filter((destination) => destination.live && destination.enabled && destination.roles.some((role) => roles.includes(role)));
 }
 
-/** The width below which the Studio refuses to render an authoring surface. */
-export const MINIMUM_VIEWPORT_WIDTH = 1280;
+/** The width below which the Studio refuses to render an authoring surface: the smallest laptop screen, with the question and its preview still side by side. */
+export const MINIMUM_VIEWPORT_WIDTH = 1024;
 
 export function destinationById(id: string): Destination | undefined {
   return DESTINATIONS.find((destination) => destination.id === id);

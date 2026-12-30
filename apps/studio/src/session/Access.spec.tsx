@@ -80,7 +80,8 @@ describe('who may open the Studio', () => {
     render(<Access api={api}>{() => null}</Access>);
     await userEvent.type(await screen.findByLabelText(/New password/u), 'a long new password');
     await userEvent.click(screen.getByRole('button', { name: 'Change my password' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Your password is changed.');
+    // the page says it is opening before it says this, so the words are waited for and not the first thing that reports
+    expect(await screen.findByText(/Your password is changed\./u)).toBeInTheDocument();
     expect(calls).toContain('resetPassword abcdefgh12345678 a long new password');
     expect(window.location.hash).toBe('');
   });
