@@ -2,6 +2,7 @@ import { ApiProblemError } from '@questionbank/contracts/client';
 import type { FormEvent, JSX } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
 import { authHref } from './auth-links.js';
+import { PRODUCT_NAME, TAGLINE } from './product.js';
 import { screenHref } from './screen-context.js';
 import { useAction, useRemote, useSlow, useSubmit } from './use-remote.js';
 
@@ -66,6 +67,8 @@ export function SignInScreen({ identity, returnTo, changed, ended = false, waitF
   const signIn = useSubmit(({ form }: Entry) => identity.login(text(form, 'email'), text(form, 'password')), () => onOpen(returnTo));
   return (
     <main aria-label="Sign in" className="qb-page qb-page--narrow">
+      <p className="qb-brand">{PRODUCT_NAME}</p>
+      <p className="qb-quiet">{TAGLINE}</p>
       <h1>Sign in</h1>
       {changed ? <p role="status">Your password is changed. Sign in with the new one.</p> : null}
       {ended ? <p role="status">You were signed out because your account was signed in on another device. Sign in again to carry on here.</p> : null}
@@ -106,6 +109,8 @@ export function RegisterScreen({ identity, waitFor, onOpen }: { readonly identit
   );
   return (
     <main aria-label="Create an account" className="qb-page qb-page--narrow">
+      <p className="qb-brand">{PRODUCT_NAME}</p>
+      <p className="qb-quiet">{TAGLINE}</p>
       <h1>Create an account</h1>
       <form aria-label="Create an account" onSubmit={sent(create.go)}>
         <Email autoComplete="email" />

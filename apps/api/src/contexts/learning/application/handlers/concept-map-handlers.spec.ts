@@ -61,13 +61,17 @@ function profile(overrides: Partial<LearnerProfile> = {}): LearnerProfile {
 }
 
 function rig(options: { profile?: LearnerProfile | null; evidence?: Map<string, ConceptEvidence[]>; asOf?: string; now?: Date } = {}) {
-  const calls = { ruleSets: 0, names: [] as string[][], scopeOptions: 0, states: 0, responses: [] as Array<{ limit: number; offset: number }> };
+  const calls = { ruleSets: 0, names: [] as string[][], scopeOptions: 0, states: 0, since: [] as string[], responses: [] as Array<{ limit: number; offset: number }> };
   const evidence = options.evidence ?? new Map([[WEAK, weakEvidence()], [STRONG, strongEvidence()], [FEW, [ev(1, 1, 1)]]]);
   const stored = conceptMapOf(LEARNER, TAXONOMY, evidence, D002_THRESHOLDS, options.asOf ?? at(2));
-  const responses: ConceptResponse[] = Array.from({ length: 130 }, (_, i) => ({ evidenceId: `r${i}`, attemptRef: `a${i % 3}`, occurredAt: at(1, 130 - i), outcome: i % 2 === 0 ? 'correct' : 'incorrect', difficultyEstimate: 'moderate' }));
+  const responses: ConceptResponse[] = Array.from({ length: 130 }, (_, i) => ({ evidenceId: `r${i}`, attemptRef: `a${i % 3}`, slotRef: `s${i}`, occurredAt: at(1, 130 - i), outcome: i % 2 === 0 ? 'correct' : 'incorrect', difficultyEstimate: 'moderate' }));
   const refuse = { fail: null as ReturnType<typeof applicationError> | null, names: null as ReturnType<typeof applicationError> | null, syllabus: null as ReturnType<typeof applicationError> | null, rules: null as ReturnType<typeof applicationError> | null };
   const profiles: LearnerProfileStore = { find: async () => ok(options.profile === undefined ? profile() : options.profile), save: async () => err(applicationError('Unavailable', 'X', 'x')) };
   const concepts: ConceptMapStore = {
+    answeredSince: async (_learner, _taxonomy, since) => {
+      calls.since.push(since);
+      return ok(12);
+    },
     states: async () => {
       calls.states += 1;
       return refuse.fail ? err(refuse.fail) : ok(stored);
@@ -119,7 +123,7 @@ describe('the syllabus a learner may practise from', () => {
 describe('how a state is told to a learner', () => {
   it('asserts a state with enough answers behind it, with its confidence', () => {
     const state = conceptMapOf(LEARNER, TAXONOMY, new Map([[STRONG, strongEvidence()]]), D002_THRESHOLDS, at(2)).conceptStates[0]!;
-    const standing = standingOf(state);
+    const standing = standingOf(state, 8);
     expect(standing).toMatchObject({ kind: 'asserted', state: 'strong' });
     expect(standing.kind === 'asserted' && standing.confidence).toBeGreaterThan(0);
   });
@@ -127,15 +131,15 @@ describe('how a state is told to a learner', () => {
   it('does not assert a state with too few answers: it leans, and carries no state at all', () => {
     const state = conceptMapOf(LEARNER, TAXONOMY, new Map([[FEW, [ev(1, 1, 1)]]]), D002_THRESHOLDS, at(2)).conceptStates[0]!;
     expect(state.lowConfidence).toBe(true);
-    const standing = standingOf(state);
-    expect(standing).toEqual({ kind: 'tentative', leaning: state.state });
+    const standing = standingOf(state, 8);
+    expect(standing).toEqual({ kind: 'tentative', leaning: state.state, answersNeeded: 8 });
     expect('state' in standing).toBe(false);
     expect('confidence' in standing).toBe(false);
   });
 
   it('says unassessed for a state with nothing behind it', () => {
     const state = { ...conceptMapOf(LEARNER, TAXONOMY, new Map([[FEW, [ev(1, 1, 1)]]]), D002_THRESHOLDS, at(2)).conceptStates[0]!, state: 'unassessed' as const };
-    expect(standingOf(state)).toEqual({ kind: 'unassessed' });
+    expect(standingOf(state, 8)).toEqual({ kind: 'unassessed' });
   });
 });
 
@@ -170,6 +174,14 @@ describe('the concept map (M8-28, FR-STU-04)', () => {
     expect(strongAt(soon)).toMatchObject({ kind: 'asserted', state: 'strong' });
     expect(strongAt(later)).toMatchObject({ kind: 'asserted', state: 'developing' });
     expect(later.ok && later.value.asOf).toBe(new Date(T0 + 400 * DAY).toISOString());
+  });
+
+  it('counts the answers of the last seven days, and says how many each tentative topic still needs', async () => {
+    const r = rig();
+    const read = await r.map.handle({}, asLearner());
+    expect(read.ok && read.value.answeredThisWeek).toBe(12);
+    expect(r.calls.since).toEqual([new Date(NOW.getTime() - 7 * DAY).toISOString()]);
+    expect(read.ok && read.value.concepts.find((topic) => topic.name === 'Gravitation')?.standing).toMatchObject({ kind: 'tentative', answersNeeded: 8 });
   });
 
   it('is not filtered by the declared scope: it marks what is inside it and leaves the rest in', async () => {

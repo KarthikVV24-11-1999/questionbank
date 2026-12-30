@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import type { AssessmentApi } from '../api/assessment-api.js';
 import type { ProfileApi } from '../api/learning-api.js';
 import { loadReview, type ReviewReads } from '../practice/review.js';
@@ -30,6 +30,10 @@ export interface PracticeScreenProps {
   readonly onUpdateWanted?: () => void;
   readonly assessment: Pick<AssessmentApi, 'getSlotSolution' | 'growPracticeAttempt' | 'checkSlot' | 'getPracticeAvailability'>;
   /** What is kept on this device about a run: what it was asked to be, for when the server cannot say, and how the learner chose to check it. */
+  /** Shown above the result, when the run is over. */
+  readonly header?: ReactNode;
+  /** The question to have open on the result, where the learner came to read one again. */
+  readonly openQuestion?: string | null;
   readonly memory?: { readonly read: (key: string) => string | null; readonly write: (key: string, value: string) => void };
   /** What the end of the run reads from Learning: the topic of each question, and what to do next. */
   readonly learning: ReviewReads;
@@ -53,7 +57,7 @@ const statusOf = (error: unknown): number | null => {
 /** How many questions one tap adds. */
 export const QUESTIONS_ADDED = 5;
 
-export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, starting, attemptId, told, onOpen, memory }: PracticeScreenProps): JSX.Element {
+export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, starting, attemptId, told, onOpen, memory, openQuestion = null, header }: PracticeScreenProps): JSX.Element {
   const runKey = `qb.run.${attemptId}`;
   const checkKey = `qb.check.${attemptId}`;
   /** The server says what a run is; where it cannot be asked, what it said when the run was last opened here stands. */
@@ -68,6 +72,8 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
     return kept === null ? booted : { ...booted, run: JSON.parse(kept) as RunKind };
   };
   const practice = {
+    ...(header === undefined ? {} : { header }),
+    ...(openQuestion === null ? {} : { openQuestion }),
     reveal: (slotId: string) => assessment.checkSlot(attemptId, slotId),
     about: async (conceptIdentityIds: readonly string[]): Promise<string | null> => {
       if (conceptIdentityIds.length === 0) return null;

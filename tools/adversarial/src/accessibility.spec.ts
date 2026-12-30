@@ -58,7 +58,7 @@ const heading = (name: string | RegExp) => (page: Page) => page.getByRole('headi
 const alert = (page: Page) => page.getByRole('alert').first().waitFor();
 const LOGIN = '/v1/identity/login';
 const WEAK = { kind: 'asserted', state: 'weak', confidence: 0.6 } as const;
-const MAP = conceptMap([mapped(1, WEAK), mapped(2, { kind: 'tentative', leaning: 'weak' }, { evidenceCount: 3 }), mapped(3, { kind: 'asserted', state: 'strong', confidence: 0.8 })]);
+const MAP = conceptMap([mapped(1, WEAK), mapped(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 }, { evidenceCount: 3 }), mapped(3, { kind: 'asserted', state: 'strong', confidence: 0.8 })]);
 const HOME_BASE = { '/v1/identity/session': SIGNED_IN, '/v1/learning/review-plan': ok(plan()), '/v1/learning/profile': ok(scopedProfile()) };
 const ONBOARD = (next: 'exam' | 'class' | 'coverage' | null) =>
   next === 'exam' ? emptyProfile() : next === 'class' ? { ...chosenProfile(), currentClass: null, onboarding: { steps: [], next, skipped: false } } : next === 'coverage' ? { ...chosenProfile(), onboarding: { steps: [], next, skipped: false } } : scopedProfile();
@@ -148,6 +148,7 @@ const SCREENS: readonly Screen[] = [
   { screen: 'about you, chapters', state: 'loaded', path: '/?onboarding=1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': ok(ONBOARD('coverage')), '/v1/learning/profile/scope-options': ok(SCOPE_OPTIONS) }, ready: (page) => page.getByRole('form', { name: 'What you have studied' }).waitFor() },
   { screen: 'about you, start of the check', state: 'loaded', path: '/?onboarding=1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': ok(ONBOARD(null)) }, ready: (page) => page.getByRole('region', { name: 'Start with a check' }).waitFor() },
   { screen: 'about you', state: 'failed', path: '/?onboarding=1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': unavailable }, ready: text(/appear to be offline/u) },
+  { screen: 'where you stand, practising a chapter', state: 'loaded', path: '/?map=chapters', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/profile': ok(scopedProfile()), '/v1/learning/concept-map': ok(conceptMap([], { syllabus: [{ nodeId: 's', name: 'Physics', chapters: [{ nodeId: 'c', name: 'Mechanics', conceptIdentityIds: [concept(1)] }] }] })) }, ready: heading('Practise a chapter') },
   // where you stand
   { screen: 'where you stand', state: 'loading', path: '/?map=1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/concept-map': 'hang' }, ready: heading('Where you stand') },
   { screen: 'where you stand', state: 'loaded', path: '/?map=1', answers: { '/v1/identity/session': SIGNED_IN, '/v1/learning/concept-map': ok(MAP) }, ready: text('Kinematics') },
@@ -210,7 +211,7 @@ const SCREENS: readonly Screen[] = [
     ready: text(/of 3 right/u),
     act: async (page) => {
       await page.getByRole('radio', { name: /option b/iu }).check();
-      await page.getByRole('button', { name: 'Finish run' }).click();
+      await page.getByRole('button', { name: 'Finish', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, submit' }).click();
     },
   },
@@ -544,7 +545,9 @@ describe('nothing touches, measured', () => {
     try {
       const clear = await box(page.getByRole('button', { name: 'Clear my answer' }));
       const flag = await box(page.getByRole('button', { name: 'Flag for review' }));
-      expect(gap(clear, flag)).toBeGreaterThanOrEqual(MIN_GAP);
+      // side by side now, and not one above the other
+      expect(flag.x - (clear.x + clear.width)).toBeGreaterThanOrEqual(MIN_GAP);
+      expect(Math.abs(flag.y - clear.y)).toBeLessThan(2);
     } finally {
       await page.close();
     }
@@ -580,7 +583,7 @@ describe('nothing touches, measured', () => {
     const { page } = await open('your answers on a topic', 'loaded');
     try {
       const line = await box(page.locator('.qb-standing'));
-      const heading = await box(page.getByRole('heading', { name: 'The answers behind this' }));
+      const heading = await box(page.getByRole('heading', { name: 'Questions you answered' }));
       expect(gap(line, heading)).toBeGreaterThanOrEqual(MIN_GAP);
     } finally {
       await page.close();

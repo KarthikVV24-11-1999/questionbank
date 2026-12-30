@@ -335,7 +335,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await learner.page.getByRole('radio', { name: 'Class 12' }).check();
     await learner.page.getByRole('button', { name: 'Continue' }).click();
     await learner.page.getByRole('form', { name: 'What you have studied' }).waitFor();
-    await learner.page.getByRole('checkbox', { name: 'Physics', exact: true }).check();
+    await learner.page.getByRole('checkbox', { name: 'All of it: Physics' }).check();
     await learner.page.getByRole('button', { name: 'Continue' }).click();
     await learner.page.getByRole('region', { name: 'Start with a check' }).waitFor();
     const login = await http().post('/v1/identity/login').send({ email: student.email, password: PASSWORD });

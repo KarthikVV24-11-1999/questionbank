@@ -70,11 +70,12 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     expect(profiles.updates[1]).toEqual({ scopeNodeIds: [NODE.mechanics] });
   });
 
-  it('says what the scope is for, and that a mock is the whole paper, where it asks', async () => {
+  it('says what the scope is for where it asks, and promises no mock paper, since none can be sat yet', async () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', onboarding: { steps: [], next: 'coverage', skipped: false } };
     open({ profiles });
-    expect(await screen.findByText(/A mock exam is always the full paper/u)).toBeInTheDocument();
+    expect(await screen.findByText('Practice and what we suggest next are drawn from these.')).toBeInTheDocument();
+    expect(screen.queryByText(/mock/iu)).toBeNull();
   });
 
   it('refuses an empty answer in words, and sends nothing', async () => {
@@ -87,7 +88,7 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('when all is asked, begins the check: what it is, ten questions, no timer, and a Start that makes the run and opens it, with the past score below and optional', async () => {
+  it('when all is asked, begins the check: what it is, ten questions, no timer, and a Start that makes the run and opens it, and asks for no past score', async () => {
     const profiles = new FakeProfileApi();
     profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: ['n1'], conceptCount: 12, conceptTotal: 40, coverageFraction: 0.3 }, onboarding: { steps: [], next: null, skipped: false } };
     const { onOpen, assessment } = open({ profiles });
@@ -96,8 +97,8 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     expect(section).toHaveTextContent('There is no timer');
     expect(section).not.toHaveTextContent('You are all set');
     const start = within(section).getByRole('button', { name: 'Start' });
-    // the past score is below the start, and optional
-    expect(start.compareDocumentPosition(screen.getByRole('form', { name: 'A past score' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
     await userEvent.click(start);
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.stringMatching(/^\?practice=/u)));
     expect(assessment.calls).toContain('createDiagnosticAttempt');
@@ -112,29 +113,6 @@ describe('onboarding: one question at a time, in the server\'s order (FR-STU-01)
     open();
     await screen.findByRole('form', { name: 'Your exam' });
     expect(screen.queryByText(/link to confirm your email/u)).toBeNull();
-  });
-
-  it('when all is asked, says so, and offers a past score as optional', async () => {
-    const profiles = new FakeProfileApi();
-    profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: [NODE.optics], conceptCount: 1, conceptTotal: 4, coverageFraction: 0.25 }, onboarding: { steps: [], next: null, skipped: false } };
-    const { onOpen } = open({ profiles });
-    expect(await screen.findByRole('region', { name: 'Start with a check' })).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Score'), '187');
-    await userEvent.type(screen.getByLabelText('out of'), '300');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(onOpen).toHaveBeenCalled());
-    expect(profiles.updates).toEqual([{ priorScore: { value: 187, outOf: 300 } }]);
-  });
-
-  it('refuses a score above its total in words', async () => {
-    const profiles = new FakeProfileApi();
-    profiles.profile = { ...emptyProfile(), exam: { examCode: 'JEE_MAIN', targetYear: '2027', examProfileVersionId: 'p', taxonomyVersionId: 't' }, currentClass: 'class_12', scope: { status: 'in_force', taxonomyVersionId: 't', nodeIds: [NODE.optics], conceptCount: 1, conceptTotal: 4, coverageFraction: 0.25 }, onboarding: { steps: [], next: null, skipped: false } };
-    open({ profiles });
-    await userEvent.type(await screen.findByLabelText('Score'), '400');
-    await userEvent.type(screen.getByLabelText('out of'), '300');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a score and the total it was out of.');
-    expect(profiles.updates).toEqual([]);
   });
 
   it('says what the server said when it will not take an answer', async () => {
@@ -320,20 +298,6 @@ describe('onboarding, the rest of what it says and shows', () => {
     expect(rig.sent.filter((event) => event.event_name === 'onboarding.step_completed').map((event) => event.payload['step'])).toEqual(['class']);
   });
 
-  it('does not say the scope was declared when what was sent was not a scope, though the profile has one', async () => {
-    const rig = analyticsRig();
-    const profiles = new FakeProfileApi();
-    profiles.profile = { ...emptyProfile(), exam: EXAM, currentClass: 'class_12', scope: SCOPE, onboarding: { steps: [], next: null, skipped: false } };
-    open({ profiles, rig });
-    await userEvent.type(await screen.findByLabelText('Score'), '10');
-    await userEvent.type(screen.getByLabelText('out of'), '20');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(profiles.updates).toHaveLength(1));
-    rig.analytics.flush();
-    await settle();
-    expect(rig.sent.map((event) => event.event_name)).toEqual(['onboarding.step_completed']);
-  });
-
   it('says on the first question that an earlier answer is waiting on this device', async () => {
     const drafts = new MemoryDrafts();
     drafts.draft = { currentClass: 'class_12' };
@@ -342,23 +306,6 @@ describe('onboarding, the rest of what it says and shows', () => {
     open({ drafts, profiles });
     expect(await screen.findByText(/Saved on this device/u)).toBeInTheDocument();
     expect(screen.getByRole('form', { name: 'Your exam' })).toBeInTheDocument();
-  });
-
-  it('asks for no past score of a learner who has given one, whether the server has it or only the device does', async () => {
-    const profiles = new FakeProfileApi();
-    profiles.profile = { ...emptyProfile(), exam: EXAM, currentClass: 'class_12', scope: SCOPE, priorScore: { value: 100, outOf: 300 }, onboarding: { steps: [], next: null, skipped: false } };
-    open({ profiles });
-    await screen.findByRole('region', { name: 'Start with a check' });
-    expect(screen.queryByRole('form', { name: 'A past score' })).toBeNull();
-    cleanup();
-
-    const offline = new FakeProfileApi();
-    offline.offline = true;
-    const drafts = new MemoryDrafts();
-    drafts.draft = { examCode: 'JEE_MAIN', targetYear: '2027', currentClass: 'class_12', scopeNodeIds: [NODE.mechanics], priorScore: { value: 1, outOf: 2 } };
-    open({ profiles: offline, drafts });
-    await screen.findByRole('region', { name: 'Start with a check' });
-    expect(screen.queryByRole('form', { name: 'A past score' })).toBeNull();
   });
 
   it('offers the chapters again, with the notice, when the syllabus has moved on since the learner chose', async () => {
@@ -430,22 +377,25 @@ describe('what you have studied: chapters under their own subject', () => {
     await screen.findByRole('form', { name: 'What you have studied' });
     return { ...kit, profiles };
   }
-  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  /** A subject's own box is called "All of it", with the subject's name for a reader who cannot see where it sits. */
+  const box = (name: string) => screen.getByRole('checkbox', { name: name === 'Physics' || name === 'Chemistry' ? `All of it: ${name}` : name }) as HTMLInputElement;
 
-  it('shows each chapter inside its own subject, in the order given, and no topic', async () => {
+  it('shows each chapter inside its own subject, Physics before Chemistry and the chapters in the order given, with no topic', async () => {
     await coverage();
     const chemistry = within(screen.getByRole('group', { name: 'Chemistry' }));
     const physics = within(screen.getByRole('group', { name: 'Physics' }));
-    expect(chemistry.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Chemistry', 'Bonding', 'Kinetics']);
-    expect(physics.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Physics', 'Mechanics', 'Optics']);
+    expect(chemistry.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['All of it', 'Bonding', 'Kinetics']);
+    expect(physics.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['All of it', 'Mechanics', 'Optics']);
     expect(screen.queryByRole('checkbox', { name: 'Kinematics' })).toBeNull();
-    expect(screen.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['Chemistry', 'Bonding', 'Kinetics', 'Physics', 'Mechanics', 'Optics']);
+    expect(screen.getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent?.trim())).toEqual(['All of it', 'Mechanics', 'Optics', 'All of it', 'Bonding', 'Kinetics']);
   });
 
   it('picks all of a subject\'s chapters when the subject is ticked and clears them when it is unticked, and says when only some are picked', async () => {
     await coverage();
     await userEvent.click(box('Physics'));
     expect([box('Mechanics').checked, box('Optics').checked, box('Bonding').checked, box('Physics').checked]).toEqual([true, true, false, true]);
+    expect(within(screen.getByRole('group', { name: 'Physics' })).getByText('2 of 2 chosen')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Chemistry' })).getByText('0 of 2 chosen')).toBeInTheDocument();
     await userEvent.click(box('Optics'));
     expect([box('Physics').checked, box('Physics').indeterminate]).toEqual([false, true]);
     await userEvent.click(box('Physics'));
@@ -460,7 +410,7 @@ describe('what you have studied: chapters under their own subject', () => {
     await userEvent.click(box('Mechanics'));
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await vi.waitFor(() => expect(profiles.updates).toHaveLength(1));
-    expect(profiles.updates[0]).toEqual({ scopeNodeIds: [bonding, kinetics, mechanics] });
+    expect(profiles.updates[0]).toEqual({ scopeNodeIds: [mechanics, bonding, kinetics] });
   });
 
   it('shows the chapters already picked ticked under their subject, and a subject whose chapters are all picked ticked', async () => {

@@ -15,75 +15,68 @@ afterEach(cleanup);
 
 const WEAK = { kind: 'asserted', state: 'weak', confidence: 0.6 } as const;
 const STRONG = { kind: 'asserted', state: 'strong', confidence: 0.9 } as const;
-const EARLY = { kind: 'tentative', leaning: 'weak' } as const;
+const EARLY = { kind: 'tentative', leaning: 'weak', answersNeeded: 8 } as const;
 
-function open(configure: (learning: FakeLearningApi) => void = () => undefined, analytics: ScreenAnalytics = NO_ANALYTICS) {
+function open(configure: (learning: FakeLearningApi) => void = () => undefined, analytics: ScreenAnalytics = NO_ANALYTICS, view_: 'standing' | 'chapters' = 'standing') {
   const learning = new FakeLearningApi();
   configure(learning);
   const assessment = new FakeApi({} as never, new Error('no key'));
   const profiles = new FakeProfileApi();
   profiles.profile = scopedProfile();
   const onOpen = vi.fn();
-  const view = render(<ConceptMapScreen learning={learning} assessment={assessment} profiles={profiles} context={{ lastAttemptId: null, pageKey: 'p', analytics }} onOpen={onOpen} />);
+  const view = render(<ConceptMapScreen learning={learning} assessment={assessment} profiles={profiles} context={{ lastAttemptId: null, pageKey: 'p', analytics }} onOpen={onOpen} view={view_} />);
   return { learning, view, assessment, onOpen };
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('where the learner stands (M8-29, FR-STU-04)', () => {
-  it('names each topic under the chapter it sits in, with how it stands, and a way into the answers behind it', async () => {
-    open((l) => (l.map = conceptMap([mapped(1, WEAK), mapped(3, STRONG), mapped(2, WEAK)])));
-    const mechanics = await screen.findByRole('region', { name: 'Physics › Mechanics' });
-    expect(within(mechanics).getAllByRole('link').map((link) => link.textContent)).toEqual(['Kinematics', 'Gravitation']);
-    expect(within(mechanics).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['KinematicsWeak, from 8 answersPractise', 'GravitationStrong, from 8 answersPractise']);
-    const optics = screen.getByRole('region', { name: 'Physics › Optics' });
-    expect(within(optics).getByRole('link', { name: 'Ray optics' })).toHaveAttribute('href', `?topic=${concept(2)}`);
+  const rowsUnder = (title: string) => within(screen.getByRole('heading', { level: 3, name: title }).parentElement!).getAllByRole('listitem').map((item) => within(item).getByRole('link').textContent);
+
+  it('puts what needs work first, then what is getting there, then what is strong, each row with its chapter and a way into its answers', async () => {
+    open((l) => (l.map = conceptMap([mapped(1, STRONG), mapped(3, WEAK), mapped(2, { kind: 'asserted', state: 'developing', confidence: 0.7 })])));
+    await screen.findByRole('heading', { level: 2, name: 'Physics' });
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs work', 'Getting there', 'Strong']);
+    expect(rowsUnder('Strong')).toEqual(['Kinematics']);
+    expect(screen.getByRole('link', { name: 'Ray optics' })).toHaveAttribute('href', `?topic=${concept(2)}`);
+    expect(screen.getByRole('link', { name: 'Ray optics' }).closest('li')).toHaveTextContent('Optics');
+    expect(screen.getByText('Needs work, from 8 answers')).toBeInTheDocument();
   });
 
-  it('says a standing with too few answers is too early to say, and does not draw it as a state', async () => {
+  it('folds away a topic with too few answers, says how many it takes, and counts it as neither weak nor strong', async () => {
     open((l) => (l.map = conceptMap([mapped(1, EARLY, { evidenceCount: 2 }), mapped(3, WEAK)])));
-    await screen.findByRole('region', { name: 'Physics › Mechanics' });
-    const early = screen.getByText(/Too early to say/u);
-    expect(early).toHaveTextContent('Too early to say. 2 answers so far, leaning weak');
-    expect(screen.getAllByText(/^Weak, from/u)).toHaveLength(1);
-    // and it is not counted as weak anywhere: one topic is stated weak, one is too early
-    expect(screen.getByText('0 strong, 1 weak, 1 too early to say.')).toBeInTheDocument();
+    expect(await screen.findByText('Not enough answers yet (1)')).toBeInTheDocument();
+    expect(screen.getByText('Not enough answers yet: 2 of 8 answers needed to be sure')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Your subjects' })).toHaveTextContent('Needs work 1 · Getting there 0 · Strong 0');
   });
 
-  it('counts only the stated standings as weak or strong', async () => {
-    open((l) => (l.map = conceptMap([mapped(1, WEAK), mapped(2, STRONG), mapped(3, EARLY), mapped(3, { kind: 'unassessed' })])));
-    expect(await screen.findByText(/^1 strong, 1 weak, 1 too early to say\.$/u)).toBeInTheDocument();
+  it('says at the top how much of each subject has been started, in the order the papers list the subjects', async () => {
+    const chapter = (nodeId: string, ids: string[]) => ({ nodeId, name: nodeId, conceptIdentityIds: ids });
+    const syllabus = [{ nodeId: 'c', name: 'Chemistry', chapters: [chapter('Bonding', [concept(8)])] }, { nodeId: 'p', name: 'Physics', chapters: [chapter('Mechanics', [concept(9), concept(1), concept(3)])] }];
+    open((l) => (l.map = conceptMap([mapped(1, WEAK)], { syllabus })));
+    const lines = within(await screen.findByRole('list', { name: 'Your subjects' })).getAllByRole('listitem');
+    expect(lines.map((line) => line.querySelector('strong')!.textContent)).toEqual(['Physics', 'Chemistry']);
+    expect(lines[0]).toHaveTextContent('1 of 2 topics started');
+    expect(lines[1]).toHaveTextContent('0 of 1 topics started');
+    expect(screen.getByRole('navigation', { name: 'Subject' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chemistry' })).toHaveAttribute('href', '?map=1&subject=c');
   });
 
   it('marks a topic outside the chapters the learner said they have studied, and still shows it', async () => {
     open((l) => (l.map = conceptMap([mapped(1, WEAK, { inDeclaredScope: true }), mapped(2, WEAK, { inDeclaredScope: false }), mapped(3, WEAK, { inDeclaredScope: null })])));
-    await screen.findByRole('region', { name: 'Physics › Optics' });
+    await screen.findByRole('heading', { level: 3, name: 'Needs work' });
     expect(screen.getAllByText('Not in the chapters you told us you have studied.')).toHaveLength(1);
-    expect(within(screen.getByRole('region', { name: 'Physics › Optics' })).getByText(/Not in the chapters/u)).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(rowsUnder('Needs work')).toHaveLength(3);
   });
 
-  it('counts the topics not started, in the singular for one', async () => {
-    open((l) => (l.map = conceptMap([mapped(1, WEAK)], { unassessedCount: 7 })));
-    expect(await screen.findByText('7 topics in your syllabus you have not started yet.')).toBeInTheDocument();
-    cleanup();
-    open((l) => (l.map = conceptMap([mapped(1, WEAK)], { unassessedCount: 1 })));
-    expect(await screen.findByText('1 topic in your syllabus you have not started yet.')).toBeInTheDocument();
-    cleanup();
-    open((l) => (l.map = conceptMap([mapped(1, WEAK)], { unassessedCount: 0 })));
-    await screen.findByRole('region', { name: 'Physics › Mechanics' });
-    expect(screen.queryByText(/not started yet/u)).toBeNull();
-  });
-
-  it('groups a topic that sits at the top of the syllabus under subjects', async () => {
+  it('keeps a topic that sits at the top of the syllabus', async () => {
     open((l) => (l.map = conceptMap([{ ...mapped(1, WEAK), path: [], name: 'Physics' }])));
-    expect(await screen.findByRole('region', { name: 'Subjects' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Other' })).toBeInTheDocument();
   });
 
-  it('says plainly that nothing has been answered yet, and offers the way back', async () => {
+  it('says plainly that nothing has been answered yet', async () => {
     open((l) => (l.map = conceptMap([], { unassessedCount: 12 })));
     expect(await screen.findByText(/You have not answered anything yet/u)).toBeInTheDocument();
-    expect(screen.getByText('12 topics in your syllabus you have not started yet.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to what to do next' })).toHaveAttribute('href', '?');
+    expect(screen.queryByText(/not started yet/u)).toBeNull();
   });
 
   it('says it is opening, and says plainly when it could not', async () => {
@@ -94,7 +87,7 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
 
   it('shows a learner nothing in our vocabulary, whatever the map holds', async () => {
     const { view } = open((l) => (l.map = conceptMap([mapped(1, WEAK, { inDeclaredScope: false }), mapped(2, EARLY), mapped(3, STRONG)], { unassessedCount: 4 })));
-    await screen.findByRole('region', { name: 'Physics › Mechanics' });
+    await screen.findByRole('region', { name: 'Physics' });
     expectNoDomainVocabulary(view.container);
     cleanup();
     const empty = open((l) => (l.map = conceptMap([], { unassessedCount: 4 })));
@@ -108,7 +101,7 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
 
   it('has no accessibility violation', async () => {
     const { view } = open((l) => (l.map = conceptMap([mapped(1, WEAK, { inDeclaredScope: false }), mapped(2, EARLY), mapped(3, STRONG)])));
-    await screen.findByRole('region', { name: 'Physics › Mechanics' });
+    await screen.findByRole('region', { name: 'Physics' });
     expect((await axe.run(view.container)).violations.map((violation) => violation.id)).toEqual([]);
   });
 
@@ -116,7 +109,7 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
     it('says the map was viewed, once, counting the weak and the strong that are stated and not the ones that are early', async () => {
       const { analytics, sent } = analyticsRig();
       const first = open((l) => (l.map = conceptMap([mapped(1, WEAK), mapped(2, WEAK), mapped(3, STRONG), mapped(3, EARLY)])), analytics);
-      await screen.findByRole('region', { name: 'Physics › Optics' });
+      await screen.findByRole('region', { name: 'Physics' });
       await settle();
       expect(sent.map((event) => event.event_name)).toEqual(['concept_map.viewed']);
       expect(sent[0]!.payload).toEqual({ weak_count: 2, strong_count: 1, drill_down: false });
@@ -133,7 +126,7 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
       cleanup();
       const { analytics, sent } = analyticsRig();
       open((l) => (l.map = conceptMap([mapped(1, WEAK)])), analytics);
-      await screen.findByRole('region', { name: 'Physics › Mechanics' });
+      await screen.findByRole('region', { name: 'Physics' });
       await settle();
       for (const event of sent) {
         expect(clientEnvelopeSchema.safeParse(event).success, event.event_name).toBe(true);
@@ -147,15 +140,14 @@ describe('a learner chooses what to practise', () => {
   const syllabus = [{ nodeId: 's1', name: 'Physics', chapters: [{ nodeId: 'c1', name: 'Mechanics', conceptIdentityIds: [concept(9), concept(1)] }, { nodeId: 'c2', name: 'Optics', conceptIdentityIds: [concept(2)] }] }];
   const map = () => conceptMap([mapped(1, WEAK)], { syllabus });
 
-  it('offers every chapter, started or not, and every topic answered on, each button named for what it practises', async () => {
-    open((l) => (l.map = map()));
-    expect(await screen.findByRole('button', { name: 'Practise Kinematics' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Practise Mechanics' })).toBeInTheDocument();
+  it('offers every chapter on the practice page, started or not, each button named for what it practises', async () => {
+    open((l) => (l.map = map()), NO_ANALYTICS, 'chapters');
+    expect(await screen.findByRole('button', { name: 'Practise Mechanics' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Optics' })).toBeInTheDocument();
   });
 
   it('makes a run about all of a chapter\'s topics, and nothing else, and opens it', async () => {
-    const { assessment, onOpen } = open((l) => (l.map = map()));
+    const { assessment, onOpen } = open((l) => (l.map = map()), NO_ANALYTICS, 'chapters');
     await userEvent.click(await screen.findByRole('button', { name: 'Practise Mechanics' }));
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
     expect(assessment.practiceRequests.map((sent) => [sent.request.examProfileVersionId, sent.request.conceptIdentityIds])).toEqual([[PROFILE, [concept(9), concept(1)]]]);
@@ -166,5 +158,16 @@ describe('a learner chooses what to practise', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Practise Kinematics' }));
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
     expect(assessment.practiceRequests.map((sent) => sent.request.conceptIdentityIds)).toEqual([[concept(1)]]);
+  });
+});
+
+describe('where the learner stands, chapters not started', () => {
+  it('lists them under their subject, each with Start, and a topic answered on with Practise', async () => {
+    const syllabus = [{ nodeId: 's1', name: 'Physics', chapters: [{ nodeId: 'c1', name: 'Mechanics', conceptIdentityIds: [concept(9), concept(1)] }, { nodeId: 'c2', name: 'Optics', conceptIdentityIds: [concept(2)] }] }];
+    open((l) => (l.map = conceptMap([mapped(1, WEAK)], { syllabus })));
+    expect(await screen.findByRole('button', { name: 'Practise Kinematics' })).toBeInTheDocument();
+    expect(screen.getByText('Chapters not started (1)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Optics' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mechanics$/u })).toBeNull();
   });
 });

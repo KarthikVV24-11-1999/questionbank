@@ -62,7 +62,7 @@ describe('standingKind: which shape a topic is drawn with', () => {
     expect(standingKind({ kind: 'asserted', state: 'weak', confidence: 0.9 })).toBe('weak');
     expect(standingKind({ kind: 'asserted', state: 'developing', confidence: 0.6 })).toBe('developing');
     expect(standingKind({ kind: 'asserted', state: 'strong', confidence: 0.8 })).toBe('strong');
-    expect(standingKind({ kind: 'tentative', leaning: 'weak' })).toBe('early');
+    expect(standingKind({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 })).toBe('early');
     expect(standingKind({ kind: 'unassessed' })).toBe('none');
   });
 });

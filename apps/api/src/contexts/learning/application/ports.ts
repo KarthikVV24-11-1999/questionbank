@@ -295,6 +295,7 @@ export interface PublishedQuestionCounts {
 export interface ConceptResponse {
   readonly evidenceId: string;
   readonly attemptRef: string;
+  readonly slotRef: string;
   readonly occurredAt: string;
   readonly outcome: import('../domain/mastery-evidence.js').EvidenceOutcome;
   readonly difficultyEstimate: import('../domain/mastery-evidence.js').DifficultyEstimate;
@@ -306,6 +307,8 @@ export interface ConceptResponse {
  */
 export interface ConceptMapStore {
   states(learnerRef: string, taxonomyVersionId: string): Promise<Result<import('../domain/concept-map.js').ConceptMap, ApplicationError>>;
+  /** How many questions were answered since the instant; a withdrawn one is not counted. */
+  answeredSince(learnerRef: string, taxonomyVersionId: string, since: string): Promise<Result<number, ApplicationError>>;
   /** The newest first, `limit` of them from `offset`, with how many there are in all. */
   responses(
     learnerRef: string,

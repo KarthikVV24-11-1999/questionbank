@@ -40,6 +40,8 @@ interface Home {
   /** How the topic the action is about stands now, where the action is the weakest topic; `null` where it is another action, or the map could not be read. */
   readonly standing: StandingDto | null;
   readonly names: TopicNames;
+  /** What the learner has done so far; `null` where it could not be read. */
+  readonly summary: { readonly answeredThisWeek: number; readonly chaptersStarted: number; readonly chapters: number } | null;
 }
 
 /** The profile, then the one next action it makes possible (the taxonomy "weakest" is asked about is the profile's), then the name of the topic the action is about. */
@@ -50,9 +52,12 @@ async function loadHome(learning: LearningApi, availability: AssessmentApi['getP
   const asked = [...(action.kind === 'practise' ? [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }] : []), ...(action.waiting === undefined ? [] : [action.waiting])];
   const names = asked.length === 0 ? NO_NAMES : await nameTopicsSoftly(learning, asked);
   // the weakest topic is said as sure as the map is, so the map is asked how it stands; the invitation and every other action need no more than they have
-  const map = action.kind === 'practise' && action.why === 'weakest' ? await learning.getConceptMap().catch(() => null) : null;
+  const map = await learning.getConceptMap().catch(() => null);
   const standing = map?.concepts.find((topic) => action.kind === 'practise' && topic.conceptIdentityId === action.conceptIdentityId)?.standing ?? null;
-  return { profile, pins, action, standing, names };
+  const answered = new Set(map?.concepts.map((topic) => topic.conceptIdentityId) ?? []);
+  const chapters = map?.syllabus.flatMap((subject) => subject.chapters) ?? [];
+  const summary = map === null ? null : { answeredThisWeek: map.answeredThisWeek, chaptersStarted: chapters.filter((chapter) => chapter.conceptIdentityIds.some((id) => answered.has(id))).length, chapters: chapters.length };
+  return { profile, pins, action, standing, names, summary };
 }
 
 function Action({ home, learning, assessment, context, onOpen }: { readonly home: Home; readonly learning: LearningApi; readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
@@ -150,6 +155,18 @@ export function HomeScreen({
   return (
     <main aria-label="Home" className="qb-page">
       <h1>What to do next</h1>
+      {home.status === 'loaded' && home.value.summary !== null && home.value.summary.chaptersStarted + home.value.summary.answeredThisWeek > 0 ? (
+        <dl className="qb-facts">
+          <div>
+            <dt>Questions answered this week</dt>
+            <dd>{home.value.summary.answeredThisWeek}</dd>
+          </div>
+          <div>
+            <dt>Chapters started</dt>
+            <dd>{`${home.value.summary.chaptersStarted} of ${home.value.summary.chapters}`}</dd>
+          </div>
+        </dl>
+      ) : null}
       {home.status === 'loading' ? <p role="status">Looking at where you are…</p> : null}
       {home.status === 'failed' ? <p role="alert">{home.message}</p> : null}
       {home.status === 'loaded' ? (
@@ -158,13 +175,13 @@ export function HomeScreen({
           <Action home={home.value} learning={learning} assessment={assessment} context={context} onOpen={onOpen} />
         </div>
       ) : null}
-      {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && !home.value.profile.onboarding.skipped && home.value.pins !== null ? (
+      {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && home.value.profile.onboarding.next !== 'prior_score' && !home.value.profile.onboarding.skipped && home.value.pins !== null ? (
         <p className="qb-quiet">
           <a href={screenHref({ onboarding: true })}>Tell us about your exam</a> (optional) so we can start you in the right place.
         </p>
       ) : null}
-      <p className="qb-quiet">
-        <a href={screenHref({ map: true })}>See where you stand</a>
+      <p className="qb-alone">
+        <a href={screenHref({ map: 'chapters' })}>Practise any chapter</a>
       </p>
     </main>
   );

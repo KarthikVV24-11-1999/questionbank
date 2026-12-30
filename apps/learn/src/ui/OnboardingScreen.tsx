@@ -17,7 +17,7 @@ import { useRemote, useSubmit } from './use-remote.js';
  *
  * **Offline.** An answer is written to the device first and sent second (`onboarding/draft.ts`). With no connection the learner has still answered, is told so in a sentence, and the answer is
  * sent when the connection returns. What the screen cannot do offline is offer a list it has not got: the exams and the chapters come from the server, so the first and the third
- * question say that plainly and offer the way out (D109 in docs/DEBT.md); the class and a past score are the learner's own words and need nothing.
+ * question say that plainly and offer the way out (D109 in docs/DEBT.md); the class is the learner's own word and needs nothing. A past score is not asked for.
  *
  * It holds no state of its own: the profile and the draft are read when it opens, the form is read when it is sent, and a step that is done reopens the screen at the next, as the other screens
  * are opened. Where the learner was is not remembered anywhere; it is worked out from what they have said.
@@ -84,13 +84,9 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
   return (
     <main aria-label="About you" className="qb-page">
       <h1>About you</h1>
-      <p>A few questions so we can start you in the right place. You can skip all of them and use everything.</p>
-      {mailSent ? <p role="note">We have sent a link to confirm your email address. It can wait; nothing here needs it.</p> : null}
-      {loaded.status === 'loading' ? <p role="status">One moment…</p> : null}
-      {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
-      {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
-      {save.failure === null ? null : <p role="alert">{save.failure}</p>}
-      <p className="qb-quiet">
+      <div className="qb-step">
+        {loaded.status !== 'loaded' || edit !== null ? <span /> : <p>{`Step ${stepOf(loaded.value)} of 4`}</p>}
+        {/* at the top, away from the button that goes on, so that it is not pressed by mistake */}
         {edit === null ? (
           <a href={home} onClick={(event) => (event.preventDefault(), skip.go(undefined))}>
             Skip for now
@@ -98,9 +94,22 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
         ) : (
           <a href={home}>Back without changing</a>
         )}
-      </p>
+      </div>
+      <p>A few questions so we can start you in the right place. You can skip all of them and use everything.</p>
+      {mailSent ? <p role="note">We have sent a link to confirm your email address. It can wait; nothing here needs it.</p> : null}
+      {loaded.status === 'loading' ? <p role="status">One moment…</p> : null}
+      {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
+      {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
+      {save.failure === null ? null : <p role="alert">{save.failure}</p>}
     </main>
   );
+}
+
+/** Which of the four steps is on the screen: the exam, the class, the chapters, and the check. */
+function stepOf({ standing, reopened }: Loaded): number {
+  if (standing.next === 'exam') return 1;
+  if (standing.next === 'class') return 2;
+  return standing.next === 'coverage' || reopened ? 3 : 4;
 }
 
 function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }: { readonly loaded: Loaded; readonly coverageHref: string; readonly save: (step: OnboardingStep, form: FormData, read: (form: FormData) => ProfileChange) => void; readonly busy: boolean; readonly assessment: Pick<AssessmentApi, 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
@@ -193,7 +202,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
               <legend>Which of these have you already studied?</legend>
               <ChapterPicker options={options} />
             </fieldset>
-            <p role="note">Practice and what we suggest next are drawn from these. A mock exam is always the full paper.</p>
+            <p role="note">Practice and what we suggest next are drawn from these.</p>
             <button type="submit" className="qb-button--main" disabled={busy}>
               Continue
             </button>
@@ -214,25 +223,6 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
       <p className="qb-quiet">
         <a href={coverageHref}>Change what you have studied</a>
       </p>
-      {standing.priorScore === null ? (
-        <form aria-label="A past score" onSubmit={submit('prior_score', (form) => {
-          const value = Number(form.get('value'));
-          const outOf = Number(form.get('outOf'));
-          if (!(Number.isFinite(value) && Number.isFinite(outOf)) || outOf <= 0 || value < 0 || value > outOf) throw new Error('Enter a score and the total it was out of.');
-          return { priorScore: { value, outOf } };
-        })}>
-          <p>If you have a past score, it helps. This is optional.</p>
-          <label className="qb-field">
-            Score <input type="number" name="value" step="any" min="0" />
-          </label>
-          <label className="qb-field">
-            out of <input type="number" name="outOf" step="any" min="1" />
-          </label>
-          <button type="submit" disabled={busy}>
-            Save
-          </button>
-        </form>
-      ) : null}
     </section>
   );
 }

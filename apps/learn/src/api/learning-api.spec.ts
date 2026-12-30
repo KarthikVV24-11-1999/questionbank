@@ -40,7 +40,7 @@ describe('the learner app\'s reads of Learning', () => {
 
 describe('the learner app\'s reads of the concept map and the names (M8-29)', () => {
   it('reads the map from its route, and the learner is named in none', async () => {
-    const map = conceptMap([mapped(1, { kind: 'asserted', state: 'weak', confidence: 0.6 }), mapped(2, { kind: 'tentative', leaning: 'weak' })]);
+    const map = conceptMap([mapped(1, { kind: 'asserted', state: 'weak', confidence: 0.6 }), mapped(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 })]);
     const { api, urls } = rig(() => map);
     expect(await api.getConceptMap()).toEqual(map);
     expect(urls).toEqual(['http://api.test/v1/learning/concept-map']);

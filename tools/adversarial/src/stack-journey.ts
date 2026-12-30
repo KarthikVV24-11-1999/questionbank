@@ -8,7 +8,10 @@ import { PROFILE_PREFIX } from './profiles.js';
 
 /**
  * A stranger, in a real Chrome, against the booted stack (M8-44): creates an account, reads the link from the message the stack wrote, confirms the address, continues from the
- * confirmation to the questions about the exam, says which exam and which chapters, signs out and in again, sits the diagnostic, submits it, and is told the first topic to work on.
+ * confirmation to the questions about the exam, says which exam, skips the chapters, signs out and in again, sits the starting check, submits it, is told the first topic to work on,
+ * and practises it from where they stand. On the way it holds the app to what it promises: the check is reached without choosing chapters; it shows no answer before its result; a
+ * recommended topic with nothing new left offers a choice and starts nothing else; a topic practised from where they stand is the topic of the run; and nothing covers an option, on a
+ * phone or on a desktop.
  * Every step is the page's own control; the only thing read from outside the page is the message, from the directory the stack writes mail to (a stack without the SES settings writes files;
  * one with them sends through SES, which this does not exercise).
  *
@@ -31,6 +34,29 @@ const EXAM = `${process.env['EXAM_CODE'] ?? 'JEE_MAIN'}|${process.env['YEAR'] ??
 const PASSWORD = 'a long and ordinary passphrase';
 const RUN_LENGTH = 10;
 const WAIT = 20_000;
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+] as const;
+const ANSWERS_SHOWN = /That is right|common trap|The method|The right answer/u;
+
+/** How many options something else is drawn over, each one scrolled into view, at each of the two sizes. */
+async function coveredOptions(page: Page): Promise<number> {
+  let covered = 0;
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    covered += await page.evaluate(() => {
+      const options = Array.from(document.querySelectorAll('label.qb-option'));
+      if (options.length === 0) return 1_000; // nothing to measure is not a pass
+      return options.filter((option) => {
+        option.scrollIntoView({ block: 'end' });
+        const box = option.getBoundingClientRect();
+        return [box.top + 4, box.top + box.height / 2, box.bottom - 4].some((y) => document.elementFromPoint(box.left + box.width / 2, y)?.closest('label.qb-option') !== option);
+      }).length;
+    });
+  }
+  return covered;
+}
 
 interface Step {
   readonly step: string;
@@ -63,7 +89,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     if (profile !== undefined) await rm(profile, { recursive: true, force: true });
   });
 
-  it('registers, confirms the address from the message, goes on to onboarding, signs out and in, sits the diagnostic and reads the topic to work on first', async () => {
+  it('registers, confirms the address, skips the chapters, sits the starting check, reads the topic to work on and practises it', async () => {
     profile = await mkdtemp(join(tmpdir(), PROFILE_PREFIX));
     chrome = await launchChrome(profile);
     const page = await chrome.context.newPage();
@@ -122,11 +148,11 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByRole('radio', { name: 'Class 12' }).check();
       await page.getByRole('button', { name: 'Continue' }).click();
     });
-    await timed('say which chapters are studied', async () => {
+    await timed('skip the chapters', async () => {
       await page.getByRole('form', { name: 'What you have studied' }).waitFor({ timeout: WAIT });
-      await page.getByRole('checkbox', { name: 'Physics', exact: true }).check();
-      await page.getByRole('button', { name: 'Continue' }).click();
-      await page.getByRole('region', { name: 'Start with a check' }).waitFor({ timeout: WAIT });
+      await page.getByRole('link', { name: 'Skip for now' }).click();
+      await heading('See where you stand');
+      await page.getByText('across the whole syllabus').waitFor({ timeout: WAIT });
     });
     await timed('sign out', async () => {
       await page.goto(`${BASE}/`);
@@ -154,19 +180,32 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByRole('button', { name: 'Start', exact: true }).click();
       await page.getByRole('region', { name: /^Question \d/u }).waitFor({ timeout: WAIT });
     });
-    await timed('answer the questions', async () => {
+    /** Nothing on the screen says what is right: no way to ask, and no words of an answer. */
+    const showsNoAnswer = async (where: string): Promise<void> => {
+      expect(await page.getByRole('button', { name: /Check answer|Show me the answer/u }).count(), `${where}: an answer can be asked for`).toBe(0);
+      expect(await page.getByText(ANSWERS_SHOWN).count(), `${where}: an answer is shown`).toBe(0);
+    };
+    await timed('answer the questions, with no answer shown and nothing over an option', async () => {
       for (let question = 1; question <= RUN_LENGTH; question += 1) {
         if (question > 1) {
           await page.getByRole('button', { name: new RegExp(`^Question ${question}(,|$)`, 'u') }).click();
           await page.getByRole('region', { name: `Question ${question}` }).waitFor({ timeout: WAIT });
         }
+        await page.getByRole('button', { name: 'I don’t know this one' }).waitFor({ timeout: WAIT });
+        expect(await coveredOptions(page), `question ${question} of the check`).toBe(0);
         await page.getByRole('radio').first().check();
+        await showsNoAnswer(`question ${question}`);
       }
     });
     await timed('finish the run', async () => {
       await page.getByRole('button', { name: 'Finish', exact: true }).click();
+      await showsNoAnswer('being asked to submit');
       await page.getByRole('button', { name: 'Yes, submit' }).click();
       await page.getByRole('link', { name: 'Back to what to do next' }).waitFor({ timeout: WAIT });
+      await page.getByRole('heading', { level: 1, name: /of 10 right/u }).waitFor({ timeout: WAIT });
+      // and on the result it is there to be read
+      await page.locator('button.qb-row').first().click();
+      await page.getByRole('region', { name: 'The method' }).first().waitFor({ timeout: WAIT });
     });
     await timed('wait for the run to be scored and recorded', async () => {
       // scored in the background, as in the HTTP journey, so the map is asked (from the page, with the session it holds) until it holds an answer; home is not reloaded to find out, since
@@ -185,6 +224,30 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     });
     expect(topic.length, 'the topic has no name').toBeGreaterThan(0);
     expect(topic, 'the topic is named by an identifier').not.toMatch(/^[0-9a-f-]{8,}$/u);
+
+    // the home screen stays open on this recommendation while, in another tab, the same learner practises everything there is on it
+    const other = await chrome.context.newPage();
+    await timed('practise that topic from where you stand, and get a run on it', async () => {
+      await other.goto(`${BASE}/?map=1`);
+      await other.getByRole('heading', { level: 1, name: 'Where you stand' }).waitFor({ timeout: WAIT });
+      await other.getByText(/^Not enough answers yet \(\d+\)$/u).first().click();
+      await other.getByRole('button', { name: `Practise ${topic}`, exact: true }).click();
+      await other.getByRole('button', { name: 'Start the short run' }).click();
+      await other.getByRole('heading', { level: 1, name: new RegExp(`^Practising: ${topic.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')} `, 'u') }).waitFor({ timeout: WAIT });
+      expect(await coveredOptions(other), 'a practice question').toBe(0);
+    });
+    await timed('press the recommendation, now with nothing new: a choice, and no run', async () => {
+      const started: string[] = [];
+      page.on('request', (request) => request.method() === 'POST' && /\/attempts(\/|$)/u.test(new URL(request.url()).pathname) && started.push(request.url()));
+      await page.getByRole('button', { name: 'Practise this' }).click();
+      await page.getByRole('group', { name: `Practise ${topic}` }).waitFor({ timeout: WAIT });
+      await page.getByText(/answered all .*questions? we have on/u).waitFor({ timeout: WAIT });
+      await page.getByRole('button', { name: 'Try them again' }).waitFor({ timeout: WAIT });
+      await page.getByRole('button', { name: 'Back', exact: true }).waitFor({ timeout: WAIT });
+      expect(started, 'a run was started without being chosen').toEqual([]);
+      expect(new URL(page.url()).search, 'the page left home').toBe('');
+    });
+    await other.close();
 
     const total = Math.round(steps.reduce((sum, entry) => sum + entry.ms, 0));
     const lines = steps.map((entry) => `  ${entry.step.padEnd(58)} ${String(entry.ms).padStart(9)} ms`);

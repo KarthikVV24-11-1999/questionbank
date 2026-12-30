@@ -21,6 +21,7 @@ import { withinTime } from './api/within-time.js';
 import { createVerdictReporter } from './practice/verdict-events.js';
 import { createIdentityApi } from './api/identity-api.js';
 import { messageLinkOf, returnAddress, type AuthFlags, type AuthScreen } from './ui/auth-links.js';
+import { AppHeader } from './ui/AppHeader.js';
 import { AuthGate } from './ui/AuthGate.js';
 import { ConceptMapScreen } from './ui/ConceptMapScreen.js';
 import { TopicScreen } from './ui/TopicScreen.js';
@@ -216,13 +217,15 @@ function App(): JSX.Element {
         starting={{ assessment: api, context: screenContext }}
         attemptId={practiceOf}
         memory={runMemory}
+        openQuestion={params.get('q')}
+        header={<AppHeader identity={identity} address={window.location.search} onOpen={open} />}
         told={verdictsTold as NonNullable<typeof verdictsTold>}
         onOpen={open}
       />
     );
   }
-  if (topicOf !== null) return <TopicScreen learning={learning} conceptIdentityId={topicOf} from={Number.parseInt(params.get('from') ?? '0', 10) || 0} context={screenContext} />;
-  if (params.get('map') !== null) return <ConceptMapScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} />;
+  if (topicOf !== null) return <TopicScreen learning={learning} assessment={api} profiles={profiles} conceptIdentityId={topicOf} from={Number.parseInt(params.get('from') ?? '0', 10) || 0} context={screenContext} onOpen={open} />;
+  if (params.get('map') !== null) return <ConceptMapScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} view={params.get('map') === 'chapters' ? 'chapters' : 'standing'} subject={params.get('subject')} />;
   if (onboarding !== null) return <OnboardingScreen profiles={profiles} drafts={drafts} assessment={api} edit={onboarding === 'coverage' || onboarding === 'exam' ? onboarding : null} mailSent={params.get('mail') === '1'} context={screenContext} onOpen={open} />;
   return <HomeScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} />;
 }

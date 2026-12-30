@@ -11,7 +11,7 @@ const stocked = (ready: Readonly<Record<string, number>> = {}) => async (ids: re
 /** A learner who has answered something, so is past the check that starts them off. */
 const begun = () => {
   const learning = new FakeLearningApi();
-  learning.map = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]);
+  learning.map = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 })]);
   return learning;
 };
 const sources = (learning: FakeLearningApi, overrides: { taxonomyVersionId?: string | null; lastAttemptId?: string | null; ready?: Readonly<Record<string, number>> } = {}) => {
@@ -88,7 +88,7 @@ describe('the one next action (M7-57)', () => {
   });
 
   describe('the diagnostic (M8-32, FR-STU-03)', () => {
-    const answered = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]);
+    const answered = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 })]);
 
     it('is offered to a learner who has answered nothing, whether or not they have said which chapters they have studied', async () => {
       const learning = new FakeLearningApi();

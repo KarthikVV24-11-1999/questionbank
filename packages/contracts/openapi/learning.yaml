@@ -788,11 +788,12 @@ components:
             state: { type: string, enum: [weak, developing, strong] }
             confidence: { type: number, minimum: 0, maximum: 1 }
         - type: object
-          required: [kind, leaning]
+          required: [kind, leaning, answersNeeded]
           additionalProperties: false
           properties:
             kind: { type: string, enum: [tentative] }
             leaning: { type: string, enum: [weak, developing, strong] }
+            answersNeeded: { type: integer, minimum: 1 }
         - type: object
           required: [kind]
           additionalProperties: false
@@ -815,9 +816,10 @@ components:
 
     ConceptMap:
       type: object
-      required: [asOf, syllabus, concepts, assessedCount, unassessedCount]
+      required: [asOf, syllabus, answeredThisWeek, concepts, assessedCount, unassessedCount]
       properties:
         asOf: { type: string, format: date-time }
+        answeredThisWeek: { type: integer, minimum: 0 }
         syllabus:
           type: array
           description: Every subject and chapter of the syllabus, answered on or not, in the syllabus's order.
@@ -846,10 +848,11 @@ components:
 
     ConceptResponse:
       type: object
-      required: [evidenceId, attemptRef, occurredAt, outcome, difficultyEstimate]
+      required: [evidenceId, attemptRef, slotRef, occurredAt, outcome, difficultyEstimate]
       properties:
         evidenceId: { type: string, format: uuid }
         attemptRef: { type: string, format: uuid }
+        slotRef: { type: string, format: uuid }
         occurredAt: { type: string, format: date-time }
         outcome: { type: string, enum: [correct, incorrect] }
         difficultyEstimate: { type: string, enum: [foundational, moderate, challenging, advanced] }

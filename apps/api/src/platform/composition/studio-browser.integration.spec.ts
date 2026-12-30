@@ -403,7 +403,7 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await learner.page.getByRole('radio', { name: 'Class 12' }).check();
     await learner.page.getByRole('button', { name: 'Continue' }).click();
     await learner.page.getByRole('form', { name: 'What you have studied' }).waitFor();
-    await learner.page.getByRole('checkbox', { name: 'Physics', exact: true }).check();
+    await learner.page.getByRole('checkbox', { name: 'All of it: Physics' }).check();
     await learner.page.getByRole('button', { name: 'Continue' }).click();
     await learner.page.getByRole('region', { name: 'Start with a check' }).waitFor();
 

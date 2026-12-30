@@ -97,7 +97,7 @@ export const conceptNamesSchema = z.object({ concepts: z.array(namedConceptSchem
  */
 export const standingSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('asserted'), state: z.enum(['weak', 'developing', 'strong']), confidence: z.number().min(0).max(1) }),
-  z.object({ kind: z.literal('tentative'), leaning: z.enum(['weak', 'developing', 'strong']) }),
+  z.object({ kind: z.literal('tentative'), leaning: z.enum(['weak', 'developing', 'strong']), answersNeeded: z.number().int().min(1) }),
   z.object({ kind: z.literal('unassessed') }),
 ]);
 export type StandingDto = z.infer<typeof standingSchema>;
@@ -115,6 +115,7 @@ export type MappedConceptDto = z.infer<typeof mappedConceptSchema>;
 
 export const conceptMapSchema = z.object({
   asOf: z.string(),
+  answeredThisWeek: z.number().int().min(0),
   syllabus: z.array(z.object({ nodeId: z.string(), name: z.string(), chapters: z.array(z.object({ nodeId: z.string(), name: z.string(), conceptIdentityIds: z.array(z.string()) })) })),
   concepts: z.array(mappedConceptSchema),
   assessedCount: z.number().int().min(0),
@@ -128,7 +129,7 @@ export const conceptEvidenceSchema = z.object({
   evidenceCount: z.number().int().min(0),
   lastEvidenceAt: z.string().nullable(),
   asOf: z.string(),
-  responses: z.array(z.object({ evidenceId: z.string(), attemptRef: z.string(), occurredAt: z.string(), outcome: z.enum(['correct', 'incorrect']), difficultyEstimate: z.string() })),
+  responses: z.array(z.object({ evidenceId: z.string(), attemptRef: z.string(), slotRef: z.string(), occurredAt: z.string(), outcome: z.enum(['correct', 'incorrect']), difficultyEstimate: z.string() })),
   total: z.number().int().min(0),
   limit: z.number().int().min(1),
   offset: z.number().int().min(0),

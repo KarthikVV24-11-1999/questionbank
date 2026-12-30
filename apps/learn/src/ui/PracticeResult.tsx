@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import type { ResultDto } from '../api/schemas.js';
 import type { SittableSlot } from '../package/types.js';
 import type { PracticeReview } from '../practice/review.js';
@@ -39,6 +39,9 @@ function spent(ms: number): string {
 function ResultRow({ slot, topic, outcome, timeOnItemMs, stimulus, practice }: { readonly slot: SittableSlot; readonly topic: string | undefined; readonly outcome: { readonly words: string; readonly kind: string }; readonly timeOnItemMs: number; readonly stimulus: unknown; readonly practice: PracticeLinks }): JSX.Element {
   const opened = useAsk((slotId: string) => practice.reveal(slotId));
   const check = opened.value;
+  useEffect(() => {
+    if (practice.openQuestion === slot.slotId) opened.go(slot.slotId);
+  }, []);
   return (
     <li>
       <button type="button" className="qb-row" aria-expanded={check !== null} disabled={opened.busy} onClick={() => (check === null ? opened.go(slot.slotId) : opened.reset())}>
@@ -54,7 +57,7 @@ function ResultRow({ slot, topic, outcome, timeOnItemMs, stimulus, practice }: {
       {check === null ? null : (
         <div className="qb-row__open">
           <QuestionPane slot={slot} stimulus={stimulus} answer={check.answer} correct={check.correct} locked onAnswer={() => undefined} onClear={() => undefined} />
-          <p>{`Time spent: ${spent(timeOnItemMs)}`}</p>
+          {timeOnItemMs > 0 ? <p>{`Time spent: ${spent(timeOnItemMs)}`}</p> : null}
           <AfterCheck slot={slot} check={check} practice={practice} later />
         </div>
       )}
@@ -66,11 +69,13 @@ export function PracticeResult({ result, slots, practice, times = new Map(), sti
   const outcomes = new Map((result.score?.itemOutcomes ?? []).map((outcome) => [outcome.slotId, outcome.correctness]));
   const right = [...outcomes.values()].filter((correctness) => correctness === 'correct').length;
   const review = useRemote(() => practice.review());
+  const total = slots.reduce((sum, slot) => sum + (times.get(slot.slotId) ?? 0), 0);
   return (
     <section aria-label="Result">
       <h1 className="qb-count">
         {right} of {slots.length} right
       </h1>
+      {total > 0 ? <p className="qb-quiet">{`Time taken: ${spent(total)}`}</p> : null}
       <ol aria-label="How each question went" className="qb-rows">
         {slots.map((slot) => {
           const topic = review.status === 'loaded' ? review.value.topicOf.get(slot.slotId) : undefined;
@@ -79,7 +84,7 @@ export function PracticeResult({ result, slots, practice, times = new Map(), sti
         })}
       </ol>
       {review.status === 'loaded' ? <Next review={review.value} practice={practice} /> : null}
-      <p>
+      <p className="qb-alone">
         <a href={screenHref({ map: true })}>See where you stand</a>
       </p>
     </section>

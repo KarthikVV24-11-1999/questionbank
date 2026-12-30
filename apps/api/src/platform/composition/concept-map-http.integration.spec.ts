@@ -96,7 +96,7 @@ describe('the concept map over HTTP (M8-28)', () => {
     expect(kinematics).toMatchObject({ conceptIdentityId: syllabus.concepts.kinematics, standing: { kind: 'asserted', state: 'weak' }, evidenceCount: 8, inDeclaredScope: null });
     // a state with too few answers behind it is not asserted: it has no state field to read
     const optics = view.concepts.find((c: any) => c.name === 'Optics');
-    expect(optics.standing).toEqual({ kind: 'tentative', leaning: 'developing' });
+    expect(optics.standing).toEqual({ kind: 'tentative', leaning: 'developing', answersNeeded: 8 });
     expect(Object.keys(view.concepts[0]).sort()).toEqual(['conceptIdentityId', 'evidenceCount', 'inDeclaredScope', 'lastEvidenceAt', 'name', 'path', 'standing']);
   });
 

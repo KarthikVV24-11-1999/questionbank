@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { AnswerFacts } from '../practice/verdict-events.js';
 import type { SlotCheckDto, SlotSolutionDto, Verdict } from '../api/schemas.js';
 import type { AssessmentApi } from '../api/assessment-api.js';
@@ -9,6 +10,10 @@ import type { ScreenContext } from './screen-context.js';
  * questions to the run. A paper is given none of them, which is what makes it a paper: its answers are not judged while it is open, and its screen is not changed by any of this.
  */
 export interface PracticeLinks {
+  /** The top of every page, shown again once the run is over and the person is no longer sitting. */
+  readonly header?: ReactNode;
+  /** The question to have open when the result is shown. */
+  readonly openQuestion?: string;
   /** What a question of a submitted run came to: the answer handed in and the right one. */
   readonly reveal: (slotId: string) => Promise<SlotCheckDto>;
   /** What the topics of the run are called, or null where it is about no one topic or the name cannot be read. */

@@ -3,7 +3,8 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_ANALYTICS, type ScreenAnalytics } from '../analytics/emitter.js';
 import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
-import { FakeLearningApi } from '../testing/fakes.js';
+import { FakeApi, FakeLearningApi } from '../testing/fakes.js';
+import { FakeProfileApi, scopedProfile } from '../testing/profile-fakes.js';
 import { concept, evidence, notFound } from '../testing/learning-fixtures.js';
 import { expectNoDomainVocabulary } from '../testing/vocabulary.js';
 import { ANSWERS_PER_PAGE, TopicScreen } from './TopicScreen.js';
@@ -13,8 +14,10 @@ afterEach(cleanup);
 function open(configure: (learning: FakeLearningApi) => void, from = 0, analytics: ScreenAnalytics = NO_ANALYTICS) {
   const learning = new FakeLearningApi();
   configure(learning);
-  const view = render(<TopicScreen learning={learning} conceptIdentityId={concept(1)} from={from} context={{ lastAttemptId: null, pageKey: 'p', analytics }} />);
-  return { learning, view };
+  const assessment = new FakeApi({} as never, new Error('no key'));
+  const profiles = Object.assign(new FakeProfileApi(), { profile: scopedProfile() });
+  const view = render(<TopicScreen learning={learning} assessment={assessment} profiles={profiles} conceptIdentityId={concept(1)} from={from} context={{ lastAttemptId: null, pageKey: 'p', analytics }} onOpen={() => undefined} />);
+  return { learning, view, assessment };
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const serve = (total: number, standing?: Parameters<typeof evidence>[4]) => (l: FakeLearningApi) => l.evidenceOf.set(concept(1), (offset, limit) => evidence(1, total, offset, limit, standing));
@@ -24,17 +27,19 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
     const { learning } = open(serve(3));
     expect(await screen.findByRole('heading', { level: 1, name: 'Kinematics' })).toBeInTheDocument();
     expect(screen.getByLabelText('Where it sits in the syllabus')).toHaveTextContent('Physics › Mechanics');
-    expect(screen.getByText('Weak, from 3 answers')).toBeInTheDocument();
+    expect(screen.getByText('Needs work, from 3 answers')).toBeInTheDocument();
     const answers = within(screen.getByRole('list', { name: 'Your answers, newest first' })).getAllByRole('listitem');
     expect(answers).toHaveLength(3);
-    expect(answers.map((answer) => answer.textContent?.split(': ').at(-1))).toEqual(['right', 'wrong', 'right']);
-    expect(answers[0]!.textContent).toMatch(/Nov 2026/u);
+    expect(answers.map((answer) => (answer.textContent?.includes('Right') === true ? 'right' : 'wrong'))).toEqual(['right', 'wrong', 'right']);
+    expect(answers[0]!.textContent).toMatch(/ago|Nov 2026|just now/u);
+    expect(screen.getByRole('link', { name: 'Open question 1' })).toHaveAttribute('href', '?practice=at-0&q=slot-0');
+    expect(screen.getByRole('button', { name: 'Practise this topic' })).toBeInTheDocument();
     expect(learning.calls).toEqual([`getConceptEvidence ${concept(1)} ${ANSWERS_PER_PAGE} 0`]);
   });
 
-  it('says a standing with too few answers is too early to say', async () => {
-    open(serve(2, { kind: 'tentative', leaning: 'developing' }));
-    expect(await screen.findByText('Too early to say. 2 answers so far, leaning developing')).toBeInTheDocument();
+  it('says a standing with too few answers is not enough yet, and how many it takes', async () => {
+    open(serve(2, { kind: 'tentative', leaning: 'developing', answersNeeded: 8 }));
+    expect(await screen.findByText('Not enough answers yet: 2 of 8 answers needed to be sure')).toBeInTheDocument();
   });
 
   it('pages by address: the first page links to earlier answers, a later one to newer and earlier, the last to newer only', async () => {
@@ -77,8 +82,8 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Kinematics' });
     expectNoDomainVocabulary(loading.view.container);
     cleanup();
-    const early = open(serve(2, { kind: 'tentative', leaning: 'weak' }), 0);
-    await screen.findByText(/Too early to say/u);
+    const early = open(serve(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 }), 0);
+    await screen.findByText(/Not enough answers yet/u);
     expectNoDomainVocabulary(early.view.container);
     cleanup();
     const failed = open((l) => l.evidenceOf.set(concept(1), () => notFound()));
@@ -111,8 +116,8 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
       cleanup();
 
       const early = analyticsRig();
-      open(serve(2, { kind: 'tentative', leaning: 'weak' }), 0, early.analytics);
-      await screen.findByText(/Too early to say/u);
+      open(serve(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 }), 0, early.analytics);
+      await screen.findByText(/Not enough answers yet/u);
       await settle();
       expect(early.sent[0]!.payload).toEqual({ weak_count: 0, strong_count: 0, drill_down: true });
     });

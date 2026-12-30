@@ -34,6 +34,7 @@ export const GET_CONCEPT_MAP_POLICY = policy('GetConceptMap', [ROLES.learner]);
 export const GET_CONCEPT_EVIDENCE_POLICY = policy('GetConceptEvidence', [ROLES.learner]);
 export const GET_CONCEPT_NAMES_POLICY = policy('GetConceptNames', [ROLES.learner]);
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1_000;
 export const DEFAULT_EVIDENCE_PAGE = 50;
 export const MAX_EVIDENCE_PAGE = 100;
 /** The most names one request asks for. A request-size rule of this route; the adapter pages at Curriculum's own bound beneath it. */
@@ -43,13 +44,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export type Standing =
   | { readonly kind: 'asserted'; readonly state: 'weak' | 'developing' | 'strong'; readonly confidence: number }
-  | { readonly kind: 'tentative'; readonly leaning: 'weak' | 'developing' | 'strong' }
+  /** `answersNeeded` is how many answers the rule set asks for before it will assert a state. */
+  | { readonly kind: 'tentative'; readonly leaning: 'weak' | 'developing' | 'strong'; readonly answersNeeded: number }
   | { readonly kind: 'unassessed' };
 
 /** How a stored state is told to a learner. A presentation of a state, not a derivation of one: which state it is was decided where the evidence was read. */
-export function standingOf(state: ConceptState): Standing {
+export function standingOf(state: ConceptState, answersNeeded: number): Standing {
   if (state.state === 'unassessed') return Object.freeze({ kind: 'unassessed' as const });
-  if (state.lowConfidence) return Object.freeze({ kind: 'tentative' as const, leaning: state.state });
+  if (state.lowConfidence) return Object.freeze({ kind: 'tentative' as const, leaning: state.state, answersNeeded });
   return Object.freeze({ kind: 'asserted' as const, state: state.state, confidence: Math.round(state.confidence * 10_000) / 10_000 });
 }
 
@@ -83,6 +85,8 @@ export interface ConceptMapView {
   readonly syllabus: readonly SyllabusSubject[];
   /** The instant the map was read at, which decay was computed against. */
   readonly asOf: string;
+  /** Questions answered in the seven days before `asOf`, each counted once. */
+  readonly answeredThisWeek: number;
   readonly concepts: readonly MappedConcept[];
   /** How many concepts of the syllabus the learner has answered something on, and how many they have not: the map lists the first and counts the second. */
   readonly assessedCount: number;
@@ -141,11 +145,13 @@ export class GetConceptMapHandler {
     const syllabus = await this.deps.curriculum.scopeOptions(taxonomyVersionId, context);
     if (!syllabus.ok) return err(syllabus.error);
     if (stored.value.conceptStates.length === 0) {
-      return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), concepts: Object.freeze([]), assessedCount: 0, unassessedCount: syllabus.value.conceptTotal }));
+      return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), answeredThisWeek: 0, concepts: Object.freeze([]), assessedCount: 0, unassessedCount: syllabus.value.conceptTotal }));
     }
 
     const ruleSet = await this.deps.ruleSets.currentFor(taxonomyVersionId);
     if (!ruleSet.ok) return err(ruleSet.error);
+    const week = await this.deps.concepts.answeredSince(context.principal.id, taxonomyVersionId, new Date(Date.parse(asOf) - WEEK_MS).toISOString());
+    if (!week.ok) return err(week.error);
     const read = readConceptMap(stored.value, ruleSet.value.thresholds, asOf);
     const named = await this.deps.curriculum.conceptNames(taxonomyVersionId, read.conceptStates.map((s) => s.conceptIdentityId), context);
     if (!named.ok) return err(named.error);
@@ -159,14 +165,14 @@ export class GetConceptMapHandler {
           conceptIdentityId: state.conceptIdentityId,
           name: concept.name,
           path: concept.path,
-          standing: standingOf(state),
+          standing: standingOf(state, ruleSet.value.thresholds.promotion.minResponses),
           evidenceCount: state.evidenceCount,
           lastEvidenceAt: state.lastEvidenceAt,
           inDeclaredScope: scope === null ? null : scope.has(state.conceptIdentityId),
         });
       })
       .sort((a, b) => (a.path.join('\u0000') + '\u0000' + a.name < b.path.join('\u0000') + '\u0000' + b.name ? -1 : 1));
-    return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), concepts: Object.freeze(concepts), assessedCount: concepts.length, unassessedCount: Math.max(0, syllabus.value.conceptTotal - concepts.length) }));
+    return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), answeredThisWeek: week.value, concepts: Object.freeze(concepts), assessedCount: concepts.length, unassessedCount: Math.max(0, syllabus.value.conceptTotal - concepts.length) }));
   }
 }
 
@@ -186,6 +192,8 @@ export interface ConceptEvidenceView {
   readonly responses: readonly {
     readonly evidenceId: string;
     readonly attemptRef: string;
+    /** The question's place in that run, so that it can be opened again. */
+    readonly slotRef: string;
     readonly occurredAt: string;
     readonly outcome: EvidenceOutcome;
     readonly difficultyEstimate: DifficultyEstimate;
@@ -231,7 +239,7 @@ export class GetConceptEvidenceHandler {
     return ok(
       Object.freeze({
         concept: Object.freeze({ conceptIdentityId: concept.conceptIdentityId, name: concept.name, path: concept.path }),
-        standing: standingOf(read),
+        standing: standingOf(read, ruleSet.value.thresholds.promotion.minResponses),
         evidenceCount: read.evidenceCount,
         lastEvidenceAt: read.lastEvidenceAt,
         asOf,

@@ -1,5 +1,6 @@
 import type { ChangeEvent, JSX } from 'react';
 import type { ScopeOptionsDto } from '../api/learning-schemas.js';
+import { inPaperOrder } from './subjects.js';
 
 type Node = ScopeOptionsDto['nodes'][number];
 
@@ -28,6 +29,8 @@ function showSubject(group: HTMLFieldSetElement): void {
   if (box === null) return;
   const chapters = chaptersOf(group);
   const count = chapters.filter((chapter) => chapter.checked).length;
+  const said = group.querySelector('[data-count]');
+  if (said !== null) said.textContent = `${count} of ${chapters.length} chosen`;
   box.checked = chapters.length > 0 && count === chapters.length;
   box.indeterminate = count > 0 && count < chapters.length;
 }
@@ -47,18 +50,18 @@ export function ChapterPicker({ options }: { readonly options: ScopeOptionsDto }
     showSubject(group);
   };
   return (
-    <>
-      {groupBySubject(options.nodes).map(({ subject, chapters }) => (
+    <div className="qb-subjects">
+      {inPaperOrder(groupBySubject(options.nodes), (group) => group.subject.displayName).map(({ subject, chapters }) => (
         <fieldset key={subject.nodeId} onChange={change} ref={(group) => { if (group !== null) showSubject(group); }}>
-          <legend>
-            {chapters.length === 0 ? (
-              subject.displayName
-            ) : (
+          <legend>{subject.displayName}</legend>
+          {chapters.length === 0 ? null : (
+            <>
               <label className="qb-choice">
-                <input type="checkbox" data-subject="" /> {subject.displayName}
+                <input type="checkbox" data-subject="" aria-label={`All of it: ${subject.displayName}`} /> All of it
               </label>
-            )}
-          </legend>
+              <p className="qb-quiet" data-count="" />
+            </>
+          )}
           {chapters.map((chapter) => (
             <label key={chapter.nodeId} className="qb-choice qb-choice--nested">
               <input type="checkbox" name="chapter" value={chapter.nodeId} defaultChecked={selected.has(chapter.nodeId)} /> {chapter.displayName}
@@ -66,6 +69,6 @@ export function ChapterPicker({ options }: { readonly options: ScopeOptionsDto }
           ))}
         </fieldset>
       ))}
-    </>
+    </div>
   );
 }

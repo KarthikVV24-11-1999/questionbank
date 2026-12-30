@@ -54,17 +54,20 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
   if (snapshot.phase === 'submitted') {
     const back =
       leaveHref === undefined ? null : (
-        <p>
+        <p className="qb-alone">
           <a href={leaveHref}>Back to what to do next</a>
         </p>
       );
     // a practice run's scored result is its own screen (P-3); a paper's result, and any result still on its way, is the one a paper has always had
     if (practice !== undefined && snapshot.result?.status === 'scored') {
       return (
-        <main aria-label="Your run" className="qb-page">
-          <PracticeResult result={snapshot.result} slots={slots} practice={practice} times={new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry.timeOnItemMs]))} stimuli={stimuli} />
-          {back}
-        </main>
+        <>
+          {practice.header}
+          <main aria-label="Your run" className="qb-page">
+            <PracticeResult result={snapshot.result} slots={slots} practice={practice} times={new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry.timeOnItemMs]))} stimuli={stimuli} />
+            {back}
+          </main>
+        </>
       );
     }
     return (
@@ -92,7 +95,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
     <div className="qb-sitting">
       <header className="qb-topbar">
         {snapshot.remainingMs === null ? (
-          leaveHref === undefined ? null : <a href={leaveHref}>Put this run down</a>
+          leaveHref === undefined ? null : <a href={leaveHref}>Save and exit</a>
         ) : (
           <TimerBadge remainingMs={snapshot.remainingMs} />
         )}
@@ -128,6 +131,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
               ))}
             </fieldset>
           )}
+          {practice === undefined || current === null ? null : <p className="qb-quiet">{`Question ${current.ordinal} of ${slots.length}`}</p>}
           {current === null ? (
             <p>Choose a question.</p>
           ) : (
@@ -227,7 +231,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
           />
           {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
           {practice !== undefined && (checked !== undefined || (held && next === null)) ? null : (
-            <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} main={practice === undefined} />
+            <SubmitControl label={snapshot.remainingMs === null ? 'Finish' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} main={practice === undefined} />
           )}
         </main>
       )}

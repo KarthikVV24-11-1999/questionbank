@@ -25,7 +25,7 @@ function open(learning: FakeLearningApi, overrides: Partial<ScreenContext> = {},
 }
 
 /** A learner who has answered something, so is past the check that starts them off. */
-const begun = () => Object.assign(new FakeLearningApi(), { map: conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]) });
+const begun = () => Object.assign(new FakeLearningApi(), { map: conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 })]) });
 
 describe('the home screen (M7-57)', () => {
   it('names one next action, an escalated concept first, and not a list of what is available', async () => {
@@ -280,10 +280,23 @@ describe('the home screen (M7-57)', () => {
     expectNoDomainVocabulary(view.container);
   });
 
-  it('links to where the learner stands', async () => {
+  it('gives a way to practise any chapter, whatever the one next action is', async () => {
+    open(new FakeLearningApi());
+    expect(await screen.findByRole('link', { name: 'Practise any chapter' })).toHaveAttribute('href', '?map=chapters');
+  });
+
+  it('says what has been done this week and how many chapters are started, and nothing of either to someone who has not begun', async () => {
+    const chapter = (nodeId: string, ids: string[]) => ({ nodeId, name: nodeId, conceptIdentityIds: ids });
     const learning = new FakeLearningApi();
+    learning.map = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 })], { answeredThisWeek: 12, syllabus: [{ nodeId: 's', name: 'Physics', chapters: [chapter('a', [concept(1)]), chapter('b', [concept(2)])] }] });
     open(learning);
-    expect(await screen.findByRole('link', { name: 'See where you stand' })).toHaveAttribute('href', '?map=1');
+    expect(await screen.findByText('Questions answered this week')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    cleanup();
+    open(new FakeLearningApi());
+    await screen.findByRole('link', { name: 'Practise any chapter' });
+    expect(screen.queryByText('Questions answered this week')).toBeNull();
   });
 
   it('shows a learner nothing in our vocabulary, in any state it has: an escalation, a due review, the weakest, a report, nothing, a failure, no exam', async () => {
@@ -327,7 +340,7 @@ describe('the home screen (M7-57)', () => {
     });
 
     it('says "so far" when the standing is tentative: the same sentence the map would not call a fact', async () => {
-      open(weakestWith({ kind: 'tentative', leaning: 'weak' }));
+      open(weakestWith({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 }));
       expect(await screen.findByText(HEDGED)).toBeInTheDocument();
       expect(screen.queryByText('This is the topic you are weakest on.')).toBeNull();
     });
@@ -342,16 +355,17 @@ describe('the home screen (M7-57)', () => {
       expect(await screen.findByText(HEDGED)).toBeInTheDocument();
     });
 
-    it('asks how the topic stands only for the weakest topic: an escalation or a review that is due needs no map', async () => {
+    it('opens all the same where the map cannot be read: an escalation or a review that is due needs none of it', async () => {
       const learning = new FakeLearningApi();
       learning.plan = plan({ due: [scheduled(1)] });
+      learning.map = unreachable();
       open(learning);
-      await screen.findByText('This topic is due for review.');
-      expect(learning.calls).not.toContain('getConceptMap');
+      expect(await screen.findByText('This topic is due for review.')).toBeInTheDocument();
+      expect(screen.queryByText('Questions answered this week')).toBeNull();
     });
 
     it('says a standing that was not stated in words that do not leave the home screen\'s vocabulary', async () => {
-      const { view } = open(weakestWith({ kind: 'tentative', leaning: 'weak' }));
+      const { view } = open(weakestWith({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 }));
       await screen.findByText(HEDGED);
       expectNoDomainVocabulary(view.container);
     });

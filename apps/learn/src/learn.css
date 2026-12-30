@@ -419,15 +419,224 @@ main > .qb-standing {
   line-height: var(--qb-target);
   cursor: pointer;
 }
-.qb-account details > a,
-.qb-account details > button {
-  display: flex;
-  justify-content: flex-end;
-  margin-left: auto;
-}
 .qb-subject > summary {
   min-height: var(--qb-target);
   line-height: var(--qb-target);
   cursor: pointer;
   font-weight: 600;
+}
+
+/* ---- the header: the name, the three places, the account menu ---- */
+
+.qb-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--qb-space-200);
+  padding: var(--qb-space-100) var(--qb-page-pad);
+  background: var(--qb-color-surface-raised);
+  border-bottom: 1px solid var(--qb-color-border-subtle);
+}
+.qb-brand {
+  font-weight: 700;
+  font-size: var(--qb-font-size-300);
+}
+.qb-header > a.qb-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+  color: var(--qb-color-text-primary);
+  text-decoration: none;
+}
+.qb-header > nav[aria-label='Main'] {
+  display: flex;
+  gap: var(--qb-space-200);
+  order: 3;
+  width: 100%;
+}
+.qb-header > nav[aria-label='Main'] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+}
+.qb-header [aria-current='page'],
+.qb-tabs [aria-current='page'] {
+  font-weight: 700;
+  text-decoration-thickness: 3px;
+}
+@media (min-width: 768px) {
+  .qb-header > nav[aria-label='Main'] {
+    order: 0;
+    width: auto;
+    margin-right: auto;
+  }
+}
+.qb-account {
+  padding: 0;
+  margin-left: auto;
+}
+
+/* boxes are drawn around what is chosen from, not around every group of radios */
+fieldset {
+  min-width: 0;
+  margin: 0 0 var(--qb-space-200);
+  padding: 0;
+  border: 0;
+}
+legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+/* the two small things beside a question, side by side and quieter than the options */
+.qb-tools > button {
+  width: auto;
+  font-size: var(--qb-font-size-100);
+}
+
+.qb-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.qb-step > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+}
+.qb-subjects {
+  display: grid;
+  gap: var(--qb-space-200);
+}
+@media (min-width: 768px) {
+  .qb-subjects {
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    align-items: start;
+  }
+}
+
+.qb-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qb-space-300);
+}
+.qb-facts dt {
+  color: var(--qb-color-text-muted);
+  font-size: var(--qb-font-size-100);
+}
+.qb-facts dd {
+  margin: 0;
+  font-size: var(--qb-font-size-300);
+  font-weight: 700;
+}
+
+.qb-summary {
+  margin: 0 0 var(--qb-space-300);
+  padding: 0;
+  list-style: none;
+}
+.qb-summary > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--qb-space-100);
+  padding: var(--qb-space-100) 0;
+}
+.qb-summary progress {
+  width: 8rem;
+}
+.qb-topic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qb-space-100);
+}
+.qb-topic > div {
+  flex: 1 1 14rem;
+}
+.qb-topic > div > a {
+  display: inline-block;
+  min-height: var(--qb-target);
+  padding-top: 0.5rem;
+  font-weight: 600;
+}
+.qb-topic__chapter {
+  display: block;
+  color: var(--qb-color-text-muted);
+  font-size: var(--qb-font-size-100);
+}
+.qb-steps {
+  margin-right: 0.4em;
+  letter-spacing: 0.15em;
+}
+.qb-topic .qb-standing::before {
+  content: none;
+}
+.qb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qb-space-200);
+}
+.qb-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+}
+/* one subject at a time on a phone; all of them where there is room */
+@media (min-width: 768px) {
+  .qb-tabs {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .qb-standing-subject:not([data-current]) {
+    display: none;
+  }
+}
+.qb-answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qb-space-100);
+  padding: 0 var(--qb-space-200);
+}
+.qb-answered > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+}
+
+/* the account menu opens over the page, under its own button: the header does not rearrange itself around it */
+.qb-account details {
+  position: relative;
+}
+.qb-account details > div {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--qb-space-100);
+  justify-items: stretch;
+  width: max-content;
+  padding: var(--qb-space-200);
+  background: var(--qb-color-surface-raised);
+  border: 1px solid var(--qb-color-border-subtle);
+  border-radius: 8px;
+}
+.qb-alone > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qb-target);
+}
+h2 {
+  margin-top: var(--qb-space-300);
+}
+.qb-subject > summary > h2 {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
 }

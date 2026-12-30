@@ -75,6 +75,21 @@ export class PostgresConceptMapStore implements ConceptMapStore {
     }
   }
 
+  async answeredSince(learnerRef: string, taxonomyVersionId: string, since: string): Promise<Result<number, ApplicationError>> {
+    try {
+      const { rows } = await this.#pool.query<{ total: string }>(
+        `SELECT count(*) AS total
+           FROM learning.mastery_evidence e
+           LEFT JOIN LATERAL (SELECT outcome FROM learning.evidence_correction WHERE evidence_id = e.evidence_id ORDER BY correction_seq DESC LIMIT 1) c ON true
+          WHERE e.learner_ref = $1 AND e.taxonomy_version_id = $2 AND e.occurred_at >= $3 AND COALESCE(c.outcome, e.outcome) <> 'withdrawn'`,
+        [learnerRef, taxonomyVersionId, since],
+      );
+      return ok(Number(rows[0]?.total ?? 0));
+    } catch {
+      return err(unavailable());
+    }
+  }
+
   async responses(
     learnerRef: string,
     taxonomyVersionId: string,
@@ -82,8 +97,8 @@ export class PostgresConceptMapStore implements ConceptMapStore {
     page: { readonly limit: number; readonly offset: number },
   ): Promise<Result<{ readonly total: number; readonly responses: readonly ConceptResponse[] }, ApplicationError>> {
     try {
-      const { rows } = await this.#pool.query<{ evidence_id: string; attempt_ref: string; occurred_at: Date; outcome: EvidenceOutcome; difficulty_estimate: DifficultyEstimate; total: string }>(
-        `SELECT e.evidence_id, e.attempt_ref, e.occurred_at, COALESCE(c.outcome, e.outcome) AS outcome, e.difficulty_estimate, count(*) OVER () AS total
+      const { rows } = await this.#pool.query<{ evidence_id: string; attempt_ref: string; slot_ref: string; occurred_at: Date; outcome: EvidenceOutcome; difficulty_estimate: DifficultyEstimate; total: string }>(
+        `SELECT e.evidence_id, e.attempt_ref, e.slot_ref, e.occurred_at, COALESCE(c.outcome, e.outcome) AS outcome, e.difficulty_estimate, count(*) OVER () AS total
            FROM learning.mastery_evidence e
            LEFT JOIN LATERAL (SELECT outcome FROM learning.evidence_correction WHERE evidence_id = e.evidence_id ORDER BY correction_seq DESC LIMIT 1) c ON true
           WHERE e.learner_ref = $1 AND e.taxonomy_version_id = $2 AND e.concept_identity_id = $3 AND COALESCE(c.outcome, e.outcome) <> 'withdrawn'
@@ -107,7 +122,7 @@ export class PostgresConceptMapStore implements ConceptMapStore {
         Object.freeze({
           total,
           responses: Object.freeze(
-            rows.map((r) => Object.freeze({ evidenceId: r.evidence_id, attemptRef: r.attempt_ref, occurredAt: iso(r.occurred_at), outcome: r.outcome, difficultyEstimate: r.difficulty_estimate })),
+            rows.map((r) => Object.freeze({ evidenceId: r.evidence_id, attemptRef: r.attempt_ref, slotRef: r.slot_ref, occurredAt: iso(r.occurred_at), outcome: r.outcome, difficultyEstimate: r.difficulty_estimate })),
           ),
         }),
       );

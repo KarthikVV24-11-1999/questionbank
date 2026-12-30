@@ -2,8 +2,8 @@ import type { JSX, ReactNode } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
 import { authHref, type AuthFlags, type AuthScreen, type MessageLink } from './auth-links.js';
 import { CheckMailScreen, RecoverScreen, RegisterScreen, ResetScreen, SignInScreen, VerifyScreen, type WaitFor } from './AuthScreens.js';
-import { screenHref } from './screen-context.js';
-import { useAction, useRemote } from './use-remote.js';
+import { AppHeader } from './AppHeader.js';
+import { useRemote } from './use-remote.js';
 
 /**
  * Who may see the product (M8-43). A person with a session sees the app; a person without one sees the way in; a link from a message opens the screen it was sent for, session or none.
@@ -45,25 +45,8 @@ function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, chil
   }
   return (
     <>
-      {signedIn.status === 'loaded' && offerSignOut ? <AccountMenu identity={identity} onOpen={onOpen} /> : null}
+      {signedIn.status === 'loaded' && offerSignOut ? <AppHeader identity={identity} address={returnTo} onOpen={onOpen} /> : null}
       {children}
     </>
-  );
-}
-
-/** What a signed-in person can do about their own account; a disclosure, so it holds nothing and works without script of ours. */
-function AccountMenu({ identity, onOpen }: { readonly identity: IdentityApi; readonly onOpen: (href: string) => void }): JSX.Element {
-  const out = useAction(() => identity.logout(), () => onOpen(authHref('signin')));
-  return (
-    <nav aria-label="Your account" className="qb-account">
-      <details>
-        <summary>Account</summary>
-        <a href={screenHref({ onboarding: 'exam' })}>Change exam and chapters</a>
-        <button type="button" onClick={out.go} disabled={out.busy}>
-          Sign out
-        </button>
-      </details>
-      {out.failure === null ? null : <span role="alert"> {out.failure}</span>}
-    </nav>
   );
 }

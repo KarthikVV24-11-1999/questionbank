@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -25,7 +26,7 @@ const signedRun = () => {
 };
 const RUN = attemptWithLogDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, deadline: null, state: 'in_progress', slotCount: 3, selectionStrategy: 'filtered' });
 
-function sit(over: { api?: FakeApi; learning?: FakeLearningApi; profiles?: FakeProfileApi; starting?: boolean; disk?: ReturnType<typeof aRig>['records'] } = {}) {
+function sit(over: { api?: FakeApi; learning?: FakeLearningApi; profiles?: FakeProfileApi; starting?: boolean; disk?: ReturnType<typeof aRig>['records']; openQuestion?: string; header?: ReactNode } = {}) {
   const rig = aRig();
   // a page opened over a disk another page wrote: what a reload finds
   if (over.disk !== undefined) {
@@ -54,6 +55,8 @@ function sit(over: { api?: FakeApi; learning?: FakeLearningApi; profiles?: FakeP
       {...(over.profiles === undefined ? {} : { profiles: over.profiles })}
       {...(over.starting === true ? { starting: { assessment: api, context: { lastAttemptId: null, pageKey: 'page', analytics: events.analytics } } } : {})}
       attemptId="run-1"
+      {...(over.openQuestion === undefined ? {} : { openQuestion: over.openQuestion })}
+      {...(over.header === undefined ? {} : { header: over.header })}
       told={createVerdictReporter(events.analytics, 'run-1')}
       onOpen={opened}
     />,
@@ -66,9 +69,9 @@ describe('the practice run is sat (M8-24, D87)', () => {
     sit();
     expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
     expect(screen.queryByRole('timer')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Put this run down' })).toHaveAttribute('href', '?');
+    expect(screen.getByRole('link', { name: 'Save and exit' })).toHaveAttribute('href', '?');
     expect(screen.queryByText(/cannot be shown in the app yet/u)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /submit paper/iu })).toBeNull();
   });
 
@@ -86,7 +89,7 @@ describe('the practice run is sat (M8-24, D87)', () => {
   it('is finished through the attempt routes after a confirmation, and says it is over and where to go', async () => {
     const { rig } = sit();
     await userEvent.click(await screen.findByRole('radio', { name: /option b/iu }));
-    await userEvent.click(screen.getByRole('button', { name: 'Finish run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
     expect(screen.getByRole('alertdialog')).toHaveTextContent('2 questions are not answered');
     await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
     await vi.waitFor(() => expect(rig.transport.submissions).toEqual([{ reason: 'manual', key: 'submission:run-1' }]));
@@ -141,7 +144,7 @@ describe('the practice run is sat (M8-24, D87)', () => {
     const { view } = sit();
     await screen.findByRole('region', { name: 'Question 1' });
     expectNoDomainVocabulary(view.container);
-    await userEvent.click(screen.getByRole('button', { name: 'Finish run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
     expectNoDomainVocabulary(view.container);
     await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
     await screen.findByRole('link', { name: 'Back to what to do next' });
@@ -273,7 +276,7 @@ describe('a learner checks an answer, and is then shown what it needs (ADR-0066)
     expect(folded).toHaveTextContent('ALTERNATE-STEP');
     expect(folded).not.toHaveTextContent('TRAP-C');
     expect(screen.getByRole('button', { name: 'Next question' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Finish run' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Finish' })).toBeNull();
     expect(kit.api.solutionAsked).toEqual([`${slotIds[0]}:full`]);
   });
 
@@ -505,11 +508,26 @@ describe('the end of a practice run', () => {
     },
   });
   const finish = async (kit: ReturnType<typeof sit>) => {
-    await userEvent.click(await screen.findByRole('button', { name: 'Finish run' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
     await vi.waitFor(() => expect(kit.rig.transport.submissions).toHaveLength(1));
     await kit.pump();
   };
+
+  it('gives back the top of the page once the run is over and not before, says how long it took, and has open the question it was asked to', async () => {
+    const kit = sit({ header: <p>the way round the app</p>, openQuestion: slotIds[1]! });
+    kit.rig.transport.resultAnswer = scored(['correct', 'incorrect', 'unattempted']);
+    await screen.findByRole('region', { name: 'Question 1' });
+    expect(screen.queryByText('the way round the app')).toBeNull();
+    kit.rig.clock.advance(65_000);
+    await userEvent.click(screen.getByRole('button', { name: /^Question 2/u }));
+    await finish(kit);
+    await kit.pump();
+    expect(await screen.findByText('the way round the app')).toBeInTheDocument();
+    expect(screen.getByText('Time taken: 1 min 5 s')).toBeInTheDocument();
+    const rows = screen.getAllByRole('button', { name: /^Question \d/u });
+    await vi.waitFor(() => expect(rows.map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true', 'false']));
+  });
 
   it('shows how many were right, each question with its topic and how it went, the one thing to do next, and the way to where they stand, with no button to press', async () => {
     const learning = new FakeLearningApi();
@@ -596,7 +614,7 @@ describe('adding questions to the run', () => {
       api.stored = { ...RUN, selectionStrategy };
       const kit = sit({ api });
       expect(await screen.findByRole('region', { name: 'Question 1' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Add more questions' }), String(selectionStrategy)).toBeNull();
       kit.view.unmount();
     }
@@ -630,7 +648,7 @@ describe('adding questions to the run', () => {
 
   it('is not offered once the run is over', async () => {
     const kit = sit();
-    await userEvent.click(await screen.findByRole('button', { name: 'Finish run' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, submit' }));
     await screen.findByRole('link', { name: 'Back to what to do next' });
     expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
@@ -686,5 +704,15 @@ describe('nothing is judged until the end where that is what the run is', () => 
     api.stored = { ...RUN, conceptIdentityIds: [concept(1)] };
     sit({ api });
     expect(await screen.findByText('We have only 3 questions ready on this topic, so this is a short run.')).toBeInTheDocument();
+  });
+});
+
+describe('a question of a finished run is read again', () => {
+  it('says which question of how many is on the screen', async () => {
+    const api = new FakeApi(signedRun(), key);
+    api.practicePackageResponse = signedRun();
+    api.stored = RUN;
+    sit({ api });
+    expect(await screen.findByText('Question 1 of 3')).toBeInTheDocument();
   });
 });
