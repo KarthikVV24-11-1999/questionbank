@@ -1,5 +1,6 @@
 import type { AttemptRepository, ResponseLog } from '../../domain/repository-ports.js';
 import { responseTimings, type SlotResponseTiming } from '../../domain/response-timing.js';
+import { practicePolicyOf } from '../../domain/delivery-policy.js';
 import { preconditionFailedError } from '../../domain/assessment-error.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { authorize, fromAssessment, policy, type ApplicationError } from '../authorization.js';
@@ -26,6 +27,8 @@ export interface GetResponseTimings {
  */
 export interface ResponseTimingsView {
   readonly learnerRef: string;
+  /** The attempt is a starting check that tells the learner nothing until it ends: there, giving up on a question says it is not known. */
+  readonly gaveUpMeansNotKnown: boolean;
   readonly slots: readonly SlotResponseTimingView[];
 }
 
@@ -66,7 +69,9 @@ export class GetResponseTimingsHandler implements Handler<GetResponseTimings, Re
     const events = await this.deps.responses.findByAttempt(query.attemptId);
     if (!events.ok) return err(fromAssessment(events.error));
 
-    return ok(Object.freeze({ learnerRef: attempt.value.studentId, slots: Object.freeze(responseTimings(attempt.value, events.value).map(toView)) }));
+    const practice = practicePolicyOf(attempt.value.deliveryPolicy);
+    const gaveUpMeansNotKnown = practice !== null && practice.ok && practice.value.selectionStrategy === 'breadth' && practice.value.feedbackMode === 'deferred';
+    return ok(Object.freeze({ learnerRef: attempt.value.studentId, gaveUpMeansNotKnown, slots: Object.freeze(responseTimings(attempt.value, events.value).map(toView)) }));
   }
 }
 

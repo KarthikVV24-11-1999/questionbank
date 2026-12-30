@@ -14,11 +14,14 @@ describe('PracticePolicy', () => {
     expect(expectError(createPracticePolicy({ selectionStrategy: 'roulette' })).code).toBe('PRACTICE_STRATEGY_INVALID');
   });
 
-  it('builds each strategy, with immediate feedback and pausable fixed, and excludes the recently seen by default', () => {
+  it('builds each strategy, pausable fixed, marked as it goes except for the starting check, and excludes the recently seen by default', () => {
     for (const strategy of ['targeted', 'spaced_review', 'breadth']) {
       const policy = expectValue(createPracticePolicy({ selectionStrategy: strategy }));
-      expect([policy.selectionStrategy, policy.feedbackMode, policy.pausable, policy.excludeRecentlySeen]).toEqual([strategy, 'immediate', true, true]);
+      expect([policy.selectionStrategy, policy.feedbackMode, policy.pausable, policy.excludeRecentlySeen]).toEqual([strategy, strategy === 'breadth' ? 'deferred' : 'immediate', true, true]);
     }
+    // a starting check made before it held its marks to the end keeps what it pinned; nothing else may hold them
+    expect(expectValue(createPracticePolicy({ selectionStrategy: 'breadth', feedbackMode: 'immediate' })).feedbackMode).toBe('immediate');
+    expect(expectError(createPracticePolicy(filtered({ feedbackMode: 'deferred' }))).code).toBe('PRACTICE_FLAGS_INVALID');
     const policy = expectValue(createPracticePolicy(filtered({ scopeFilter: { conceptIdentityIds: [CONCEPT], itemTypes: ['single_choice'] }, difficultyBand: 'advanced', excludeRecentlySeen: false })));
     expect(policy.scopeFilter).toEqual({ conceptIdentityIds: [CONCEPT], subject: null, itemTypes: ['single_choice'] });
     expect([policy.difficultyBand, policy.excludeRecentlySeen]).toEqual(['advanced', false]);

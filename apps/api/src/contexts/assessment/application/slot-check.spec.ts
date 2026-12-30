@@ -216,7 +216,7 @@ describe('checking an answer', () => {
     expect(expectValue(await r.checks.checkedSlotIds(attemptId))).toEqual([]);
   });
 
-  it('refuses a run that has been submitted, and passes a failing judge\'s error on, as it is', async () => {
+  it('passes a failing judge\'s error on, as it is, while a run is open and after it is submitted', async () => {
     const failing = new StubJudge();
     failing.failWith = applicationError('PreconditionFailed', 'FEEDBACK_UNAVAILABLE', 'no key') as ApplicationError;
     const r = rig(failing);
@@ -224,7 +224,24 @@ describe('checking an answer', () => {
     await answer(r, attemptId, slots[0]!.slotId, 1, 'right');
     expect(expectError(await new CheckSlotHandler(r.deps).handle({ attemptId, slotId: slots[0]!.slotId }, learner())).code).toBe('FEEDBACK_UNAVAILABLE');
     expectValue(await new SubmitAttemptHandler(r.deps).handle({ attemptId, reason: 'manual', idempotencyKey: 's' } as never, learner()));
-    expect(expectError(await new CheckSlotHandler(r.deps).handle({ attemptId, slotId: slots[1]!.slotId }, learner())).code).toBe('ATTEMPT_NOT_IN_PROGRESS');
+    expect(expectError(await new CheckSlotHandler(r.deps).handle({ attemptId, slotId: slots[1]!.slotId }, learner())).code).toBe('FEEDBACK_UNAVAILABLE');
+  });
+
+  it('refuses a starting check while it is sat, and reads a submitted run back without writing a check', async () => {
+    const r = rig();
+    const created = expectValue(await new CreatePracticeAttemptHandler(r.deps).handle({ examProfileVersionId: id(TAG.profile), selectionStrategy: 'breadth', scopeFilter: {}, count: 3, idempotencyKey: 'd' }, learner()));
+    const attemptId = created.attempt.attemptId;
+    expectValue(await new StartAttemptHandler(r.deps).handle({ attemptId }, learner()));
+    const slots = r.attempts.stored.get(attemptId)!.slots;
+    await answer(r, attemptId, slots[0]!.slotId, 1, 'wrong');
+    const handler = new CheckSlotHandler(r.deps);
+    expect(expectError(await handler.handle({ attemptId, slotId: slots[0]!.slotId }, learner())).code).toBe('FEEDBACK_NOT_IMMEDIATE');
+    expect(r.judge.revealed).toEqual([]);
+    expectValue(await new SubmitAttemptHandler(r.deps).handle({ attemptId, reason: 'manual', idempotencyKey: 's' } as never, learner()));
+    const back = expectValue(await handler.handle({ attemptId, slotId: slots[0]!.slotId }, learner()));
+    expect([back.outcome, back.answer]).toEqual(['incorrect', 'wrong']);
+    expect(expectValue(await handler.handle({ attemptId, slotId: slots[1]!.slotId }, learner())).outcome).toBe('unattempted');
+    expect(expectValue(await r.checks.checkedSlotIds(attemptId))).toEqual([]);
   });
 });
 

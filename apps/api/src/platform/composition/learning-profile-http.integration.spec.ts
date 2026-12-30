@@ -119,6 +119,16 @@ describe('skipping is an answer, never a gate (FR-STU-01)', () => {
     expect(run.body.attempt).toMatchObject({ mode: 'practice', slotCount: 1 });
   });
 
+  it('says how many questions there are to practise on a topic, to a learner and to nobody who has not signed in', async () => {
+    const concept = randomUUID();
+    const content = itemContent('A stone is dropped from a tower. How fast is it going after two seconds?');
+    await publishItem(database.pool, { ...content, taxonomyTags: content.taxonomyTags.map((tag) => ({ ...tag, conceptIdentityId: concept })) });
+    const found = await http().get(`/v1/assessment/practice-availability?conceptIdentityIds=${concept}`).set('Authorization', learner()).expect(200);
+    expect(found.body).toMatchObject({ published: 1, ready: 1, topics: [{ conceptIdentityId: concept, published: 1, ready: 1 }] });
+    await http().get(`/v1/assessment/practice-availability?conceptIdentityIds=${concept}`).expect(401);
+    await http().get('/v1/assessment/practice-availability').set('Authorization', learner()).expect(400);
+  });
+
   it('choosing something afterwards undoes the skip: the profile is what the learner has said, not a wall', async () => {
     const auth = learner();
     await http().post('/v1/learning/profile/skip').set('Authorization', auth).expect(200);

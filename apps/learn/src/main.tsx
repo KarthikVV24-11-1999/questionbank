@@ -132,6 +132,25 @@ const VERDICT_WAIT_MS = 6_000;
 const runApi = {
   getSlotSolution: (attemptId: string, slotId: string, depth: 'basic' | 'full') => withinTime(api.getSlotSolution(attemptId, slotId, depth), VERDICT_WAIT_MS, waitFor),
   growPracticeAttempt: (attemptId: string, count: number) => withinTime(api.growPracticeAttempt(attemptId, count), VERDICT_WAIT_MS * 2, waitFor),
+  checkSlot: (attemptId: string, slotId: string) => withinTime(api.checkSlot(attemptId, slotId), VERDICT_WAIT_MS, waitFor),
+  getPracticeAvailability: (ids: readonly string[]) => api.getPracticeAvailability(ids),
+};
+/** What is kept about a practice run on this device; a browser that will not keep it loses a preference and nothing of the run. */
+const runMemory = {
+  read: (key: string): string | null => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  write: (key: string, value: string): void => {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // not kept
+    }
+  },
 };
 /** Made once for the page, so a question visited twice is told once. */
 const verdictsTold = params.get('practice') === null ? null : createVerdictReporter(analytics, params.get('practice') as string);
@@ -196,6 +215,7 @@ function App(): JSX.Element {
         profiles={profiles}
         starting={{ assessment: api, context: screenContext }}
         attemptId={practiceOf}
+        memory={runMemory}
         told={verdictsTold as NonNullable<typeof verdictsTold>}
         onOpen={open}
       />

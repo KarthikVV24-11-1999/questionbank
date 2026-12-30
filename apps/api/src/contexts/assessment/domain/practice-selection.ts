@@ -13,7 +13,10 @@ import type { PracticePolicy } from './delivery-policy.js';
  *  - **It knows concepts only as identifiers.** For the targeted strategy the concepts arrive from Learning as `conceptIdentityIds`; this function does
  *    not know why they were chosen, and Learning never learns which items they led to.
  *
- * The order is the least-exposed first, then by version id: a deterministic spread of the load across the corpus rather than a random one, which a
+ * **Questions seen before come back.** One given in the last week is kept back; after that it is offered again, after every question never given, the ones the learner got wrong before the ones they
+ * got right (DEC-M8-50). A learner who asks to try them again is given the recent ones too, in the same order.
+ *
+ * Within that, the order is the least-exposed first, then by version id: a deterministic spread of the load across the corpus rather than a random one, which a
  * test can assert and a reviewer can reason about. Randomness, when a product reason for it appears, is an input and not a call.
  *
  * **`breadth` takes that same order round-robin across concepts** (M8-31, FR-STU-03 rule 1, the diagnostic): one item for each concept in force before a second for any, the concepts in identifier order, and
@@ -36,6 +39,8 @@ export interface PracticeSelectionInput {
   readonly lastGivenAt: ReadonlyMap<string, string>;
   /** The instant the choice is made at, as an ISO instant. The function reads no clock of its own. */
   readonly now: string;
+  /** The item versions whose last answer by this learner was wrong, or was given up on. Absent means nothing is known of any. */
+  readonly missedItemVersionIds?: ReadonlySet<string>;
   /** Item ids already in this run. */
   readonly inRunItemIds: ReadonlySet<string>;
   /** Placements per item version, from the ledger. Absent means none. */
@@ -49,7 +54,7 @@ export interface PracticeSelectionInput {
  */
 export const RECENTLY_GIVEN_MS = 7 * 24 * 60 * 60 * 1000;
 
-function givenRecently(lastGivenAt: string | undefined, now: string): boolean {
+export function givenRecently(lastGivenAt: string | undefined, now: string): boolean {
   if (lastGivenAt === undefined) return false;
   return Date.parse(now) - Date.parse(lastGivenAt) < RECENTLY_GIVEN_MS;
 }
@@ -69,13 +74,14 @@ export function selectPracticeItems(input: PracticeSelectionInput): readonly Ass
       (types.size === 0 || types.has(candidate.itemType)) &&
       (input.policy.difficultyBand === null || candidate.difficultyBand === input.policy.difficultyBand),
   );
-  // Questions never given come first; then those last given a week or more ago, the one given longest ago first; and within each of those the order below.
-  const given = (candidate: AssemblyCandidate): number => (input.policy.excludeRecentlySeen ? Date.parse(input.lastGivenAt.get(candidate.itemId) ?? '') : Number.NaN);
+  // Questions never given come first; then those given before, the ones got wrong ahead of the rest and, within each, the one given longest ago first; and within all of those the order below.
+  const given = (candidate: AssemblyCandidate): number => Date.parse(input.lastGivenAt.get(candidate.itemId) ?? '');
+  const missed = (candidate: AssemblyCandidate): boolean => input.missedItemVersionIds?.has(candidate.itemVersionId) === true;
   const ordered = [...eligible].sort((a, b) => {
     const [ga, gb] = [given(a), given(b)];
     if (Number.isNaN(ga) !== Number.isNaN(gb)) return Number.isNaN(ga) ? -1 : 1;
     return (
-      (Number.isNaN(ga) ? 0 : ga - gb) ||
+      (Number.isNaN(ga) ? 0 : Number(missed(b)) - Number(missed(a)) || ga - gb) ||
       (input.exposure.get(a.itemVersionId) ?? 0) - (input.exposure.get(b.itemVersionId) ?? 0) ||
       (a.itemVersionId < b.itemVersionId ? -1 : 1)
     );

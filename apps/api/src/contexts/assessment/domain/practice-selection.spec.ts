@@ -48,7 +48,7 @@ describe('what a practice run is given', () => {
     const items = [cand(1), cand(2), cand(3)];
     const given = new Map([[id(TAG.item, 1), ago(DAY)]]);
     expect(choose(items, { lastGivenAt: given })).toEqual([v(2), v(3)]);
-    expect(choose(items, { lastGivenAt: given, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(1), v(2), v(3)]);
+    expect(choose(items, { lastGivenAt: given, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(2), v(3), v(1)]);
     expect(choose(items, { inRunItemIds: new Set(given.keys()), policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(2), v(3)]);
     expect(choose(items, { inRunItemIds: new Set([id(TAG.item, 1)]), lastGivenAt: new Map([[id(TAG.item, 1), ago(30 * DAY)]]) })).toEqual([v(2), v(3)]);
   });
@@ -65,8 +65,17 @@ describe('what a practice run is given', () => {
     const lastGivenAt = new Map([[id(TAG.item, 1), ago(8 * DAY)], [id(TAG.item, 2), ago(20 * DAY)], [id(TAG.item, 3), ago(9 * DAY)]]);
     const exposure = new Map([[v(4), 99], [v(2), 0]]);
     expect(choose(items, { lastGivenAt, exposure })).toEqual([v(4), v(2), v(3), v(1)]);
-    // with the policy not excluding what was seen, the order is the exposure order alone
-    expect(choose(items, { lastGivenAt, exposure, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(1), v(2), v(3), v(4)]);
+    // trying them again lifts the seven days and nothing else: the order is the same
+    expect(choose(items, { lastGivenAt, exposure, policy: policy({ excludeRecentlySeen: false }) })).toEqual([v(4), v(2), v(3), v(1)]);
+  });
+
+  it('brings a question round again with the ones got wrong first, behind every question never given', () => {
+    const items = [cand(1), cand(2), cand(3), cand(4)];
+    const lastGivenAt = new Map([[id(TAG.item, 1), ago(30 * DAY)], [id(TAG.item, 2), ago(8 * DAY)], [id(TAG.item, 3), ago(9 * DAY)]]);
+    const missedItemVersionIds = new Set([v(2), v(3), v(4)]);
+    expect(choose(items, { lastGivenAt, missedItemVersionIds })).toEqual([v(4), v(3), v(2), v(1)]);
+    // got wrong yesterday is still kept back unless the learner asks for it
+    expect(choose(items, { lastGivenAt: new Map([[id(TAG.item, 2), ago(DAY)]]), missedItemVersionIds, count: 1 })).toEqual([v(1)]);
   });
 
   it('prefers the least exposed, breaks ties by version id, stops at the count, and gives an item once', () => {

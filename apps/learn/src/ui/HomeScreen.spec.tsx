@@ -85,7 +85,7 @@ describe('the home screen (M7-57)', () => {
     const { onOpen, assessment } = open(learning);
     await userEvent.click(await screen.findByRole('button', { name: 'Practise this' }));
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
-    expect(assessment.calls).toEqual(['createPracticeAttempt', 'startAttempt']);
+    expect(assessment.calls).toEqual(['getPracticeAvailability', 'getPracticeAvailability', 'createPracticeAttempt', 'startAttempt']);
     expect(assessment.practiceRequests[0]).toEqual({ request: { examProfileVersionId: PROFILE, conceptIdentityIds: [concept(2)], count: 10 }, key: `page-1:${concept(2)}` });
     expect(onOpen).toHaveBeenCalledWith('?practice=att-1');
     // the run is made; a tap before the page is left makes no second ask

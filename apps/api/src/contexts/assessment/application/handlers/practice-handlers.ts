@@ -9,7 +9,7 @@ import { applicationError, fromAssessment, type ApplicationError } from '../auth
 import type { CreatePracticeAttempt, GrowPracticeAttempt } from '../commands/attempt-commands.js';
 import type { Handler } from '../handler-registry.js';
 import { CREATE_PRACTICE_ATTEMPT_POLICY, GROW_PRACTICE_ATTEMPT_POLICY } from '../policies.js';
-import type { ApplicationContext, AuditRecorder, Clock, FormCorpus, IdentifierFactory, LearnerScopeSource, PracticePinSource, RemediationSource } from '../ports.js';
+import type { ApplicationContext, AuditRecorder, Clock, FormCorpus, IdentifierFactory, LearnerScopeSource, MissedQuestionSource, PracticePinSource, RemediationSource } from '../ports.js';
 import { toAttemptView } from '../views.js';
 import { gate, ownAttempt, record, type CreatedAttempt } from './attempt-handlers.js';
 
@@ -33,6 +33,8 @@ export interface PracticeDependencies {
    * **Practice only**: no mock path takes this port.
    */
   readonly learnerScope?: LearnerScopeSource;
+  /** Which questions this learner last got wrong, so those come back first. Absent, or unreadable, and the order is only when each was given. */
+  readonly missed?: MissedQuestionSource;
   readonly intervalCapMs: number;
   readonly clock: Clock;
   readonly identifiers: IdentifierFactory;
@@ -73,8 +75,9 @@ async function choose(
     targets = concepts.value;
   }
   // What the learner has studied. A scope that cannot be read is no scope: practice carries on unfiltered, because a profile that cannot be read must never be the reason a learner cannot practise.
+  // It narrows what is suggested, not what is asked for by name: a learner who picks a topic or a chapter is practising what they picked.
   let scope: readonly string[] | null = null;
-  if (deps.learnerScope !== undefined) {
+  if (deps.learnerScope !== undefined && !(policy.selectionStrategy === 'filtered' && policy.scopeFilter.conceptIdentityIds.length > 0)) {
     const declared = await deps.learnerScope.conceptsInScope(taxonomyVersionId, context);
     if (declared.ok) scope = declared.value;
   }
@@ -84,14 +87,17 @@ async function choose(
     asCatalogueReader(context),
   );
   if (!loaded.ok) return loaded;
-  const seen = policy.excludeRecentlySeen ? await deps.attempts.lastGivenTo(studentId) : ok(new Map<string, string>() as ReadonlyMap<string, string>);
+  const seen = await deps.attempts.lastGivenTo(studentId);
   if (!seen.ok) return err(fromAssessment(seen.error));
+  // a history that cannot be read changes only the order, and never stops practice
+  const missed = deps.missed === undefined ? null : await deps.missed.missedItemVersions(context);
   const picked = selectPracticeItems({
     candidates: loaded.value.candidates,
     policy,
     ...(targets === undefined ? {} : { targetConceptIds: targets }),
     ...(scope === null ? {} : { scopeConceptIds: scope }),
     lastGivenAt: seen.value,
+    ...(missed === null || !missed.ok ? {} : { missedItemVersionIds: new Set(missed.value) }),
     now: deps.clock.now().toISOString(),
     inRunItemIds: inRun,
     exposure: loaded.value.exposure,

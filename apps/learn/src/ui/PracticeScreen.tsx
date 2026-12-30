@@ -2,8 +2,10 @@ import type { JSX } from 'react';
 import type { AssessmentApi } from '../api/assessment-api.js';
 import type { ProfileApi } from '../api/learning-api.js';
 import { loadReview, type ReviewReads } from '../practice/review.js';
+import { nameTopicsSoftly, topicName } from '../names/topic-names.js';
+import { pinsOf } from '../home/exam-pins.js';
 import type { Verdict } from '../api/schemas.js';
-import type { BootResult } from '../bootstrap.js';
+import type { BootResult, RunKind } from '../bootstrap.js';
 import { unreachable } from '../bootstrap.js';
 import type { AnswerFacts } from '../practice/verdict-events.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
@@ -25,12 +27,14 @@ export interface PracticeScreenProps {
   readonly every: (ms: number, fn: () => void) => () => void;
   readonly onOnline: (fn: () => void) => () => void;
   readonly onUpdateWanted?: () => void;
-  readonly assessment: Pick<AssessmentApi, 'getSlotSolution' | 'growPracticeAttempt'>;
+  readonly assessment: Pick<AssessmentApi, 'getSlotSolution' | 'growPracticeAttempt' | 'checkSlot' | 'getPracticeAvailability'>;
+  /** What is kept on this device about a run: what it was asked to be, for when the server cannot say, and how the learner chose to check it. */
+  readonly memory?: { readonly read: (key: string) => string | null; readonly write: (key: string, value: string) => void };
   /** What the end of the run reads from Learning: the topic of each question, and what to do next. */
   readonly learning: ReviewReads;
   readonly profiles?: Pick<ProfileApi, 'getProfile'>;
   /** What the end of the run starts the next practice with, and the page it is started from. Absent, and the result names the next step and offers no button for it. */
-  readonly starting?: { readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext };
+  readonly starting?: { readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>; readonly context: ScreenContext };
   readonly attemptId: string;
   /** The telling of a verdict to analytics, made once for the page (`practice/verdict-events.ts`). */
   readonly told: (slotId: string, answerKey: string, verdict: Verdict, facts: AnswerFacts) => void;
@@ -48,8 +52,31 @@ const statusOf = (error: unknown): number | null => {
 /** How many questions one tap adds. */
 export const QUESTIONS_ADDED = 5;
 
-export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, starting, attemptId, told, onOpen }: PracticeScreenProps): JSX.Element {
+export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessment, learning, profiles, starting, attemptId, told, onOpen, memory }: PracticeScreenProps): JSX.Element {
+  const runKey = `qb.run.${attemptId}`;
+  const checkKey = `qb.check.${attemptId}`;
+  /** The server says what a run is; where it cannot be asked, what it said when the run was last opened here stands. */
+  const bootRun = async (): Promise<BootResult> => {
+    const booted = await boot();
+    if (booted.kind !== 'ready') return booted;
+    if (booted.run !== undefined) {
+      memory?.write(runKey, JSON.stringify(booted.run));
+      return booted;
+    }
+    const kept = memory?.read(runKey) ?? null;
+    return kept === null ? booted : { ...booted, run: JSON.parse(kept) as RunKind };
+  };
   const practice = {
+    reveal: (slotId: string) => assessment.checkSlot(attemptId, slotId),
+    about: async (conceptIdentityIds: readonly string[]): Promise<string | null> => {
+      const [only, ...more] = conceptIdentityIds;
+      if (only === undefined || more.length > 0) return null;
+      const exam = pinsOf(profiles === undefined ? null : await profiles.getProfile().catch(() => null));
+      if (exam === null) return null;
+      const names = await nameTopicsSoftly(learning, [{ taxonomyVersionId: exam.taxonomyVersionId, conceptIdentityId: only }]);
+      return names.has(only) ? topicName(names, only) : null;
+    },
+    endChecking: { read: () => memory?.read(checkKey) === 'end', write: (atEnd: boolean) => memory?.write(checkKey, atEnd ? 'end' : 'each') },
     solution: async (slotId: string) => {
       try {
         // the full depth says why the option the learner chose is tempting; where the plan does not hold it the server refuses with 402 and the basic depth, which is never withheld, is what is shown
@@ -65,7 +92,7 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
       }
     },
     told,
-    review: () => loadReview(learning, profiles, attemptId),
+    review: () => loadReview(learning, profiles, attemptId, (ids) => assessment.getPracticeAvailability(ids)),
     ...(starting === undefined ? {} : { begin: { ...starting, onOpen } }),
     grow: async (): Promise<void> => {
       try {
@@ -76,5 +103,5 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
       onOpen(screenHref({ practice: attemptId }));
     },
   };
-  return <Root boot={boot} every={every} onOnline={onOnline} {...(onUpdateWanted === undefined ? {} : { onUpdateWanted })} leaveHref={screenHref({})} practice={practice} />;
+  return <Root boot={bootRun} every={every} onOnline={onOnline} {...(onUpdateWanted === undefined ? {} : { onUpdateWanted })} leaveHref={screenHref({})} practice={practice} />;
 }

@@ -313,6 +313,11 @@ export class InMemorySlotChecks implements SlotChecks {
     return ok(makeCheckedSlot(attemptId, slotId, version));
   }
 
+  async finished(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>> {
+    const version = this.attempts?.stored.get(attemptId)?.slots.find((slot) => slot.slotId === slotId)?.itemVersionId ?? '00000000-0000-4000-8000-000000000000';
+    return ok(makeCheckedSlot(attemptId, slotId, version));
+  }
+
   async checkedSlotIds(attemptId: string): Promise<Result<readonly string[], RepositoryError>> {
     return ok([...this.#checked.keys()].filter((key) => key.startsWith(`${attemptId}/`)).map((key) => key.slice(attemptId.length + 1)));
   }

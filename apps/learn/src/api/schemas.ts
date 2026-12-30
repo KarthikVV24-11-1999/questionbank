@@ -16,6 +16,8 @@ export const attemptSchema = z.object({
   slotCount: z.number().int(),
   /** A practice run's pinned strategy, null for anything else. `breadth` is the diagnostic, which is a fixed length and is not offered more questions. */
   selectionStrategy: z.string().nullable(),
+  /** The topics a practice run was asked for; empty where it named none. */
+  conceptIdentityIds: z.array(z.string()),
   durationMs: z.number().int().nullable(),
   /** The one cap on a visit's time on item. Read, never chosen: the projection the learner sees uses this and no other. */
   intervalCapMs: z.number().int().min(1),
@@ -44,6 +46,14 @@ export const loggedEventSchema = z.object({
 /** The attempt as `GET` gives it: the view, and the log of what has been done in it. */
 export const attemptWithLogSchema = attemptSchema.extend({ events: z.array(loggedEventSchema), checkedSlotIds: z.array(z.string()) });
 export type AttemptWithLogDto = z.infer<typeof attemptWithLogSchema>;
+
+/** How many questions there are on each topic asked about: published, and ready to be given now. */
+export const practiceAvailabilitySchema = z.object({
+  topics: z.array(z.object({ conceptIdentityId: z.string(), published: z.number().int(), ready: z.number().int() })),
+  published: z.number().int(),
+  ready: z.number().int(),
+});
+export type PracticeAvailabilityDto = z.infer<typeof practiceAvailabilitySchema>;
 
 export const createdAttemptSchema = z.object({ attempt: attemptSchema, replayed: z.boolean() });
 

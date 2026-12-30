@@ -78,3 +78,37 @@ export function useSubmit<A, T>(run: (entry: A) => Promise<T>, done: (value: T) 
   };
   return { busy, failure, go };
 }
+
+/**
+ * A request a person can ask for and put away again: nothing until it is asked, then how it is going. Unlike an action it may be asked again once it has answered, which is what a choice
+ * that leads to another choice needs.
+ */
+export function useAsk<A, T>(run: (entry: A) => Promise<T>): { readonly value: T | null; readonly busy: boolean; readonly failure: string | null; readonly go: (entry: A) => void; readonly reset: () => void } {
+  const [value, setValue] = useState<T | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const going = useRef(false);
+  const go = (entry: A): void => {
+    if (going.current) return;
+    going.current = true;
+    setBusy(true);
+    setFailure(null);
+    run(entry).then(
+      (answered) => {
+        going.current = false;
+        setBusy(false);
+        setValue(() => answered);
+      },
+      (error: unknown) => {
+        going.current = false;
+        setBusy(false);
+        setFailure(messageOf(error));
+      },
+    );
+  };
+  const reset = (): void => {
+    setValue(null);
+    setFailure(null);
+  };
+  return { value, busy, failure, go, reset };
+}

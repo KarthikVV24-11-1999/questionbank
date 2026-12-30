@@ -270,6 +270,27 @@ export interface ConceptReader {
   weakest(learnerRef: string, taxonomyVersionId: string, limit: number, within?: ReadonlySet<string>): Promise<Result<readonly string[], ApplicationError>>;
 }
 
+/** What the learner last got wrong, for practice to bring round again first. */
+export interface MissedResponseReader {
+  lastAnsweredWrongly(learnerRef: string): Promise<Result<readonly string[], ApplicationError>>;
+}
+
+/** A topic students are weak or developing on, and how many of them. */
+export interface NeededTopic {
+  readonly taxonomyVersionId: string;
+  readonly conceptIdentityId: string;
+  readonly students: number;
+}
+
+export interface NeededTopicReader {
+  neededTopics(): Promise<Result<readonly NeededTopic[], ApplicationError>>;
+}
+
+/** Content's counts, as Learning asks for them: the composition root answers from content's seam. */
+export interface PublishedQuestionCounts {
+  publishedByConcept(conceptIdentityIds: readonly string[], context: { readonly correlationId: string }): Promise<Result<ReadonlyMap<string, number>, ApplicationError>>;
+}
+
 /** One response behind a concept's state, as the learner can be shown it (M8-28): when, how it came out, and which attempt it was given in. No question and no answer: Learning does not hold them. */
 export interface ConceptResponse {
   readonly evidenceId: string;

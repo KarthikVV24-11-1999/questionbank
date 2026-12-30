@@ -12,6 +12,7 @@ import { AssembleDraftFormHandler, GetFormHandler, PublishFormHandler, ScheduleF
 import { GetSlotSolutionHandler, type SlotSolutionDependencies } from './handlers/slot-solution-handler.js';
 import { CheckSlotHandler, type SlotCheckDependencies } from './handlers/slot-check-handler.js';
 import { CreatePracticeAttemptHandler, GrowPracticeAttemptHandler, type PracticeDependencies } from './handlers/practice-handlers.js';
+import { GetPracticeAvailabilityHandler } from './handlers/practice-availability-handler.js';
 import { GetFormPackageHandler, GetPackageSigningKeyHandler, GetPracticePackageHandler, type PackageDependencies } from './handlers/package-handler.js';
 import { SubmitExpiredAttemptsHandler, type ExpiryDependencies } from './handlers/expiry-handler.js';
 import { SweepWindowsHandler, type SweepDependencies } from './handlers/sweep-handler.js';
@@ -42,6 +43,7 @@ export function composeAssessmentHandlers(deps: AssessmentDependencies): Handler
     new SubmitAttemptHandler(deps),
     new CreatePracticeAttemptHandler(deps),
     new GrowPracticeAttemptHandler(deps),
+    new GetPracticeAvailabilityHandler(deps),
     new CheckSlotHandler(deps),
     new GetSlotSolutionHandler(deps),
   ] as never);

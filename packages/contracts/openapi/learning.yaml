@@ -24,6 +24,7 @@ x-learning-routes:
   - /v1/learning/concept-map
   - /v1/learning/concept-map/{conceptIdentityId}/evidence
   - /v1/learning/concept-names
+  - /v1/learning/topics-short-of-questions
   - /v1/learning/error-entries
   - /v1/learning/error-entries/{errorEntryId}/cause
   - /v1/learning/bookmarks
@@ -186,6 +187,28 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/learning/topics-short-of-questions:
+    get:
+      operationId: listTopicsShortOfQuestions
+      x-handler: ListTopicsShortOfQuestions
+      summary: Topics students need that have too few published questions
+      description: |
+        For content operations and administrators. A topic is needed when a student is weak or developing on it, and short when it has fewer than ten published questions.
+        The answer says how many students, and names none.
+      tags: [learner]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The topics, those with the fewest questions first and then those the most students need.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortTopics' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /v1/learning/concept-names:
     get:
@@ -730,6 +753,21 @@ components:
           description: "The names above it, outermost first: subject, chapter, topic."
           items: { type: string }
 
+    ShortTopics:
+      type: object
+      required: [topics]
+      properties:
+        topics:
+          type: array
+          items:
+            type: object
+            required: [conceptIdentityId, name, path, students, published]
+            properties:
+              conceptIdentityId: { type: string, format: uuid }
+              name: { type: string }
+              path: { type: array, items: { type: string } }
+              students: { type: integer, minimum: 1 }
+              published: { type: integer, minimum: 0, maximum: 9 }
     ConceptNames:
       type: object
       required: [concepts]

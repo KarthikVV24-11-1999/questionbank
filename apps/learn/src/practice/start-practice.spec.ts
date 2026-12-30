@@ -63,39 +63,31 @@ describe('the diagnostic (M8-32)', () => {
     expect(server.calls).toEqual([]);
   });
 
-  it('falls to the next topic, in the order it was given, when the first has no question left, and starts that run', async () => {
-    const server = api();
-    const asked: string[] = [];
-    const make = server.createPracticeAttempt.bind(server);
-    server.createPracticeAttempt = async (request, key) => {
-      asked.push(request.conceptIdentityIds[0] as string);
-      if (request.conceptIdentityIds[0] !== concept(3)) throw nothing();
-      return make(request, key);
-    };
-    await startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'page:c1', then: [concept(2), concept(3), concept(4)] });
-    expect(asked).toEqual([concept(1), concept(2), concept(3)]);
-    expect(server.calls).toEqual(['createPracticeAttempt', 'startAttempt']);
-  });
-
-  it('says in the learner\'s words that everything is answered when no topic has a question, and never the server\'s', async () => {
-    const server = api();
-    server.createPracticeAttempt = async () => {
-      throw nothing();
-    };
-    const failure = await startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'k', then: [concept(2)] }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(NothingToGive);
-    expect((failure as Error).message).toBe('You have answered everything we have on this for now. Try it again in a few days.');
-    expect((failure as Error).message).not.toMatch(/published|asked for|NO_ITEMS/u);
-  });
-
-  it('does not fall through on a failure that is not "nothing to give", a refusal or a lost connection', async () => {
+  it('starts nothing, and asks about no other topic, when the one named has nothing to give; the sentence is the learner\'s and never the server\'s', async () => {
     const server = api();
     const asked: string[] = [];
     server.createPracticeAttempt = async (request) => {
       asked.push(request.conceptIdentityIds[0] as string);
+      throw nothing();
+    };
+    const failure = await startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'k' }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(NothingToGive);
+    expect((failure as Error).message).not.toMatch(/published|asked for|NO_ITEMS/u);
+    expect(asked).toEqual([concept(1)]);
+    expect(server.calls).toEqual([]);
+  });
+
+  it('asks for the recent questions too when the learner tries them again, under a key of its own', async () => {
+    const server = api();
+    await startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'page:c1', again: true });
+    expect(server.practiceRequests).toEqual([{ request: { examProfileVersionId: PROFILE, conceptIdentityIds: [concept(1)], count: PRACTICE_RUN_SIZE, again: true }, key: 'page:c1:again' }]);
+  });
+
+  it('lets through a failure that is not "nothing to give", a refusal or a lost connection', async () => {
+    const server = api();
+    server.createPracticeAttempt = async () => {
       throw new TypeError('Failed to fetch');
     };
-    await expect(startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'k', then: [concept(2)] })).rejects.toThrow('Failed to fetch');
-    expect(asked).toEqual([concept(1)]);
+    await expect(startPracticeOn(server, { examProfileVersionId: PROFILE, conceptIdentityId: concept(1), idempotencyKey: 'k' })).rejects.toThrow('Failed to fetch');
   });
 });

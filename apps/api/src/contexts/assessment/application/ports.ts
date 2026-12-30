@@ -210,3 +210,8 @@ export interface RouteLimits {
   readonly source: RatePolicy;
   readonly subject: RatePolicy | null;
 }
+
+/** The item versions the learner last answered wrongly or gave up on, which Learning keeps; the learner is the caller (the context's principal). */
+export interface MissedQuestionSource {
+  missedItemVersions(context: ApplicationContext): Promise<Result<readonly string[], ApplicationError>>;
+}

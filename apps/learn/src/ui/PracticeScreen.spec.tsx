@@ -636,3 +636,55 @@ describe('adding questions to the run', () => {
     expect(screen.queryByRole('button', { name: 'Add more questions' })).toBeNull();
   });
 });
+
+describe('nothing is judged until the end where that is what the run is', () => {
+  const checking = (strategy: 'filtered' | 'breadth') => {
+    const api = new FakeApi(signedRun(), key);
+    api.practicePackageResponse = signedRun();
+    api.stored = { ...RUN, selectionStrategy: strategy };
+    return sit({ api });
+  };
+
+  it('the starting check offers no check and no answer: answer, or say you do not know, and move on', async () => {
+    const kit = checking('breadth');
+    await screen.findByRole('region', { name: 'Question 1' });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Starting check · 3 questions');
+    expect(screen.queryByRole('button', { name: /check answer|show me the answer/iu })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Check each answer as I go' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next question' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'I don’t know this one' }));
+    expect(await screen.findByRole('region', { name: 'Question 2' })).toBeInTheDocument();
+    await kit.rig.records.settle();
+    await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    expect(await screen.findByRole('region', { name: 'Question 3' })).toBeInTheDocument();
+    await kit.rig.records.settle();
+    expect([...(kit.rig.records.rows.get('run-1')?.values() ?? [])].filter((row) => row.event.kind === 'skip').map((row) => row.event.slot)).toEqual([slotIds[0]]);
+    expect(screen.queryByText(/correct answer|that is right|common trap/iu)).toBeNull();
+    expect(kit.rig.transport.checked.size).toBe(0);
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
+  });
+
+  it('a learner may choose to check a run at the end, and the choice is made at its start', async () => {
+    const kit = checking('filtered');
+    await screen.findByRole('region', { name: 'Question 1' });
+    expect(screen.getByRole('radio', { name: 'Check each answer as I go' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: 'Check them all at the end' }));
+    expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: /option b/iu }));
+    await kit.rig.records.settle();
+    await userEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    await screen.findByRole('region', { name: 'Question 2' });
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByRole('radio', { name: /option b/iu })).toBeChecked();
+    expect(kit.rig.transport.checked.size).toBe(0);
+  });
+
+  it('says it is a short run of one topic, by how many there are', async () => {
+    const api = new FakeApi(signedRun(), key);
+    api.practicePackageResponse = signedRun();
+    api.stored = { ...RUN, conceptIdentityIds: [concept(1)] };
+    sit({ api });
+    expect(await screen.findByText('We have only 3 questions ready on this topic, so this is a short run.')).toBeInTheDocument();
+  });
+});

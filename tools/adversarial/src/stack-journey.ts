@@ -163,7 +163,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       }
     });
     await timed('finish the run', async () => {
-      await page.getByRole('button', { name: 'Finish run' }).click();
+      await page.getByRole('button', { name: 'Finish', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, submit' }).click();
       await page.getByRole('link', { name: 'Back to what to do next' }).waitFor({ timeout: WAIT });
     });

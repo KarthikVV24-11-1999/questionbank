@@ -64,7 +64,7 @@ describe('the report screen (M7-59)', () => {
     expect(buttons).toHaveLength(2);
     await userEvent.click(buttons[1]!);
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
-    expect(assessment.calls).toEqual(['createPracticeAttempt', 'startAttempt']);
+    expect(assessment.calls).toEqual(['getPracticeAvailability', 'createPracticeAttempt', 'startAttempt']);
     expect(assessment.practiceRequests[0]!.request.conceptIdentityIds).toEqual([concept(2)]);
     expect(onOpen).toHaveBeenCalledWith('?practice=att-1');
     expect(assessment.practiceRequests[0]!.request.examProfileVersionId).toBe(PROFILE);
@@ -126,7 +126,7 @@ describe('the report screen (M7-59)', () => {
       const { onOpen, assessment } = open({ analytics });
       await userEvent.click((await screen.findAllByRole('button', { name: /^Practise (Kinematics|Ray optics)$/u }))[0]!);
       await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
-      expect(assessment.calls).toEqual(['createPracticeAttempt', 'startAttempt']);
+      expect(assessment.calls).toEqual(['getPracticeAvailability', 'createPracticeAttempt', 'startAttempt']);
     });
   });
 

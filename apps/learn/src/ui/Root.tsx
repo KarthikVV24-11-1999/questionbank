@@ -89,18 +89,18 @@ export function Root({ boot, every, onOnline, onUpdateWanted, leaveHref, practic
   if (booted === null) return <p role="status">Opening your paper…</p>;
   if (booted.kind === 'package-refused') return stuck(REFUSALS[booted.refusal]);
   if (booted.kind === 'cannot-start') return stuck(`The attempt could not be started: ${booted.reason}.`);
-  if (booted.discarded === undefined) return <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} />;
+  if (booted.discarded === undefined) return <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} {...(booted.run === undefined ? {} : { run: booted.run })} />;
   // Said once, above the paper (DEC-M7-34): the device held answers the server never had and could not be reconciled with it.
   return (
     <>
       <p role="note">Some of your earlier answers could not be found on the server, so this paper has started again from the beginning.</p>
-      <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} />
+      <LearnApp session={booted.session} form={booted.form} {...(leaveHref === undefined ? {} : { leaveHref })} {...(practice === undefined ? {} : { practice: booted.grows === true ? practice : withoutGrowing(practice) })} {...(booted.run === undefined ? {} : { run: booted.run })} />
     </>
   );
 }
 
 /** A run the server did not say could be added to is given no means of adding to it. */
 function withoutGrowing(practice: PracticeLinks): PracticeLinks {
-  const { solution, told, review, begin } = practice;
-  return { solution, told, review, ...(begin === undefined ? {} : { begin }) };
+  const { grow: _grow, ...rest } = practice;
+  return rest;
 }

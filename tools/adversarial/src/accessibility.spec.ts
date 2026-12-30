@@ -419,7 +419,37 @@ describe('the question screen, measured', () => {
     });
   }
 
-  it('at 200% text size the main button is still reached, in the bar at the bottom, uncovered', async () => {
+  /** How many of the options have something other than themselves drawn over their middle, each looked at where a person would scroll to it. */
+  const coveredOptions = (page: Page): Promise<number> =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll('label.qb-option')).filter((option) => {
+        option.scrollIntoView({ block: 'end' });
+        const box = option.getBoundingClientRect();
+        return [box.top + 4, box.top + box.height / 2, box.bottom - 4].some((y) => document.elementFromPoint(box.left + box.width / 2, y)?.closest('label.qb-option') !== option);
+      }).length,
+    );
+
+  for (const size of [PHONE, { width: 390, height: 844 }, { width: 1440, height: 900 }] as const) {
+    it(`nothing covers an option at ${size.width} by ${size.height}, and the check button is directly under the last one`, async () => {
+      const page = await newPhonePage('light');
+      const run = newRunState();
+      try {
+        await page.setViewportSize(size);
+        await page.route(`${server.origin}/v1/**`, (route) => practiceAnswer(route, run, (other) => answer(other, PRACTICE_BASE)));
+        await openRun(page, server.origin);
+        expect(await coveredOptions(page)).toBe(0);
+        const last = (await page.locator('label.qb-option').last().boundingBox())!;
+        const button = (await page.getByRole('button', { name: 'Check answer' }).boundingBox())!;
+        expect(button.y - (last.y + last.height)).toBeGreaterThanOrEqual(0);
+        expect(button.y - (last.y + last.height)).toBeLessThan(48);
+        expect(await page.evaluate(() => Array.from(document.querySelectorAll('.qb-sitting *')).filter((element) => ['sticky', 'fixed'].includes(getComputedStyle(element).position)).length)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it('at 200% text size the main button is still reached, uncovered, and covers nothing', async () => {
     const page = await newPhonePage('light');
     const run = newRunState();
     try {
@@ -437,37 +467,21 @@ describe('the question screen, measured', () => {
       const covering = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
       expect(covering, 'what is at the middle of the button is the button').toBe('Check answer');
       expect(await sidewaysOverflow(page)).toBe(0);
-      // a field that takes focus is not left under the bar: the last option, reached by keyboard, ends above it
-      await page.keyboard.press('Tab'); // out of the radio group, to the next control, and back: the browser brings what it focuses into view
-      await page.getByRole('radio', { name: /option d/iu }).focus();
-      const focused = (await page.getByRole('radio', { name: /option d/iu }).boundingBox())!;
-      const bar = (await page.locator('.qb-actionbar').boundingBox())!;
-      expect(focused.y + focused.height, 'the focused option ends above the bar').toBeLessThanOrEqual(bar.y + 1);
-      // and, at the very end of the page, nothing is left behind the bar
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      const last = (await page.getByRole('button', { name: 'Finish run' }).boundingBox())!;
-      const barAtEnd = (await page.locator('.qb-actionbar').boundingBox())!;
-      expect(last.y + last.height, 'the last control on the page ends above the bar').toBeLessThanOrEqual(barAtEnd.y + 1);
+      expect(await coveredOptions(page)).toBe(0);
       await button.click();
       await page.getByRole('button', { name: 'Next question' }).waitFor();
-      const next = (await page.getByRole('button', { name: 'Next question' }).boundingBox())!;
-      expect(next.y + next.height).toBeLessThanOrEqual(PHONE.height);
     } finally {
       await page.close();
     }
   });
 
-  it('the bar of buttons sits at the bottom of a short screen, above the safe area, and a long equation and a wide table stay inside their own boxes', async () => {
+  it('on a short screen a long equation and a wide table stay inside their own boxes', async () => {
     const page = await newPhonePage('light');
     const run = newRunState();
     try {
       await page.route(`${server.origin}/v1/**`, (route) => practiceAnswer(route, run, (other) => answer(other, PRACTICE_BASE)));
       await openRun(page, server.origin);
-      const bar = (await page.locator('.qb-actionbar').boundingBox())!;
-      const scrolled = await page.evaluate(() => ({ top: window.scrollY, height: window.innerHeight, page: document.documentElement.scrollHeight }));
-      // pinned at the bottom of the window while the page is longer than it, and in the page's flow once it has been scrolled to the end
-      expect(bar.y + bar.height).toBeGreaterThan(PHONE.height - 1);
-      expect(bar.y + bar.height).toBeLessThanOrEqual(PHONE.height + 1);
+      const scrolled = await page.evaluate(() => ({ height: window.innerHeight, page: document.documentElement.scrollHeight }));
       expect(scrolled.page, 'the question is longer than the window').toBeGreaterThan(scrolled.height);
       expect(await sidewaysOverflow(page)).toBe(0);
       // the equation and the table are wider than the window and scroll inside what holds them

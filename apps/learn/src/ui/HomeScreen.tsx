@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { AssessmentApi } from '../api/assessment-api.js';
 import type { LearningApi, ProfileApi } from '../api/learning-api.js';
 import type { LearnerProfileDto, StandingDto } from '../api/learning-schemas.js';
-import { DIAGNOSTIC_LENGTH } from '../practice/start-practice.js';
+import { DIAGNOSTIC_LENGTH, PRACTICE_RUN_SIZE } from '../practice/start-practice.js';
 import { pinsOf, type ExamPins } from '../home/exam-pins.js';
 import { chooseNextAction, type NextAction } from '../home/next-action.js';
 import { NO_NAMES, nameTopicsSoftly, topicName, topicPlace, type TopicNames } from '../names/topic-names.js';
@@ -43,18 +43,19 @@ interface Home {
 }
 
 /** The profile, then the one next action it makes possible (the taxonomy "weakest" is asked about is the profile's), then the name of the topic the action is about. */
-async function loadHome(learning: LearningApi, profiles: Pick<ProfileApi, 'getProfile'> | undefined, lastAttemptId: string | null): Promise<Home> {
+async function loadHome(learning: LearningApi, availability: AssessmentApi['getPracticeAvailability'], profiles: Pick<ProfileApi, 'getProfile'> | undefined, lastAttemptId: string | null): Promise<Home> {
   const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
   const pins = pinsOf(profile);
-  const action = await chooseNextAction({ learning, taxonomyVersionId: pins?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId });
-  const names = action.kind === 'practise' ? await nameTopicsSoftly(learning, [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }]) : NO_NAMES;
+  const action = await chooseNextAction({ learning, availability, taxonomyVersionId: pins?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId });
+  const asked = [...(action.kind === 'practise' ? [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }] : []), ...(action.waiting === undefined ? [] : [action.waiting])];
+  const names = asked.length === 0 ? NO_NAMES : await nameTopicsSoftly(learning, asked);
   // the weakest topic is said as sure as the map is, so the map is asked how it stands; the invitation and every other action need no more than they have
   const map = action.kind === 'practise' && action.why === 'weakest' ? await learning.getConceptMap().catch(() => null) : null;
   const standing = map?.concepts.find((topic) => action.kind === 'practise' && topic.conceptIdentityId === action.conceptIdentityId)?.standing ?? null;
   return { profile, pins, action, standing, names };
 }
 
-function Action({ home, assessment, context, onOpen }: { readonly home: Home; readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
+function Action({ home, learning, assessment, context, onOpen }: { readonly home: Home; readonly learning: LearningApi; readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
   const { action, names } = home;
   if (action.kind === 'practise') {
     const place = topicPlace(names, action.conceptIdentityId);
@@ -62,8 +63,25 @@ function Action({ home, assessment, context, onOpen }: { readonly home: Home; re
       <>
         <h2>{topicName(names, action.conceptIdentityId)}</h2>
         {place === '' ? null : <p aria-label="Where it sits in the syllabus">{place}</p>}
-        <p>{action.why === 'weakest' ? weakestBecause(home.standing) : WHY[action.why]}</p>
-        <PractiseButton main conceptIdentityId={action.conceptIdentityId} then={action.then} label="Practise this" source="recommendation" exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
+        <p>{action.waiting !== undefined ? 'This is the next topic that needs work and has questions for you.' : action.why === 'weakest' ? weakestBecause(home.standing) : WHY[action.why]}</p>
+        {action.ready !== null && action.ready < PRACTICE_RUN_SIZE ? <p>{`Only ${action.ready} ${action.ready === 1 ? 'question is' : 'questions are'} ready on it, so it will be a short run.`}</p> : null}
+        <PractiseButton
+          main
+          conceptIdentityId={action.conceptIdentityId}
+          {...(names.has(action.conceptIdentityId) ? { topicName: topicName(names, action.conceptIdentityId) } : {})}
+          others={action.then}
+          nameOf={async (other) => {
+            const found = await nameTopicsSoftly(learning, [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: other }]);
+            return found.has(other) ? topicName(found, other) : null;
+          }}
+          ready={action.ready}
+          label="Practise this"
+          source="recommendation"
+          exam={home.pins}
+          assessment={assessment}
+          context={context}
+          onOpen={onOpen}
+        />
       </>
     );
   }
@@ -87,6 +105,7 @@ function Action({ home, assessment, context, onOpen }: { readonly home: Home; re
       </>
     );
   }
+  if (action.waiting !== undefined) return <p>There is nothing new to practise just now. More questions are on the way.</p>;
   return <p>There is nothing to do right now. When you have sat a paper, what to work on next appears here.</p>;
 }
 
@@ -99,13 +118,13 @@ export function HomeScreen({
   onOpen,
 }: {
   readonly learning: LearningApi;
-  readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt'>;
+  readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>;
   /** Where the learner's exam and the invitation to say who you are come from. Absent, or unreachable, and the screen is as it was. */
   readonly profiles?: Pick<ProfileApi, 'getProfile'>;
   readonly context: ScreenContext;
   readonly onOpen: (href: string) => void;
 }): JSX.Element {
-  const home = useRemote(() => loadHome(learning, profiles, context.lastAttemptId));
+  const home = useRemote(() => loadHome(learning, (ids) => assessment.getPracticeAvailability(ids), profiles, context.lastAttemptId));
   return (
     <main aria-label="Home" className="qb-page">
       <h1>What to do next</h1>
@@ -113,7 +132,8 @@ export function HomeScreen({
       {home.status === 'failed' ? <p role="alert">{home.message}</p> : null}
       {home.status === 'loaded' ? (
         <div className="qb-card">
-          <Action home={home.value} assessment={assessment} context={context} onOpen={onOpen} />
+          {home.value.action.waiting === undefined ? null : <p>{`${topicName(home.value.names, home.value.action.waiting.conceptIdentityId)} needs work too, and is waiting for more questions.`}</p>}
+          <Action home={home.value} learning={learning} assessment={assessment} context={context} onOpen={onOpen} />
         </div>
       ) : null}
       {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && !home.value.profile.onboarding.skipped ? (

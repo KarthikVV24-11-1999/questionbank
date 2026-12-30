@@ -9,6 +9,8 @@ export interface PracticeRunInput {
   readonly examProfileVersionId: string;
   readonly conceptIdentityIds: readonly string[];
   readonly count: number;
+  /** The learner asked to try questions again: the ones given in the last week are offered too. */
+  readonly again?: boolean;
 }
 
 export function practiceRunBody(input: PracticeRunInput) {
@@ -17,6 +19,7 @@ export function practiceRunBody(input: PracticeRunInput) {
     selectionStrategy: 'filtered' as const,
     scopeFilter: { conceptIdentityIds: [...input.conceptIdentityIds] },
     count: input.count,
+    ...(input.again === true ? { excludeRecentlySeen: false } : {}),
   };
 }
 

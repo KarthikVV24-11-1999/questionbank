@@ -107,7 +107,7 @@ export function ReportScreen({
   readonly learning: LearningApi;
   /** Where the learner's exam comes from, for the practice run each finding offers. */
   readonly profiles: Pick<ProfileApi, 'getProfile'>;
-  readonly assessment: Pick<AssessmentApi, 'getResult' | 'createPracticeAttempt' | 'startAttempt'>;
+  readonly assessment: Pick<AssessmentApi, 'getResult' | 'createPracticeAttempt' | 'startAttempt' | 'getPracticeAvailability'>;
   readonly attemptId: string;
   readonly context: ScreenContext;
   readonly onOpen: (href: string) => void;
@@ -138,7 +138,7 @@ export function ReportScreen({
                       Lost {finding.marksLost} of {finding.marksAvailable} marks across {finding.slots} {finding.slots === 1 ? 'question' : 'questions'}
                       {finding.skipped > 0 ? `, ${finding.skipped} skipped` : ''}.
                     </p>
-                    <PractiseButton conceptIdentityId={finding.conceptIdentityId} label={`Practise ${topicName(loaded.value.names, finding.conceptIdentityId)}`} source="remediation" finding={{ rank: finding.rank, resultAt: loaded.value.resultAt }} exam={loaded.value.exam} assessment={assessment} context={context} onOpen={onOpen} />
+                    <PractiseButton conceptIdentityId={finding.conceptIdentityId} label={`Practise ${topicName(loaded.value.names, finding.conceptIdentityId)}`} topicName={topicName(loaded.value.names, finding.conceptIdentityId)} source="remediation" others={loaded.value.report.findings.map((other) => other.conceptIdentityId)} nameOf={async (other) => (loaded.value.names.has(other) ? topicName(loaded.value.names, other) : null)} finding={{ rank: finding.rank, resultAt: loaded.value.resultAt }} exam={loaded.value.exam} assessment={assessment} context={context} onOpen={onOpen} />
                   </li>
                 ))}
             </ol>

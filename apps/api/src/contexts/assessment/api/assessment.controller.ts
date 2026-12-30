@@ -5,7 +5,7 @@ import type { ZodType } from 'zod';
 import type { ApplicationError } from '../application/authorization.js';
 import type { Handler, HandlerRegistry } from '../application/handler-registry.js';
 import type { ApplicationContext } from '../application/ports.js';
-import { assembleDraftFormSchema, attemptIdSchema, createAttemptSchema, createPracticeAttemptSchema, formIdSchema, growPracticeAttemptSchema, checkSlotSchema, ingestEventsSchema, scheduleFormSchema, slotSolutionSchema, submitAttemptSchema } from './dto/assessment-schemas.js';
+import { assembleDraftFormSchema, attemptIdSchema, createAttemptSchema, createPracticeAttemptSchema, formIdSchema, growPracticeAttemptSchema, checkSlotSchema, practiceAvailabilitySchema, ingestEventsSchema, scheduleFormSchema, slotSolutionSchema, submitAttemptSchema } from './dto/assessment-schemas.js';
 import type { RouteAdmission } from './admission.js';
 import { statusForKind, toProblemDetails, validationProblem } from './problem-details.js';
 
@@ -25,7 +25,7 @@ export interface AssessmentAdmission {
   readonly attempts: RouteAdmission;
 }
 const EVENT_ROUTES: ReadonlySet<string> = new Set(['IngestResponseEvents']);
-const ATTEMPT_ROUTES: ReadonlySet<string> = new Set(['CreateAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'GetPracticePackage', 'CheckSlot', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'StartAttempt', 'SubmitAttempt', 'GetFormPackage']);
+const ATTEMPT_ROUTES: ReadonlySet<string> = new Set(['CreateAttempt', 'CreatePracticeAttempt', 'GrowPracticeAttempt', 'GetPracticeAvailability', 'GetPracticePackage', 'CheckSlot', 'GetAttempt', 'GetAttemptResult', 'GetSlotSolution', 'StartAttempt', 'SubmitAttempt', 'GetFormPackage']);
 
 export interface PrincipalResolver {
   resolve(headers: Record<string, string | string[] | undefined>): ApplicationContext['principal'] | null;
@@ -115,6 +115,12 @@ export class AssessmentController {
     await this.run(response, headers, 'CreatePracticeAttempt', 201, () => this.parse(createPracticeAttemptSchema, { ...this.object(body), idempotencyKey: headers['idempotency-key'] }), undefined, (value) =>
       (value as { replayed: boolean }).replayed ? 200 : 201,
     );
+  }
+
+  /** How many questions there are to practise on the topics named: what a screen asks before it offers one. */
+  @Get('/v1/assessment/practice-availability')
+  async getPracticeAvailability(@Query() query: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'GetPracticeAvailability', 200, () => this.parse(practiceAvailabilitySchema, query));
   }
 
   @Post('/v1/assessment/attempts/:attemptId/practice-items')

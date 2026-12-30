@@ -92,6 +92,11 @@ export const createPracticeAttemptSchema = z
 
 export const growPracticeAttemptSchema = z.object({ attemptId: uuid, count: z.number().int() }).strict();
 
+/** The topics asked about, as one comma-separated query parameter. */
+export const practiceAvailabilitySchema = z
+  .object({ conceptIdentityIds: z.string().min(1).transform((value) => value.split(',')).pipe(z.array(uuid).min(1).max(100)) })
+  .strict();
+
 export const checkSlotSchema = z.object({ attemptId: uuid, slotId: uuid }).strict();
 
 export const attemptResultSchema = attemptIdSchema;

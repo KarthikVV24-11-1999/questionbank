@@ -234,24 +234,49 @@ button + [role='note'],
   margin-bottom: var(--qb-space-300);
 }
 
-/* Check answer, Next question and Finish: at the bottom of the screen, above the safe area; in the page's flow at the end, so it never covers what it is not pinned over */
-.qb-actionbar {
-  position: sticky;
-  bottom: 0;
+/* Check answer, Next question and Finish: directly under the question, in the page's flow, so that they cover nothing */
+.qb-actions {
   display: flex;
   flex-direction: column;
   gap: var(--qb-space-100);
-  margin: auto calc(var(--qb-page-pad) * -1) calc(var(--qb-page-pad) * -1);
-  padding: var(--qb-space-200) var(--qb-page-pad) calc(var(--qb-space-200) + env(safe-area-inset-bottom));
-  background: var(--qb-color-surface-raised);
-  border-top: 1px solid var(--qb-color-border-subtle);
+  margin: var(--qb-space-200) 0;
 }
-.qb-actionbar > * {
+.qb-actions > * {
   margin: 0;
 }
-.qb-actionbar .qb-button--main,
-.qb-actionbar button {
+.qb-actions > button {
   width: 100%;
+}
+.qb-pair {
+  display: flex;
+  gap: var(--qb-space-100);
+}
+.qb-pair > button {
+  flex: 1;
+}
+.qb-run {
+  font-size: var(--qb-font-size-300);
+}
+.qb-when {
+  margin: 0 0 var(--qb-space-200);
+  padding: 0;
+  border: 0;
+}
+.qb-when legend {
+  padding: 0;
+  color: var(--qb-color-text-muted);
+  font-size: var(--qb-font-size-100);
+}
+/* choices offered in place of a button */
+.qb-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--qb-space-100);
+}
+.qb-choices > p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .qb-confirm {
   padding: var(--qb-space-200);
@@ -280,16 +305,29 @@ button + [role='note'],
   background: var(--qb-color-surface-raised);
 }
 .qb-rows > li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--qb-space-200);
-  min-height: var(--qb-target);
-  padding: var(--qb-space-100) var(--qb-space-200);
   border-top: 1px solid var(--qb-color-border-subtle);
 }
 .qb-rows > li:first-child {
   border-top: 0;
+}
+/* a row is a button that opens its question */
+.qb-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--qb-space-200);
+  width: 100%;
+  min-height: var(--qb-target);
+  padding: var(--qb-space-100) var(--qb-space-200);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--qb-color-text-primary);
+  font-weight: 400;
+  text-align: left;
+}
+.qb-row__open {
+  padding: var(--qb-space-200);
 }
 .qb-row__what {
   min-width: 0;
@@ -365,4 +403,9 @@ main > .qb-standing {
 }
 .qb-standing[data-state='none']::before {
   content: '\2013';
+}
+
+.qb-solution h2,
+.qb-after h2 {
+  font-size: var(--qb-font-size-200);
 }

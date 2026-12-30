@@ -9,9 +9,11 @@ import { PracticeResult } from './PracticeResult.js';
 import { ResultPane } from './ResultPane.js';
 import { SyncIndicator } from './SyncIndicator.js';
 import { TimerBadge } from './TimerBadge.js';
+import { PRACTICE_RUN_SIZE } from '../practice/start-practice.js';
 import { useSession } from './use-session.js';
 import { AfterCheck } from './AfterCheck.js';
-import { useAction } from './use-remote.js';
+import { useAction, useRemote } from './use-remote.js';
+import type { RunKind } from '../bootstrap.js';
 
 /**
  * The sitting (ASSESSMENT-ENGINE §7): chrome-less. There is no site navigation and no link out — the only way off this screen is to submit.
@@ -27,12 +29,16 @@ export interface LearnAppProps {
   readonly leaveHref?: string;
   /** Given for a practice run, whose questions are checked one at a time and which can be added to; a paper has none of it, and its screen is the same with or without this file's practice parts. */
   readonly practice?: PracticeLinks;
+  /** What the practice run was asked to be. The starting check (`breadth`) tells nothing until it ends. */
+  readonly run?: RunKind;
   /** Called on a timer by the host to say time has passed; the app only asks for it. */
   readonly onPump?: () => void;
 }
 
-export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps): JSX.Element {
+export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppProps): JSX.Element {
   const snapshot = useSession(session);
+  const [atEnd, setAtEnd] = useState(() => practice?.endChecking.read() ?? false);
+  const [notKnown, setNotKnown] = useState<string | null>(null);
   const slots: SittableSlot[] = form.sections.flatMap((section) => section.slots);
   const stimuli = new Map(form.stimuli.map((entry) => [entry.stimulusVersionId, entry.view.body]));
   const answers = new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry]));
@@ -56,7 +62,7 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
     if (practice !== undefined && snapshot.result?.status === 'scored') {
       return (
         <main aria-label="Your run" className="qb-page">
-          <PracticeResult result={snapshot.result} slots={slots} practice={practice} />
+          <PracticeResult result={snapshot.result} slots={slots} practice={practice} times={new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry.timeOnItemMs]))} stimuli={stimuli} />
           {back}
         </main>
       );
@@ -73,6 +79,14 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
   const checked = current === null ? undefined : snapshot.checks[current.slotId];
   const next = current === null ? null : (slots[slots.findIndex((slot) => slot.slotId === current.slotId) + 1] ?? null);
   const submitting = snapshot.phase === 'submitting';
+  const at = current === null ? -1 : slots.findIndex((slot) => slot.slotId === current.slotId);
+  const previous = at > 0 ? (slots[at - 1] ?? null) : null;
+  const measuring = run?.strategy === 'breadth';
+  const nothingChecked = Object.keys(snapshot.checks).length === 0 && snapshot.locked.length === 0;
+  // nothing is judged while the run is open: the starting check always, and a run the learner chose to check at the end
+  const held = practice !== undefined && (measuring || (atEnd && nothingChecked));
+  const finalHere = current !== null && (checked !== undefined || snapshot.locked.includes(current.slotId));
+  const unansweredAll = slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length;
 
   return (
     <div className="qb-sitting">
@@ -91,6 +105,29 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
         </p>
       ) : (
         <main>
+          {practice === undefined ? null : <RunHeading practice={practice} run={run} count={slots.length} />}
+          {practice === undefined || measuring || !nothingChecked || at !== 0 ? null : (
+            <fieldset className="qb-when">
+              <legend>When should answers be checked?</legend>
+              {[
+                [false, 'Check each answer as I go'],
+                [true, 'Check them all at the end'],
+              ].map(([end, label]) => (
+                <label key={String(end)} className="qb-choice">
+                  <input
+                    type="radio"
+                    name="when-to-check"
+                    checked={atEnd === end}
+                    onChange={() => {
+                      practice.endChecking.write(end as boolean);
+                      setAtEnd(end as boolean);
+                    }}
+                  />
+                  {label as string}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {current === null ? (
             <p>Choose a question.</p>
           ) : (
@@ -100,12 +137,77 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
               answer={answers.get(current.slotId)?.answer ?? null}
               onAnswer={(answer) => session.select(current.slotId, answer)}
               onClear={() => session.clear(current.slotId)}
-              {...(practice !== undefined && (checked !== undefined || snapshot.locked.includes(current.slotId)) ? { locked: true } : {})}
+              {...(practice === undefined ? {} : { withoutClear: true })}
+              {...(practice !== undefined && finalHere ? { locked: true } : {})}
               {...(practice !== undefined && checked !== undefined ? { correct: checked.correct } : {})}
             />
           )}
+          {practice === undefined || current === null ? null : (
+            <div className="qb-actions">
+              {held ? (
+                <>
+                  {next === null ? (
+                    <SubmitControl label="Finish" onSubmit={() => void session.submit('manual')} unanswered={unansweredAll} main />
+                  ) : (
+                    <button type="button" className="qb-button--main" disabled={answers.get(current.slotId)?.answer == null} onClick={() => session.goTo(next.slotId)}>
+                      Next question
+                    </button>
+                  )}
+                  {answers.get(current.slotId)?.answer != null ? null : (
+                    <button
+                      type="button"
+                      className="qb-button--quiet"
+                      onClick={() => {
+                        session.skip(current.slotId);
+                        if (next === null) setNotKnown(current.slotId);
+                        else session.goTo(next.slotId);
+                      }}
+                    >
+                      I don’t know this one
+                    </button>
+                  )}
+                  {notKnown !== current.slotId ? null : <p role="status">Noted. Finish when you are ready.</p>}
+                </>
+              ) : checked === undefined ? (
+                snapshot.locked.includes(current.slotId) ? (
+                  <p role="note">This question was checked on another device. Its answer is final, and the rest loads when you are back online.</p>
+                ) : (
+                  <CheckControl
+                    key={current.slotId}
+                    answered={answers.get(current.slotId)?.answer != null}
+                    check={() => session.check(current.slotId)}
+                    onTold={(told) => {
+                      const answered = answers.get(current.slotId);
+                      practice.told(current.slotId, JSON.stringify(answered?.answer ?? null), told.outcome, { timeOnItemMs: answered?.timeOnItemMs ?? 0, answerChanges: answered?.answerChanges ?? 0, flagged: answered?.flagged ?? false });
+                    }}
+                  />
+                )
+              ) : (
+                <NextControl last={next === null} unanswered={unansweredAll} onNext={() => (next === null ? void session.submit('manual') : session.goTo(next.slotId))} />
+              )}
+              {previous === null && (held || checked !== undefined || next === null) ? null : (
+                <div className="qb-pair">
+                  {previous === null ? null : (
+                    <button type="button" className="qb-button--quiet" onClick={() => session.goTo(previous.slotId)}>
+                      Previous
+                    </button>
+                  )}
+                  {held || checked !== undefined || next === null ? null : (
+                    <button type="button" className="qb-button--quiet" onClick={() => session.goTo(next.slotId)}>
+                      Next
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {practice === undefined || current === null || checked === undefined ? null : <AfterCheck key={current.slotId} slot={current} check={checked} practice={practice} />}
           <div className="qb-tools">
+            {current === null || practice === undefined || finalHere ? null : (
+              <button type="button" onClick={() => session.clear(current.slotId)} disabled={(answers.get(current.slotId)?.answer ?? null) === null}>
+                Clear my answer
+              </button>
+            )}
             {current === null ? null : (
               <button type="button" onClick={() => session.flag(current.slotId, !session.isFlagged(current.slotId))}>
                 {session.isFlagged(current.slotId) ? 'Remove flag' : 'Flag for review'}
@@ -124,37 +226,27 @@ export function LearnApp({ session, form, leaveHref, practice }: LearnAppProps):
             onGo={(slotId) => session.goTo(slotId)}
           />
           {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
-          {practice !== undefined && checked !== undefined ? null : (
+          {practice !== undefined && (checked !== undefined || (held && next === null)) ? null : (
             <SubmitControl label={snapshot.remainingMs === null ? 'Finish run' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} main={practice === undefined} />
-          )}
-          {practice === undefined || current === null ? null : (
-            <div className="qb-actionbar">
-              {checked === undefined ? (
-                snapshot.locked.includes(current.slotId) ? (
-                  <p role="note">This question was checked on another device. Its answer is final, and the rest loads when you are back online.</p>
-                ) : (
-                  <CheckControl
-                    key={current.slotId}
-                    answered={answers.get(current.slotId)?.answer != null}
-                    check={() => session.check(current.slotId)}
-                    onTold={(told) => {
-                      const answered = answers.get(current.slotId);
-                      practice.told(current.slotId, JSON.stringify(answered?.answer ?? null), told.outcome, { timeOnItemMs: answered?.timeOnItemMs ?? 0, answerChanges: answered?.answerChanges ?? 0, flagged: answered?.flagged ?? false });
-                    }}
-                  />
-                )
-              ) : (
-                <NextControl
-                  last={next === null}
-                  unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length}
-                  onNext={() => (next === null ? void session.submit('manual') : session.goTo(next.slotId))}
-                />
-              )}
-            </div>
           )}
         </main>
       )}
     </div>
+  );
+}
+
+/** What the run is about and how long it is, said before anything is answered. A run of one topic that could not be filled says it is short. */
+function RunHeading({ practice, run, count }: { readonly practice: PracticeLinks; readonly run: RunKind | undefined; readonly count: number }): JSX.Element {
+  const about = useRemote(() => (run === undefined ? Promise.resolve(null) : practice.about(run.conceptIdentityIds)));
+  const topic = about.status === 'loaded' ? about.value : null;
+  const measuring = run?.strategy === 'breadth';
+  const questions = `${count} ${count === 1 ? 'question' : 'questions'}`;
+  return (
+    <>
+      <h1 className="qb-run">{measuring ? `Starting check · ${questions}` : topic === null ? `Practising · ${questions}` : `Practising: ${topic} · ${questions}`}</h1>
+      {measuring ? <p className="qb-quiet">Nothing is marked until you finish. If you do not know one, say so.</p> : null}
+      {run?.strategy === 'filtered' && run.conceptIdentityIds.length === 1 && count < PRACTICE_RUN_SIZE ? <p className="qb-quiet">{`We have only ${questions} ready on this topic, so this is a short run.`}</p> : null}
+    </>
   );
 }
 
@@ -188,7 +280,7 @@ function SubmitControl({ label, onSubmit, unanswered, main = false }: { readonly
 /**
  * The one button that commits an answer in a practice run. Choosing an answer says nothing; this does. An answered question is "Check answer"; one with nothing answered is the
  * explicit skip FRS 277 asks for, "Show me the answer". It sends every answer first, and with no connection says the answer is saved and can be checked when the connection is back.
- * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's. It sits in the bar at the bottom of the screen.
+ * Whether it is working, and what went wrong, are the request's; whether the question is checked is the session's. It sits directly under the question, in the page and over nothing.
  */
 function CheckControl({ answered, check, onTold }: { readonly answered: boolean; readonly check: () => Promise<SlotCheckDto>; readonly onTold: (told: SlotCheckDto) => void }): JSX.Element {
   const action = useAction(check, onTold);

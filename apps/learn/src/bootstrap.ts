@@ -24,9 +24,15 @@ import type { SessionPorts } from './session/ports.js';
  * a record of another form. If the record held events the server never had, the result says so (`discarded`, DEC-M7-34) and the screen tells the learner.
  */
 export type BootResult =
-  | { readonly kind: 'ready'; readonly session: AttemptSession; readonly form: Paper; readonly discarded?: DiscardedRecord; readonly grows?: boolean }
+  | { readonly kind: 'ready'; readonly session: AttemptSession; readonly form: Paper; readonly discarded?: DiscardedRecord; readonly grows?: boolean; readonly run?: RunKind }
   | { readonly kind: 'package-refused'; readonly refusal: PackageRefusal }
   | { readonly kind: 'cannot-start'; readonly reason: string };
+
+/** What a practice run was asked to be, as the server says it: its strategy, and the topics it named. */
+export interface RunKind {
+  readonly strategy: string;
+  readonly conceptIdentityIds: readonly string[];
+}
 
 /** A device record the server denied having an attempt for, and so was left behind (DEC-M7-34): what the learner could have lost by it. */
 export interface DiscardedRecord {
@@ -158,5 +164,5 @@ export async function bootPractice(params: BootPracticeParams): Promise<BootResu
   const session = record !== null ? AttemptSession.resume({ record, server }, ports) : AttemptSession.resume({ record: null, server, deviceRef: params.deviceRef }, ports);
   // Only a run the server says is of a strategy that can be added to is offered more questions: the diagnostic (`breadth`) is a fixed length (FR-STU-03 rule 1), and a server that does not say is not guessed at.
   const strategy = server.selectionStrategy;
-  return { kind: 'ready', session, form: loaded.paper, grows: strategy !== null && strategy !== 'breadth' };
+  return { kind: 'ready', session, form: loaded.paper, grows: strategy !== null && strategy !== 'breadth', ...(strategy === null ? {} : { run: { strategy, conceptIdentityIds: server.conceptIdentityIds } }) };
 }

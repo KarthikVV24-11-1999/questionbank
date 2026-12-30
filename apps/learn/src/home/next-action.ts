@@ -1,3 +1,4 @@
+import type { PracticeAvailabilityDto } from '../api/schemas.js';
 import type { LearningApi } from '../api/learning-api.js';
 
 /**
@@ -12,23 +13,40 @@ import type { LearningApi } from '../api/learning-api.js';
  * it when they have declared what they have studied and the map of their exam's syllabus holds no answer yet; with no scope declared there is nothing to take a short run across, and with any answer on the map
  * they have already begun. The decision is made here and nowhere else: the server knows a breadth strategy and not a diagnostic. If the map cannot be read the invitation is left out, because it must never be why home does not open.
  *
+ * **Only a topic that can be practised now is recommended** (DEC-M8-50): a topic with no question ready is passed over for the next, and the first one passed over is named as waiting for more, so
+ * that a learner is not left to think it was forgotten.
+ *
  * The sources are asked in that order and the asking stops at the first that has an answer: a learner with an escalation has no use for the others.
  */
-export type NextAction =
+/** A topic and the syllabus version it belongs to. */
+export interface TopicWaiting {
+  readonly conceptIdentityId: string;
+  readonly taxonomyVersionId: string;
+}
+
+export type NextAction = (
   | {
       readonly kind: 'practise';
       readonly why: 'escalated' | 'due' | 'weakest';
       readonly conceptIdentityId: string;
       readonly taxonomyVersionId: string;
-      /** The topics after this one, in the same order, which the button offers if this one has no question left to give. */
+      /** The other topics of the same order, offered by name if this one has nothing new when the button is pressed. */
       readonly then: readonly string[];
+      /** How many questions are ready on it, or null where that could not be asked. */
+      readonly ready: number | null;
     }
   | { readonly kind: 'diagnostic' }
   | { readonly kind: 'read-report'; readonly attemptId: string }
-  | { readonly kind: 'nothing' };
+  | { readonly kind: 'nothing' }
+) & {
+  /** The topic that would have been recommended first and has nothing to give now. */
+  readonly waiting?: TopicWaiting;
+};
 
 export interface NextActionSources {
   readonly learning: Pick<LearningApi, 'getReviewPlan' | 'suggestRemediation' | 'getConceptMap' | 'getReport'>;
+  /** How many questions are ready on each topic. */
+  readonly availability: (conceptIdentityIds: readonly string[]) => Promise<PracticeAvailabilityDto>;
   /** Which taxonomy to ask the remediation route about; absent, "weakest" cannot be asked and is skipped. */
   readonly taxonomyVersionId: string | null;
   /** Whether the learner has declared what they have studied: without it a diagnostic has nothing to be taken across. */
@@ -48,31 +66,55 @@ function others(order: readonly string[], taken: string): readonly string[] {
 }
 
 export async function chooseNextAction(sources: NextActionSources): Promise<NextAction> {
+  let waiting: TopicWaiting | undefined;
+  const told = (action: NextAction): NextAction => (waiting === undefined ? action : { ...action, waiting });
+
+  /** The first of these, in their order, that has a question ready; where it cannot be asked, the first of them. */
+  const firstReady = async (candidates: readonly (TopicWaiting & { readonly why: 'escalated' | 'due' | 'weakest' })[], order: readonly string[]): Promise<NextAction | null> => {
+    const top = candidates[0];
+    if (top === undefined) return null;
+    const found = await sources.availability([...new Set(candidates.map((candidate) => candidate.conceptIdentityId))].slice(0, 100)).catch(() => null);
+    const readyOn = new Map((found?.topics ?? []).map((topic) => [topic.conceptIdentityId, topic.ready]));
+    const chosen = found === null ? top : candidates.find((candidate) => (readyOn.get(candidate.conceptIdentityId) ?? 0) > 0);
+    if (chosen !== top) waiting ??= { conceptIdentityId: top.conceptIdentityId, taxonomyVersionId: top.taxonomyVersionId };
+    if (chosen === undefined) return null;
+    return told({
+      kind: 'practise',
+      why: chosen.why,
+      conceptIdentityId: chosen.conceptIdentityId,
+      taxonomyVersionId: chosen.taxonomyVersionId,
+      then: others(order, chosen.conceptIdentityId),
+      ready: readyOn.get(chosen.conceptIdentityId) ?? null,
+    });
+  };
+
   const plan = await sources.learning.getReviewPlan();
-  // What the plan holds, in order: the topics that follow the one chosen are what a button falls back to when that one has nothing left to give.
-  const planned = [...plan.escalated, ...plan.due].map((entry) => entry.conceptIdentityId);
-  const escalated = plan.escalated[0];
-  if (escalated !== undefined) return { kind: 'practise', why: 'escalated', conceptIdentityId: escalated.conceptIdentityId, taxonomyVersionId: escalated.taxonomyVersionId, then: others(planned, escalated.conceptIdentityId) };
-  const due = plan.due[0];
-  if (due !== undefined) return { kind: 'practise', why: 'due', conceptIdentityId: due.conceptIdentityId, taxonomyVersionId: due.taxonomyVersionId, then: others(planned, due.conceptIdentityId) };
+  const planned = [
+    ...plan.escalated.map((entry) => ({ why: 'escalated' as const, conceptIdentityId: entry.conceptIdentityId, taxonomyVersionId: entry.taxonomyVersionId })),
+    ...plan.due.map((entry) => ({ why: 'due' as const, conceptIdentityId: entry.conceptIdentityId, taxonomyVersionId: entry.taxonomyVersionId })),
+  ];
+  const fromPlan = await firstReady(planned, planned.map((entry) => entry.conceptIdentityId));
+  if (fromPlan !== null) return fromPlan;
 
   if (sources.taxonomyVersionId !== null) {
-    const weakest = await sources.learning.suggestRemediation(sources.taxonomyVersionId);
-    if (weakest[0] !== undefined) return { kind: 'practise', why: 'weakest', conceptIdentityId: weakest[0], taxonomyVersionId: sources.taxonomyVersionId, then: others(weakest, weakest[0]) };
+    const taxonomyVersionId = sources.taxonomyVersionId;
+    const weakest = await sources.learning.suggestRemediation(taxonomyVersionId);
+    const fromWeakest = await firstReady(weakest.map((conceptIdentityId) => ({ why: 'weakest' as const, conceptIdentityId, taxonomyVersionId })), weakest);
+    if (fromWeakest !== null) return fromWeakest;
   }
 
   if (sources.declaredScope === true && sources.taxonomyVersionId !== null) {
     const map = await sources.learning.getConceptMap().catch(() => null);
-    if (map !== null && map.assessedCount === 0) return { kind: 'diagnostic' };
+    if (map !== null && map.assessedCount === 0) return told({ kind: 'diagnostic' });
   }
 
   if (sources.lastAttemptId !== null) {
     try {
       await sources.learning.getReport(sources.lastAttemptId);
-      return { kind: 'read-report', attemptId: sources.lastAttemptId };
+      return told({ kind: 'read-report', attemptId: sources.lastAttemptId });
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
   }
-  return { kind: 'nothing' };
+  return told({ kind: 'nothing' });
 }

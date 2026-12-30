@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import type { ZodType } from 'zod';
 import type { ApplicationError } from '../application/authorization.js';
 import type { ApplicationContext } from '../application/ports.js';
-import type { LearningForLearner } from '../public/composition.js';
+import type { LearningForRoutes } from '../public/composition.js';
 import type { ProfileAdmission } from './admission.js';
 import { attemptIdSchema, conceptEvidenceSchema, conceptNamesSchema, createBookmarkSchema, errorEntriesSchema, remediationConceptsSchema, setErrorCauseSchema, updateProfileSchema } from './dto/learning-schemas.js';
 import { statusForKind, toProblemDetails, validationProblem } from './problem-details.js';
@@ -32,7 +32,8 @@ interface Routed {
 /**
  * HTTP for the learner's own Learning surface (M7-52, M7-53): **a learner reads their report, their pace, their review plan and what to practise next, and keeps their own error notebook and bookmarks.**
  *
- * Every route is the learner's own. The learner is the authenticated principal and is never a parameter, a body field or a query, so the handlers
+ * Every route is the learner's own, but for one: the topics that are short of questions, which staff read and which names no learner.
+ * On the learner's routes, The learner is the authenticated principal and is never a parameter, a body field or a query, so the handlers
  * read the caller's rows and no route can name another's. An attempt that is not the caller's is answered exactly as one that does not exist, a
  * `404` and never a `403`, because a refusal would confirm that the attempt is there.
  *
@@ -45,7 +46,7 @@ export class LearningController {
   private readonly handlers: ReadonlyMap<string, Routed>;
 
   constructor(
-    @Inject(LEARNING_HANDLERS) offered: LearningForLearner,
+    @Inject(LEARNING_HANDLERS) offered: LearningForRoutes,
     @Inject(LEARNING_PRINCIPAL_RESOLVER) private readonly principals: PrincipalResolver,
     @Inject(LEARNING_ADMISSION) private readonly admission: ProfileAdmission,
     @Inject(LEARNING_READS_ADMISSION) private readonly reads: ProfileAdmission,
@@ -82,6 +83,11 @@ export class LearningController {
   @Get('/v1/learning/concept-map/:conceptIdentityId/evidence')
   async getConceptEvidence(@Param('conceptIdentityId') conceptIdentityId: string, @Query() query: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
     await this.run(response, headers, 'GetConceptEvidence', () => this.parse(conceptEvidenceSchema, { ...query, conceptIdentityId }));
+  }
+
+  @Get('/v1/learning/topics-short-of-questions')
+  async listTopicsShortOfQuestions(@Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'ListTopicsShortOfQuestions', () => ({ success: true, data: {} }));
   }
 
   @Get('/v1/learning/concept-names')

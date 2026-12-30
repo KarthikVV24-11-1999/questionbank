@@ -3,13 +3,21 @@ import { FakeLearningApi } from '../testing/fakes.js';
 import { concept, conceptMap, escalation, mapped, notFound, plan, report, scheduled, TAXONOMY, unreachable } from '../testing/learning-fixtures.js';
 import { chooseNextAction, isNotFound } from './next-action.js';
 
-const sources = (learning: FakeLearningApi, overrides: { taxonomyVersionId?: string | null; lastAttemptId?: string | null; declaredScope?: boolean } = {}) => ({ learning, taxonomyVersionId: TAXONOMY, lastAttemptId: null, ...overrides });
+/** Every topic has plenty unless it is named with less. */
+const stocked = (ready: Readonly<Record<string, number>> = {}) => async (ids: readonly string[]) => {
+  const topics = ids.map((conceptIdentityId) => ({ conceptIdentityId, published: 20, ready: ready[conceptIdentityId] ?? 20 }));
+  return { topics, published: 0, ready: 0 };
+};
+const sources = (learning: FakeLearningApi, overrides: { taxonomyVersionId?: string | null; lastAttemptId?: string | null; declaredScope?: boolean; ready?: Readonly<Record<string, number>> } = {}) => {
+  const { ready, ...rest } = overrides;
+  return { learning, availability: stocked(ready), taxonomyVersionId: TAXONOMY, lastAttemptId: null, ...rest };
+};
 
 describe('the one next action (M7-57)', () => {
   it('puts an escalated concept first, before anything that is due', async () => {
     const learning = new FakeLearningApi();
     learning.plan = plan({ due: [scheduled(1)], escalated: [escalation(2)] });
-    expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'practise', why: 'escalated', conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, then: [concept(1)] });
+    expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'practise', why: 'escalated', conceptIdentityId: concept(2), taxonomyVersionId: TAXONOMY, then: [concept(1)], ready: 20 });
   });
 
   it('takes the first escalation the plan gives and the first due concept it gives, in the order the plan gives them', async () => {
@@ -32,7 +40,7 @@ describe('the one next action (M7-57)', () => {
   it('asks for the weakest concept only when nothing is escalated or due, and only about a taxonomy it was told of', async () => {
     const learning = new FakeLearningApi();
     learning.weakest = [concept(7), concept(8)];
-    expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'practise', why: 'weakest', conceptIdentityId: concept(7), taxonomyVersionId: TAXONOMY, then: [concept(8)] });
+    expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'practise', why: 'weakest', conceptIdentityId: concept(7), taxonomyVersionId: TAXONOMY, then: [concept(8)], ready: 20 });
     expect(learning.calls).toEqual(['getReviewPlan', `suggestRemediation ${TAXONOMY}`]);
 
     const quiet = new FakeLearningApi();
@@ -139,5 +147,36 @@ describe('the one next action (M7-57)', () => {
     const weak = new FakeLearningApi();
     weak.weakest = [concept(7), concept(8), concept(7)];
     expect(await chooseNextAction(sources(weak))).toMatchObject({ why: 'weakest', conceptIdentityId: concept(7), then: [concept(8)] });
+  });
+
+  describe('only a topic that can be practised now is recommended', () => {
+    it('passes over the weakest topic when it has nothing ready, and names it as waiting', async () => {
+      const learning = new FakeLearningApi();
+      learning.weakest = [concept(7), concept(8), concept(9)];
+      expect(await chooseNextAction(sources(learning, { ready: { [concept(7)]: 0, [concept(8)]: 3 } }))).toEqual({
+        kind: 'practise',
+        why: 'weakest',
+        conceptIdentityId: concept(8),
+        taxonomyVersionId: TAXONOMY,
+        then: [concept(7), concept(9)],
+        ready: 3,
+        waiting: { conceptIdentityId: concept(7), taxonomyVersionId: TAXONOMY },
+      });
+    });
+
+    it('goes on to the next kind of thing to do when nothing in one can be practised, and still says what is waiting', async () => {
+      const learning = new FakeLearningApi();
+      learning.plan = plan({ due: [scheduled(5)] });
+      learning.weakest = [concept(6)];
+      expect(await chooseNextAction(sources(learning, { ready: { [concept(5)]: 0 } }))).toMatchObject({ why: 'weakest', conceptIdentityId: concept(6), waiting: { conceptIdentityId: concept(5) } });
+      expect(await chooseNextAction(sources(learning, { ready: { [concept(5)]: 0, [concept(6)]: 0 } }))).toEqual({ kind: 'nothing', waiting: { conceptIdentityId: concept(5), taxonomyVersionId: TAXONOMY } });
+    });
+
+    it('recommends the first where how many are ready cannot be asked, rather than recommend nothing', async () => {
+      const learning = new FakeLearningApi();
+      learning.weakest = [concept(7), concept(8)];
+      const unasked = { ...sources(learning), availability: async () => Promise.reject(unreachable()) };
+      expect(await chooseNextAction(unasked)).toEqual({ kind: 'practise', why: 'weakest', conceptIdentityId: concept(7), taxonomyVersionId: TAXONOMY, then: [concept(8)], ready: null });
+    });
   });
 });

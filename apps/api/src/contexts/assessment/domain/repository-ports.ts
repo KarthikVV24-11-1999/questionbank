@@ -172,6 +172,8 @@ export interface SolutionReleases {
 export interface SlotChecks {
   check(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>>;
   /** The slots of an attempt that have been checked, so a reload or a second device knows. */
+  /** A slot of a submitted attempt, whose answer is final because the attempt is: read, never written. */
+  finished(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>>;
   checkedSlotIds(attemptId: string): Promise<Result<readonly string[], RepositoryError>>;
 }
 

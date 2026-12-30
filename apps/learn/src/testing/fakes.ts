@@ -105,6 +105,7 @@ export const attemptDto = (overrides: Partial<AttemptDto> = {}): AttemptDto => (
   shiftId: 's',
   slotCount: 3,
   selectionStrategy: null,
+  conceptIdentityIds: [],
   durationMs: 10_800_000,
   intervalCapMs: 90_000,
   windowClosesAt: '2026-10-21T12:00:00.000Z',
@@ -248,6 +249,16 @@ export class FakeApi implements AssessmentApi {
     return attemptDto({ attemptId: 'run-1', mode: 'practice', formId: null, sessionRef: null, shiftId: null, durationMs: null, windowClosesAt: null, state: 'created', slotCount: request.count, selectionStrategy: 'filtered' });
   }
   readonly diagnosticRequests: { request: DiagnosticRequest; key: string }[] = [];
+  /** How many questions there are on a topic, by topic; a topic not named has plenty. */
+  readonly stock = new Map<string, { published: number; ready: number }>();
+  /** When set, asking how many there are fails with this. */
+  availabilityFailure: Error | null = null;
+  async getPracticeAvailability(conceptIdentityIds: readonly string[]) {
+    this.calls.push('getPracticeAvailability');
+    if (this.availabilityFailure !== null) throw this.availabilityFailure;
+    const topics = conceptIdentityIds.map((conceptIdentityId) => ({ conceptIdentityId, ...(this.stock.get(conceptIdentityId) ?? { published: 20, ready: 20 }) }));
+    return { topics, published: topics.reduce((all, topic) => all + topic.published, 0), ready: topics.reduce((all, topic) => all + topic.ready, 0) };
+  }
   async createDiagnosticAttempt(request: DiagnosticRequest, key: string): Promise<AttemptDto> {
     this.calls.push('createDiagnosticAttempt');
     this.diagnosticRequests.push({ request, key });

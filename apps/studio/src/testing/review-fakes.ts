@@ -1,6 +1,6 @@
 import type { AuthoringItem } from '@questionbank/contracts/content-schemas';
 import { PasswordNeeded } from '../session/staff-api.js';
-import type { PublishApi } from '../publish/publish-api.js';
+import type { PublishApi, ShortTopic } from '../publish/publish-api.js';
 import { ClaimGone, type Claim, type Decision, type ReviewApi, type Similar, type ToReview } from '../review/review-api.js';
 import { serverQuestion, serverSolution } from './write-fakes.js';
 
@@ -43,11 +43,15 @@ export function approvedQuestion(itemId: string, stem: string): AuthoringItem {
 }
 
 /** A `PublishApi` over a list in memory; the first attempt can ask for the password. */
-export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?: boolean; refuseWith?: Error } = {}) {
+export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?: boolean; refuseWith?: Error; short?: readonly ShortTopic[] | Error } = {}) {
   const calls: string[] = [];
   let items = [...(options.items ?? [])];
   let needPassword = options.needPassword === true;
   const api: PublishApi = {
+    shortTopics: async () => {
+      if (options.short instanceof Error) throw options.short;
+      return options.short ?? [];
+    },
     approved: async () => (calls.push('approved'), items),
     solution: async (itemId) => (calls.push(`solution ${itemId}`), serverSolution()),
     sendBack: async (itemId, _version, reason, comment) => {

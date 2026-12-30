@@ -86,6 +86,8 @@ export interface AttemptView {
   readonly slotCount: number;
   /** The selection strategy a practice run pinned (`filtered`, `targeted`, `spaced_review`, `breadth`), so a screen can tell the diagnostic, which is a fixed length, from a run that can be added to. Null for anything that is not a practice run. */
   readonly selectionStrategy: string | null;
+  /** The topics a practice run was asked about, so its screen can name them; none for a run that was not asked about topics, and for anything that is not a practice run. */
+  readonly conceptIdentityIds: readonly string[];
   /** Null for an untimed attempt. */
   readonly durationMs: number | null;
   /** The one cap on a visit's time on item, pinned for this attempt: the device projects with this value and no other. */
@@ -97,9 +99,9 @@ export interface AttemptView {
   readonly submission: { readonly reason: string; readonly submittedAt: string; readonly pastDeadline: boolean } | null;
 }
 
-function practiceStrategyOf(attempt: Attempt): string | null {
+function practiceOf(attempt: Attempt): { readonly selectionStrategy: string | null; readonly conceptIdentityIds: readonly string[] } {
   const policy = practicePolicyOf(attempt.deliveryPolicy);
-  return policy !== null && policy.ok ? policy.value.selectionStrategy : null;
+  return policy !== null && policy.ok ? { selectionStrategy: policy.value.selectionStrategy, conceptIdentityIds: policy.value.scopeFilter.conceptIdentityIds } : { selectionStrategy: null, conceptIdentityIds: [] };
 }
 
 export function toAttemptView(attempt: Attempt, serverNow: string): AttemptView {
@@ -111,7 +113,7 @@ export function toAttemptView(attempt: Attempt, serverNow: string): AttemptView 
     sessionRef: attempt.sessionRef,
     shiftId: attempt.shiftId,
     slotCount: attempt.slots.length,
-    selectionStrategy: practiceStrategyOf(attempt),
+    ...practiceOf(attempt),
     durationMs: attempt.durationMs,
     intervalCapMs: attempt.intervalCapMs,
     windowClosesAt: attempt.windowClosesAt,

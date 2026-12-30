@@ -19,6 +19,8 @@ export interface QuestionPaneProps {
   readonly onClear: () => void;
   /** The question is checked: its controls are locked, because a checked answer is final (ADR-0066). */
   readonly locked?: boolean;
+  /** The screen puts its own way to clear the answer somewhere else. */
+  readonly withoutClear?: boolean;
   /** The right answer, once the question is checked and the server has said it; marked beside the learner's own, in words as well as colour. Never given for a paper. */
   readonly correct?: SlotCheckDto['correct'];
 }
@@ -31,7 +33,7 @@ function markOf(chosen: boolean, right: boolean): string | null {
   return null;
 }
 
-export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked = false, correct }: QuestionPaneProps): JSX.Element {
+export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked = false, withoutClear = false, correct }: QuestionPaneProps): JSX.Element {
   const item = slot.item;
   const chosen = new Set(Array.isArray(answer) ? answer.map(String) : answer === null ? [] : [String(answer)]);
   const options = [...(item.options ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -118,7 +120,7 @@ export function QuestionPane({ slot, stimulus, answer, onAnswer, onClear, locked
         </div>
       ) : null}
 
-      {locked ? null : (
+      {locked || withoutClear ? null : (
         <button type="button" onClick={onClear} disabled={answer === null}>
           Clear my answer
         </button>

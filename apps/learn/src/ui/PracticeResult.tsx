@@ -4,9 +4,11 @@ import type { SittableSlot } from '../package/types.js';
 import type { PracticeReview } from '../practice/review.js';
 import { DiagnosticButton } from './DiagnosticButton.js';
 import { PractiseButton } from './PractiseButton.js';
+import { AfterCheck } from './AfterCheck.js';
+import { QuestionPane } from './QuestionPane.js';
 import type { PracticeLinks } from './practice-links.js';
 import { screenHref } from './screen-context.js';
-import { useRemote } from './use-remote.js';
+import { useAsk, useRemote } from './use-remote.js';
 
 /**
  * The end of a practice run: how many were right, then each question with its topic and how it went, then the one thing to do next and a way to see where they stand.
@@ -26,7 +28,41 @@ const HOW: Readonly<Record<string, { readonly words: string; readonly kind: 'rig
 };
 const how = (correctness: string) => HOW[correctness] ?? { words: 'Not counted', kind: 'other' as const };
 
-export function PracticeResult({ result, slots, practice }: { readonly result: ResultDto; readonly slots: readonly SittableSlot[]; readonly practice: PracticeLinks }): JSX.Element {
+/** How long was spent on a question, as a person says it. */
+function spent(ms: number): string {
+  const seconds = Math.round(ms / 1_000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
+}
+
+/** One question of the run, shut to a row and opened to the question itself: the answer given, the right one, the solution and the time. Read when it is opened and not before. */
+function ResultRow({ slot, topic, outcome, timeOnItemMs, stimulus, practice }: { readonly slot: SittableSlot; readonly topic: string | undefined; readonly outcome: { readonly words: string; readonly kind: string }; readonly timeOnItemMs: number; readonly stimulus: unknown; readonly practice: PracticeLinks }): JSX.Element {
+  const opened = useAsk((slotId: string) => practice.reveal(slotId));
+  const check = opened.value;
+  return (
+    <li>
+      <button type="button" className="qb-row" aria-expanded={check !== null} disabled={opened.busy} onClick={() => (check === null ? opened.go(slot.slotId) : opened.reset())}>
+        <span className="qb-row__what">
+          Question {slot.ordinal}
+          {topic === undefined ? '' : ` · ${topic}`}
+        </span>
+        <span className="qb-row__how" data-how={outcome.kind}>
+          {outcome.words}
+        </span>
+      </button>
+      {opened.failure === null ? null : <p role="alert">This question could not be opened just now. Try again.</p>}
+      {check === null ? null : (
+        <div className="qb-row__open">
+          <QuestionPane slot={slot} stimulus={stimulus} answer={check.answer} correct={check.correct} locked onAnswer={() => undefined} onClear={() => undefined} />
+          <p>{`Time spent: ${spent(timeOnItemMs)}`}</p>
+          <AfterCheck slot={slot} check={check} practice={practice} later />
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function PracticeResult({ result, slots, practice, times = new Map(), stimuli = new Map() }: { readonly result: ResultDto; readonly slots: readonly SittableSlot[]; readonly practice: PracticeLinks; readonly times?: ReadonlyMap<string, number>; readonly stimuli?: ReadonlyMap<string, unknown> }): JSX.Element {
   const outcomes = new Map((result.score?.itemOutcomes ?? []).map((outcome) => [outcome.slotId, outcome.correctness]));
   const right = [...outcomes.values()].filter((correctness) => correctness === 'correct').length;
   const review = useRemote(() => practice.review());
@@ -39,17 +75,7 @@ export function PracticeResult({ result, slots, practice }: { readonly result: R
         {slots.map((slot) => {
           const topic = review.status === 'loaded' ? review.value.topicOf.get(slot.slotId) : undefined;
           const outcome = how(outcomes.get(slot.slotId) ?? 'unattempted');
-          return (
-            <li key={slot.slotId}>
-              <span className="qb-row__what">
-                Question {slot.ordinal}
-                {topic === undefined ? '' : ` · ${topic}`}
-              </span>
-              <span className="qb-row__how" data-how={outcome.kind}>
-                {outcome.words}
-              </span>
-            </li>
-          );
+          return <ResultRow key={slot.slotId} slot={slot} topic={topic} outcome={outcome} timeOnItemMs={times.get(slot.slotId) ?? 0} stimulus={slot.stimulusVersionId === undefined ? undefined : stimuli.get(slot.stimulusVersionId)} practice={practice} />;
         })}
       </ol>
       {review.status === 'loaded' ? <Next review={review.value} practice={practice} /> : null}
@@ -73,7 +99,8 @@ function Next({ review, practice }: { readonly review: PracticeReview; readonly 
         <PractiseButton
           main
           conceptIdentityId={action.conceptIdentityId}
-          then={action.then}
+          others={action.then}
+          {...(next.topic === null ? {} : { topicName: next.topic })}
           label={next.topic === null ? 'Practise this' : `Practise ${next.topic}`}
           source="recommendation"
           exam={review.exam}

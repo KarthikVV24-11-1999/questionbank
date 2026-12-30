@@ -49,6 +49,22 @@ export class PostgresSlotChecks implements SlotChecks {
     }
   }
 
+  /** A slot of a submitted run, read back without writing anything: the answer it holds is already final, which is all a check row says. */
+  async finished(attemptId: string, slotId: string): Promise<Result<CheckedSlot, RepositoryError>> {
+    try {
+      const { rows } = await this.#pool.query<{ item_version_id: string }>(
+        `SELECT s.item_version_id
+           FROM assessment.attempt a JOIN assessment.attempt_slot s ON s.attempt_id = a.attempt_id
+          WHERE a.attempt_id = $1 AND s.slot_id = $2 AND a.state = 'submitted'`,
+        [attemptId, slotId],
+      );
+      const row = rows[0];
+      return row === undefined ? err(notFoundError('NOT_FOUND', `no slot ${slotId} in a submitted attempt ${attemptId}`, 'slotId')) : ok(makeCheckedSlot(attemptId, slotId, row.item_version_id));
+    } catch (error) {
+      return err(fromDatabaseError(error));
+    }
+  }
+
   async checkedSlotIds(attemptId: string): Promise<Result<readonly string[], RepositoryError>> {
     try {
       const { rows } = await this.#pool.query<{ slot_id: string }>(`SELECT slot_id FROM assessment.slot_check WHERE attempt_id = $1 ORDER BY checked_at, slot_id`, [attemptId]);

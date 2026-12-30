@@ -45,7 +45,8 @@ describe('GetResponseTimings', () => {
 
   it('answers a submitted attempt per slot, with the keys named and nothing else', async () => {
     const answer = expectValue(await handler(submitted).handle({ attemptId: created.attemptId }, system));
-    expect(Object.keys(answer).sort()).toEqual(['learnerRef', 'slots']);
+    expect(Object.keys(answer).sort()).toEqual(['gaveUpMeansNotKnown', 'learnerRef', 'slots']);
+    expect(answer.gaveUpMeansNotKnown).toBe(false);
     expect(answer.learnerRef).toBe(created.studentId);
     const views = answer.slots;
     expect(views).toHaveLength(created.slots.length);

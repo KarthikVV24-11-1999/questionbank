@@ -39,9 +39,8 @@ export interface PracticePolicy {
   readonly scopeFilter: ScopeFilter;
   readonly difficultyBand: DifficultyBand | null;
   readonly excludeRecentlySeen: boolean;
-  /** A practice run shows correctness after each response. Fixed, not a choice. */
-  /** Fixed, for the diagnostic too, which is a `breadth` practice run: it is marked as it is sat, not held to the end as a mock is (DEC-M8-38). */
-  readonly feedbackMode: 'immediate';
+  /** A practice run may be checked question by question. The diagnostic, a `breadth` run, may not: it measures, so nothing is said until it is finished. Fixed by the strategy, not a choice. */
+  readonly feedbackMode: 'immediate' | 'deferred';
   /** A practice run can be put down and picked up. Fixed, not a choice. */
   readonly pausable: true;
 }
@@ -98,8 +97,11 @@ export function createPracticePolicy(props: PracticePolicyProps): Result<Practic
   if (props.selectionStrategy === 'filtered' && concepts.length === 0 && subject === null && itemTypes.length === 0 && band === null) {
     return err(invalid('PRACTICE_FILTER_EMPTY', 'a filtered run names at least one of a concept, a subject, an item type or a difficulty band', 'scopeFilter'));
   }
-  if ((props.feedbackMode ?? 'immediate') !== 'immediate' || (props.pausable ?? true) !== true || typeof (props.excludeRecentlySeen ?? true) !== 'boolean') {
-    return err(invalid('PRACTICE_FLAGS_INVALID', 'a practice run gives immediate feedback and is pausable; those are not choices', 'feedbackMode'));
+  // a diagnostic begun while it marked as it went (DEC-M8-38) pinned `immediate`, and reads back as it was made; DEC-M8-49 is why new ones do not
+  const feedbackMode = props.feedbackMode ?? (props.selectionStrategy === 'breadth' ? 'deferred' : 'immediate');
+  const fits = feedbackMode === 'immediate' || (feedbackMode === 'deferred' && props.selectionStrategy === 'breadth');
+  if (!fits || (props.pausable ?? true) !== true || typeof (props.excludeRecentlySeen ?? true) !== 'boolean') {
+    return err(invalid('PRACTICE_FLAGS_INVALID', 'how a practice run gives feedback follows its strategy, and it is pausable; those are not choices', 'feedbackMode'));
   }
   return ok(
     Object.freeze({
@@ -107,7 +109,7 @@ export function createPracticePolicy(props: PracticePolicyProps): Result<Practic
       scopeFilter: Object.freeze({ conceptIdentityIds: Object.freeze([...concepts]), subject, itemTypes: Object.freeze([...itemTypes]) }),
       difficultyBand: band as DifficultyBand | null,
       excludeRecentlySeen: props.excludeRecentlySeen ?? true,
-      feedbackMode: 'immediate' as const,
+      feedbackMode: feedbackMode as 'immediate' | 'deferred',
       pausable: true as const,
     }),
   );

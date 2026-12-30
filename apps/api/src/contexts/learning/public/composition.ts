@@ -11,9 +11,13 @@ import { ProfileAdmission, type RefusalLog } from '../api/admission.js';
 import { LearningModule } from '../api/learning.module.js';
 import type { PrincipalResolver } from '../api/learning.controller.js';
 import { SuggestRemediationConceptsHandler } from '../application/handlers/remediation-handler.js';
+import { ListTopicsShortOfQuestionsHandler } from '../application/handlers/short-topics-handler.js';
+import { PostgresNeededTopicReader } from '../infrastructure/needed-topic-reader.js';
+import { GetMissedQuestionsHandler } from '../application/handlers/missed-questions-handler.js';
+import { PostgresMissedResponseReader } from '../infrastructure/missed-response-reader.js';
 import { RecordMasteryEvidenceHandler } from '../application/handlers/record-evidence-handler.js';
 import { GetLearnerProfileHandler, GetLearnerScopeHandler, GetScopeOptionsHandler, ListExamChoicesHandler, SkipOnboardingHandler, UpdateLearnerProfileHandler } from '../application/handlers/profile-handlers.js';
-import type { Clock, CurriculumSource, IdentifierFactory, RateLimiter, RouteLimits } from '../application/ports.js';
+import type { Clock, CurriculumSource, IdentifierFactory, PublishedQuestionCounts, RateLimiter, RouteLimits } from '../application/ports.js';
 import { PostgresLearnerProfileStore } from '../infrastructure/learner-profile.repository.js';
 import { CreateBookmarkHandler, ListBookmarksHandler, ListErrorEntriesHandler, SetErrorCauseHandler } from '../application/handlers/notebook-handlers.js';
 import type { ItemStandingSource, PaceSlotSource } from '../application/ports.js';
@@ -86,6 +90,8 @@ export interface LearningForAssessment {
   readonly remediationConcepts: SuggestRemediationConceptsHandler;
   /** The concepts the learner declared they have studied, for practice to be drawn from (M8-21). Mock exams never ask it (ADR-0060). */
   readonly learnerScope: GetLearnerScopeHandler;
+  /** The item versions the learner last got wrong, so that they come round again first. */
+  readonly missedQuestions: GetMissedQuestionsHandler;
 }
 
 export function learningForAssessment(deps: { readonly pool: Pool }): LearningForAssessment {
@@ -95,6 +101,7 @@ export function learningForAssessment(deps: { readonly pool: Pool }): LearningFo
   return {
     remediationConcepts: new SuggestRemediationConceptsHandler({ concepts: new PostgresConceptReader(deps.pool), profiles: new PostgresLearnerProfileStore(deps.pool) }),
     learnerScope: new GetLearnerScopeHandler({ profiles: new PostgresLearnerProfileStore(deps.pool) }),
+    missedQuestions: new GetMissedQuestionsHandler({ missed: new PostgresMissedResponseReader(deps.pool) }),
   };
 }
 
@@ -161,6 +168,9 @@ export function learningForLearner(deps: { readonly pool: Pool; readonly clock: 
   };
 }
 
+/** What the routes call: the learner's own handlers, and the one list staff read. */
+export type LearningForRoutes = LearningForLearner & { readonly shortTopics: ListTopicsShortOfQuestionsHandler };
+
 export interface LearningCompositionDeps {
   readonly pool: Pool;
   readonly clock: Clock;
@@ -170,6 +180,8 @@ export interface LearningCompositionDeps {
   readonly principals: PrincipalResolver;
   /** What the profile needs of Curriculum, filled by the root from Curriculum's seam (M8-19). */
   readonly curriculum: CurriculumSource;
+  /** How many published questions each topic has, for the list staff see of topics that are short of them. */
+  readonly questionCounts: PublishedQuestionCounts;
   /** Where the profile routes count (M8-20): the platform's limiter, so the limit is the same from every instance. */
   readonly limiter: RateLimiter;
   readonly limits: RouteLimits;
@@ -178,13 +190,14 @@ export interface LearningCompositionDeps {
   readonly refusals?: RefusalLog;
 }
 
-/** The learner's routes, over the handlers `learningForLearner` offers: the same assembly, so a route reads what the seam offers and nothing more. */
+/** The learner's routes, over the handlers `learningForLearner` offers, so a learner's route reads what the seam offers and nothing more; and beside them the one list staff read, which names no learner. */
 export function register(deps: LearningCompositionDeps): DynamicModule {
   if (deps.principals === undefined) {
     throw new Error('learning composition is missing required dependency: principals');
   }
-  for (const key of ['limiter', 'limits', 'learningLimits'] as const) {
+  for (const key of ['limiter', 'limits', 'learningLimits', 'questionCounts'] as const) {
     if (deps[key] === undefined) throw new Error(`learning composition is missing required dependency: ${key}`);
   }
-  return LearningModule.register({ handlers: learningForLearner(deps), principals: deps.principals, admission: new ProfileAdmission(deps.limiter, deps.limits, deps.refusals), reads: new ProfileAdmission(deps.limiter, deps.learningLimits, deps.refusals, 'learning') });
+  const shortTopics = new ListTopicsShortOfQuestionsHandler({ needed: new PostgresNeededTopicReader(deps.pool), questions: deps.questionCounts, curriculum: deps.curriculum });
+  return LearningModule.register({ handlers: { ...learningForLearner(deps), shortTopics }, principals: deps.principals, admission: new ProfileAdmission(deps.limiter, deps.limits, deps.refusals), reads: new ProfileAdmission(deps.limiter, deps.learningLimits, deps.refusals, 'learning') });
 }

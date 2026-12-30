@@ -223,10 +223,11 @@ describe('learning’s own composition (M7-04, M7-16)', () => {
 
   it('offers exactly two handlers to assessment, a learner\'s own, each answering in concept identifiers (M8-21)', () => {
     const offered = learningComposition.learningForAssessment({ pool });
-    expect(Object.keys(offered).sort()).toEqual(['learnerScope', 'remediationConcepts']);
+    expect(Object.keys(offered).sort()).toEqual(['learnerScope', 'missedQuestions', 'remediationConcepts']);
     expect([offered.remediationConcepts.name, offered.learnerScope.name]).toEqual(['SuggestRemediationConcepts', 'GetLearnerScope']);
     expect(offered.remediationConcepts.policy.allowedRoles).toEqual(['learner']);
     expect(offered.learnerScope.policy.allowedRoles).toEqual(['learner']);
+    expect([offered.missedQuestions.name, offered.missedQuestions.policy.allowedRoles]).toEqual(['GetMissedQuestions', ['learner']]);
   });
 
   it('offers exactly seventeen handlers to the learner, each theirs alone, and the routes are made of nothing else (M7-38, M7-42, M7-46, M7-47, M7-52, M8-20, M8-28, M8-29)', () => {

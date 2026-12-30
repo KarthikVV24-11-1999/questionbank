@@ -1,8 +1,18 @@
+import { z } from 'zod';
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
 import { AuthoringApprovedQuestionsPageSchema, AuthoringItemSchema, AuthoringSolutionForQuestionSchema, type AuthoringItem, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { PasswordNeeded } from '../session/staff-api.js';
 
+const ShortTopicsSchema = z.object({
+  topics: z.array(z.object({ conceptIdentityId: z.string(), name: z.string(), path: z.array(z.string()), students: z.number().int(), published: z.number().int() })),
+});
+
+/** A topic students are weak on that has too few published questions to practise it with. */
+export type ShortTopic = z.infer<typeof ShortTopicsSchema>['topics'][number];
+
 export interface PublishApi {
+  /** The topics students need that have fewer than ten published questions, the emptiest first. */
+  shortTopics(): Promise<readonly ShortTopic[]>;
   /** The approved questions, oldest first. */
   approved(): Promise<readonly AuthoringItem[]>;
   solution(itemId: string, itemVersionId: string): Promise<AuthoringSolutionForQuestion | null>;
@@ -37,6 +47,7 @@ export function said(error: unknown): Error {
 
 export function createPublishApi(client: ApiClient): PublishApi {
   return {
+    shortTopics: () => client.request({ path: '/v1/learning/topics-short-of-questions', responseSchema: ShortTopicsSchema }).then((page) => page.topics, (error: unknown) => Promise.reject(said(error))),
     approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => page.questions, (error: unknown) => Promise.reject(said(error))),
     solution: (itemId, itemVersionId) =>
       client

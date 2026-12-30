@@ -9,6 +9,18 @@ import { Publish } from './Publish.js';
 const two = [approvedQuestion('a', 'The oldest question.'), approvedQuestion('b', 'The newer question.')];
 
 describe('Publish', () => {
+  it('names the topics students need that are short of questions, and says so when they cannot be read without hiding the list', async () => {
+    const short = [{ conceptIdentityId: 'c', name: 'Mole concept', path: ['Chemistry', 'Basic concepts'], students: 3, published: 1 }];
+    const { api, stepUp } = memoryPublish({ items: two, short });
+    const { unmount } = render(<Publish api={api} stepUp={stepUp} />);
+    const section = await screen.findByRole('region', { name: 'Topics students need, with too few questions' });
+    expect(within(section).getByRole('listitem')).toHaveTextContent('Mole concept (Chemistry, Basic concepts): 1 question, needed by 3 students');
+    unmount();
+    render(<Publish api={memoryPublish({ items: two, short: new Error('down') }).api} stepUp={stepUp} />);
+    expect(await screen.findByText('The topics that are short of questions could not be loaded.')).toBeInTheDocument();
+    expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(2);
+  });
+
   it('lists what is approved, oldest first, and says plainly when nothing is', async () => {
     const { api, stepUp } = memoryPublish({ items: two });
     const { unmount } = render(<Publish api={api} stepUp={stepUp} />);

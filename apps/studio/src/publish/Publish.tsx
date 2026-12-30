@@ -6,7 +6,7 @@ import type { Topic } from '../write/write-api.js';
 import { wordsOf } from '../questions/words-of.js';
 import { reasonWords } from '../write/review-words.js';
 import { PasswordNeeded } from '../session/staff-api.js';
-import type { PublishApi } from './publish-api.js';
+import type { PublishApi, ShortTopic } from './publish-api.js';
 
 /**
  * Publish: what is approved and waiting, oldest first. A question opens as a student will see it, with its answer and solution beside it, and Publish makes it live for students. When
@@ -41,9 +41,13 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
   const [sending, setSending] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
+  const [short, setShort] = useState<readonly ShortTopic[] | 'unread'>([]);
   const passwordId = useId();
+  const shortId = useId();
 
   const load = (): void => {
+    // beside the list and never in its way: what is short of questions does not stop anything being published
+    api.shortTopics().then(setShort, () => setShort('unread'));
     api.approved().then(
       (found) => {
         setList(found);
@@ -255,6 +259,21 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
             })}
           </ul>
         </>
+      )}
+      {short === 'unread' ? <p>The topics that are short of questions could not be loaded.</p> : null}
+      {short === 'unread' || short.length === 0 ? null : (
+        <section aria-labelledby={shortId} className="qb-card">
+          <h2 id={shortId}>Topics students need, with too few questions</h2>
+          <p>Students are being told to practise these, and each has fewer than ten published questions.</p>
+          <ul>
+            {short.map((topic) => (
+              <li key={topic.conceptIdentityId}>
+                <strong>{topic.name}</strong>
+                {topic.path.length === 0 ? '' : ` (${topic.path.join(', ')})`}: {topic.published} {topic.published === 1 ? 'question' : 'questions'}, needed by {topic.students} {topic.students === 1 ? 'student' : 'students'}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </section>
   );

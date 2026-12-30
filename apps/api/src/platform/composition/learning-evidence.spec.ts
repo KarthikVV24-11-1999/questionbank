@@ -93,6 +93,20 @@ describe('assembling evidence from the two seams', () => {
     expect(result.ok && result.value.notEvidence).toBe(3);
   });
 
+  it('counts a give-up in the starting check as not known, and keeps it a give-up for the notebook', async () => {
+    const gaveUpAt = '2026-10-27T09:30:00.000Z';
+    const result = await seams({
+      outcomes: good([slot(1, 'unattempted'), slot(2, 'unattempted')]),
+      timings: (refs) => ({
+        ok: true,
+        value: { learnerRef: LEARNER, gaveUpMeansNotKnown: true, slots: refs.map((slotRef) => ({ slotRef, itemVersionId: 'x', respondedAt: null, gaveUpAt: slotRef === 's1' ? gaveUpAt : null, timeOnItemMs: 1 })) },
+      }),
+    }).evidenceForScoredAttempt(ATTEMPT);
+    expect(result.ok && result.value.evidence.map((e) => [e.slotRef, e.outcome, e.occurredAt])).toEqual([['s1', 'incorrect', gaveUpAt]]);
+    expect(result.ok && result.value.gaveUp.map((g) => g.slotRef)).toEqual(['s1']);
+    expect(result.ok && result.value.notEvidence).toBe(1);
+  });
+
   describe('pages at the bound content states (D86), at every place it is asked', () => {
     const slots = Array.from({ length: 7 }, (_, n) => slot(n, 'correct'));
 

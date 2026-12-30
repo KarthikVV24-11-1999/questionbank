@@ -1,6 +1,6 @@
 import { createClient, type ApiClient } from '@questionbank/contracts/client';
 import { diagnosticRunBody, practiceRunBody } from '@questionbank/contracts/practice-request';
-import { attemptSchema, attemptWithLogSchema, createdAttemptSchema, ingestReportSchema, resultSchema, signingKeySchema, slotCheckSchema, slotSolutionSchema, type AttemptDto, type ResultDto, type SlotCheckDto, type SlotSolutionDto } from './schemas.js';
+import { attemptSchema, attemptWithLogSchema, createdAttemptSchema, ingestReportSchema, practiceAvailabilitySchema, resultSchema, signingKeySchema, slotCheckSchema, slotSolutionSchema, type AttemptDto, type PracticeAvailabilityDto, type ResultDto, type SlotCheckDto, type SlotSolutionDto } from './schemas.js';
 import type { AttemptTransport } from '../session/ports.js';
 import type { PackageResponse, SigningKey } from '../package/load.js';
 
@@ -13,6 +13,8 @@ export interface AssessmentApi extends AttemptTransport {
   startAttempt(attemptId: string): Promise<AttemptDto>;
   /** A practice run about the given concepts (M7-58). The key makes a retried tap return the run it already made. */
   createPracticeAttempt(request: PracticeRequest, idempotencyKey: string): Promise<AttemptDto>;
+  /** How many questions there are on each of up to a hundred topics, so that none is offered that cannot be given. */
+  getPracticeAvailability(conceptIdentityIds: readonly string[]): Promise<PracticeAvailabilityDto>;
   /** The diagnostic (M8-32): the same practice-run route, with the breadth strategy and the learner's declared scope. */
   createDiagnosticAttempt(request: DiagnosticRequest, idempotencyKey: string): Promise<AttemptDto>;
   /** Checks one slot of a practice run, which makes its answer final: the word, the answer judged and the right answer (ADR-0066). Sending it again returns the same answer. */
@@ -31,6 +33,7 @@ export interface PracticeRequest {
   readonly examProfileVersionId: string;
   readonly conceptIdentityIds: readonly string[];
   readonly count: number;
+  readonly again?: boolean;
 }
 
 export interface DiagnosticRequest {
@@ -48,11 +51,13 @@ export function createAssessmentApi(client: ApiClient): AssessmentApi {
         await client.request({
           method: 'POST',
           path: '/v1/assessment/practice-attempts',
-          body: practiceRunBody({ examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: request.conceptIdentityIds, count: request.count }),
+          body: practiceRunBody({ examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: request.conceptIdentityIds, count: request.count, ...(request.again === true ? { again: true } : {}) }),
           headers: { 'Idempotency-Key': idempotencyKey },
           responseSchema: createdAttemptSchema,
         })
       ).attempt,
+    getPracticeAvailability: (conceptIdentityIds) =>
+      client.request({ path: '/v1/assessment/practice-availability', query: { conceptIdentityIds: conceptIdentityIds.join(',') }, responseSchema: practiceAvailabilitySchema }),
     createDiagnosticAttempt: async (request, idempotencyKey) =>
       (
         await client.request({

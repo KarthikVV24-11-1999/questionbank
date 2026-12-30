@@ -45,6 +45,7 @@ import { OutboxRelay, DEFAULT_RELAY_POLICY, type OutboxConsumer, type RelayPolic
 import { LearningAttemptScoredConsumer, LearningDiagnosticReportConsumer } from './learning-consumer.js';
 import { ScoredAttemptEvidenceSource } from './learning-evidence.js';
 import { CurriculumLearnerSource } from './learning-curriculum.js';
+import { CataloguedQuestionCounts } from './learning-question-counts.js';
 import { ContentItemStandings } from './learning-standing.js';
 import { Scheduler } from '../scheduling/scheduler.js';
 import { BACKGROUND, type Background } from './background.js';
@@ -258,6 +259,7 @@ export async function createApplication(
     paceSlots: learningEvidence,
     standings: new ContentItemStandings(contentForLearning(contentDeps)),
     curriculum: new CurriculumLearnerSource(curriculumForLearning(curriculumDeps)),
+    questionCounts: new CataloguedQuestionCounts(contentForAssessment(contentDeps)),
     limiter: overrides.limiter ?? rateCounters,
     limits: config.rateLimitProfile,
     learningLimits: config.rateLimitLearning,

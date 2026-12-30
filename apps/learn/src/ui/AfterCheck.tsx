@@ -38,16 +38,17 @@ export function headlineOf(check: SlotCheckDto, solution: SlotSolutionDto | null
   return solution !== null && analysesOnMine(solution, check).length > 0 ? HEADLINES.incorrect : NOT_QUITE;
 }
 
-export function AfterCheck({ slot, check, practice }: { readonly slot: SittableSlot; readonly check: SlotCheckDto; readonly practice: PracticeLinks }): JSX.Element {
+/** `later` is the reading of a run after it has ended, where nobody is told as they go: the words say what happened and nothing about having asked. */
+export function AfterCheck({ slot, check, practice, later = false }: { readonly slot: SittableSlot; readonly check: SlotCheckDto; readonly practice: PracticeLinks; readonly later?: boolean }): JSX.Element {
   const remote = useRemote(() => practice.solution(slot.slotId));
   const solution = remote.status === 'loaded' ? remote.value : null;
   return (
     <section aria-label="After checking" className="qb-after">
       <p role="status" className="qb-verdict" data-outcome={check.outcome}>
-        {headlineOf(check, solution)}
+        {later && check.outcome === 'unattempted' ? 'You did not answer this one.' : headlineOf(check, solution)}
       </p>
       {remote.status === 'loading' ? <p role="status">Loading the explanation…</p> : null}
-      {remote.status === 'failed' ? <p role="note">We could not load the explanation just now. Open this question again to ask again.</p> : null}
+      {remote.status === 'failed' ? <p role="note">{later && check.outcome === 'unattempted' ? 'There is no worked solution to show for a question you did not try.' : 'We could not load the explanation just now. Open this question again to ask again.'}</p> : null}
       {remote.status === 'loaded' && remote.value === null ? <p>There is no worked solution for this question yet.</p> : null}
       {remote.status === 'loaded' && remote.value !== null ? <Solution solution={remote.value} slot={slot} check={check} /> : null}
     </section>
@@ -68,7 +69,7 @@ function Solution({ solution, slot, check }: { readonly solution: SlotSolutionDt
     <div className="qb-solution">
       {onMyOptions.length === 0 ? null : (
         <section aria-label="Why the option you chose is tempting">
-          <h3>Why the option you chose is tempting</h3>
+          <h2>Why the option you chose is tempting</h2>
           {onMyOptions.map((analysis) => (
             <div key={analysis.optionId}>
               <ContentRenderer body={body(analysis.explanation)} surface="offline" />
@@ -78,7 +79,7 @@ function Solution({ solution, slot, check }: { readonly solution: SlotSolutionDt
       )}
       {methods.map((section, index) => (
         <section key={`method-${index}`} aria-label="The method">
-          <h3>{section.label ?? 'The method'}</h3>
+          <h2>{section.label ?? 'The method'}</h2>
           <Steps steps={section.steps ?? []} />
         </section>
       ))}
@@ -96,7 +97,7 @@ function Solution({ solution, slot, check }: { readonly solution: SlotSolutionDt
           ))}
           {alternates.map((section, index) => (
             <section key={`alternate-${index}`}>
-              <h3>{section.label ?? 'Another approach'}</h3>
+              <h2>{section.label ?? 'Another approach'}</h2>
               {section.applicabilityNote === undefined ? null : <p>{section.applicabilityNote}</p>}
               <Steps steps={section.steps ?? []} />
             </section>

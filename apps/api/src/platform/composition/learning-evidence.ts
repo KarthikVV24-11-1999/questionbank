@@ -42,6 +42,9 @@ import { ROLES } from '../auth/roles.js';
  * one never touched; assessment's response timings say which of the unattempted were given up on, and when. Those are resolved to a concept the way evidence is and
  * handed on as `gaveUp`, to make an entry and to move no mastery state.
  *
+ * **In the starting check giving up is an answer (DEC-M8-49).** The check asks what a learner knows and shows nothing until it ends, so "I don't know this one" is counted
+ * there as not known: the same slot is handed on as `gaveUp`, for its entry, and as `incorrect` evidence.
+ *
  * Which generation of the score is read is the current one: a re-score that corrected an outcome corrects the evidence.
  */
 
@@ -178,9 +181,7 @@ export class ScoredAttemptEvidenceSource implements MasteryEvidenceSource, Repor
         : fail('SOURCE_UNAVAILABLE', `scoring could not be read: ${outcomes.error.code}`);
     }
 
-    const given = outcomes.value.filter((slot) => (EVIDENCE_OUTCOMES as readonly string[]).includes(slot.outcome));
-    const notEvidence = outcomes.value.length - given.length;
-
+    const answered = outcomes.value.filter((slot) => (EVIDENCE_OUTCOMES as readonly string[]).includes(slot.outcome));
 
     const timings = await this.deps.assessment.responseTimings.handle({ attemptId: attempt.attemptId }, context);
     if (!timings.ok) return fail('SOURCE_UNAVAILABLE', `assessment could not be read: ${timings.error.code}`);
@@ -188,11 +189,15 @@ export class ScoredAttemptEvidenceSource implements MasteryEvidenceSource, Repor
     const gaveUpAt = new Map(timings.value.slots.map((timing) => [timing.slotRef, timing.gaveUpAt]));
 
     const gaveUpSlots = outcomes.value.filter((slot) => slot.outcome === 'unattempted' && (gaveUpAt.get(slot.slotRef) ?? null) !== null);
-    const wanted = [...new Set([...given, ...gaveUpSlots].map((slot) => slot.itemVersionId))];
+    const notKnown = timings.value.gaveUpMeansNotKnown ? gaveUpSlots : [];
+    const given = [...answered, ...notKnown];
+    const notEvidence = outcomes.value.length - given.length;
+    const wanted = [...new Set([...answered, ...gaveUpSlots].map((slot) => slot.itemVersionId))];
     const taxonomy = await this.taxonomyOf(wanted, context);
     if (!taxonomy.ok) return fail('SOURCE_UNAVAILABLE', `content could not be read: ${taxonomy.code}`);
     const byVersion = taxonomy.byVersion;
 
+    for (const slot of notKnown) respondedAt.set(slot.slotRef, gaveUpAt.get(slot.slotRef) as string);
     const withoutInstant = given.filter((slot) => (respondedAt.get(slot.slotRef) ?? null) === null).map((slot) => slot.slotRef);
     if (withoutInstant.length > 0) {
       return {
@@ -226,7 +231,7 @@ export class ScoredAttemptEvidenceSource implements MasteryEvidenceSource, Repor
         itemVersionRef: slot.itemVersionId,
         conceptIdentityId: tag.conceptIdentityId,
         taxonomyVersionId: tag.taxonomyVersionId,
-        outcome: slot.outcome,
+        outcome: slot.outcome === 'unattempted' ? 'incorrect' : slot.outcome,
         difficultyEstimate: tag.difficultyEstimate,
         occurredAt: respondedAt.get(slot.slotRef),
         scoredAt: attempt.scoredAt,

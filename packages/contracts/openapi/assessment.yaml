@@ -39,6 +39,7 @@ x-assessment-routes:
   - /v1/assessment/package-signing-key
   - /v1/assessment/attempts
   - /v1/assessment/practice-attempts
+  - /v1/assessment/practice-availability
   - /v1/assessment/practice-attempts/{attemptId}/package
   - /v1/assessment/attempts/{attemptId}
   - /v1/assessment/attempts/{attemptId}/practice-items
@@ -384,16 +385,45 @@ paths:
         '412': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
 
+  /v1/assessment/practice-availability:
+    get:
+      operationId: getPracticeAvailability
+      x-handler: GetPracticeAvailability
+      summary: How many questions there are to practise on the topics named
+      description: |
+        For the learner asking. `published` is how many published questions there are, `ready` how many a run would give now: the ones given to this learner in the last seven days are left out.
+        The totals count a question about two of the topics once. It names no question. A screen asks it before offering a topic, so that it offers none it cannot give.
+      tags: [attempts]
+      parameters:
+        - name: conceptIdentityIds
+          in: query
+          required: true
+          description: One to a hundred topic identifiers, separated by commas.
+          schema: { type: string, minLength: 1 }
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The counts, by topic and in all.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PracticeAvailability' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+
   /v1/assessment/attempts/{attemptId}/slots/{slotId}/check:
     post:
       operationId: checkSlot
       x-handler: CheckSlot
       summary: Check one answer of a practice run, which makes it final
       description: |
-        The learner's own practice run, in progress, with immediate feedback pinned. It writes one append-only row, and from then on the database refuses every `select`, `change`, `clear` and
+        A submitted practice run of the learner's own is read back the same way, whatever feedback it pinned, and nothing is written. Otherwise the run must be in progress with immediate feedback pinned. It writes one append-only row, and from then on the database refuses every `select`, `change`, `clear` and
         `skip` for that slot (`SLOT_ALREADY_CHECKED` in an ingest report); `visit`, `leave`, `flag` and `unflag` are still taken. It answers with the verdict, the answer that was judged and the
         right answer, which no other route serves (ADR-0066, amending ADR-0050). Checking with nothing answered gives `unattempted`: it is the explicit skip. Sending it again returns the same
-        answer and writes nothing. A mock is refused (`422 FEEDBACK_NOT_IMMEDIATE`), an attempt that is not in progress is refused (`412 ATTEMPT_NOT_IN_PROGRESS`), and another learner's run is not found.
+        answer and writes nothing. A mock, and a diagnostic still being sat, is refused (`422 FEEDBACK_NOT_IMMEDIATE`), an attempt that is neither in progress nor a submitted practice run is refused (`412 ATTEMPT_NOT_IN_PROGRESS`), and another learner's run is not found.
       tags: [attempts]
       parameters:
         - $ref: '#/components/parameters/AttemptId'
@@ -653,7 +683,7 @@ components:
 
     Attempt:
       type: object
-      required: [attemptId, formId, mode, state, sessionRef, shiftId, slotCount, selectionStrategy, durationMs, intervalCapMs, windowClosesAt, startedAt, deadline, serverNow, submission]
+      required: [attemptId, formId, mode, state, sessionRef, shiftId, slotCount, selectionStrategy, conceptIdentityIds, durationMs, intervalCapMs, windowClosesAt, startedAt, deadline, serverNow, submission]
       properties:
         attemptId: { type: string, format: uuid }
         formId: { type: [string, 'null'], format: uuid, description: Null for a practice run. }
@@ -663,6 +693,7 @@ components:
         shiftId: { type: [string, 'null'] }
         slotCount: { type: integer }
         selectionStrategy: { type: [string, 'null'], description: "The strategy a practice run pinned (filtered, targeted, spaced_review or breadth), null for anything else. `breadth` is the diagnostic, which is a fixed length and is refused when asked to grow." }
+        conceptIdentityIds: { type: array, items: { type: string, format: uuid }, description: "The topics a practice run was asked about; empty where it was not asked about topics." }
         durationMs: { type: [integer, 'null'], description: Null for an untimed attempt. }
         intervalCapMs: { type: integer, minimum: 1, description: The longest one visit-to-leave interval counts towards time on item. Pinned for this attempt; a device projects with this value and chooses none of its own. }
         windowClosesAt: { type: [string, 'null'], format: date-time }
@@ -790,6 +821,22 @@ components:
       required: [count]
       properties:
         count: { type: integer, minimum: 1 }
+
+    PracticeAvailability:
+      type: object
+      required: [topics, published, ready]
+      properties:
+        topics:
+          type: array
+          items:
+            type: object
+            required: [conceptIdentityId, published, ready]
+            properties:
+              conceptIdentityId: { type: string, format: uuid }
+              published: { type: integer, minimum: 0 }
+              ready: { type: integer, minimum: 0 }
+        published: { type: integer, minimum: 0 }
+        ready: { type: integer, minimum: 0 }
 
     SlotCheck:
       type: object

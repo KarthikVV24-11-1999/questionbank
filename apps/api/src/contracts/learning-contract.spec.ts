@@ -21,6 +21,7 @@ const routed = Object.values(SPEC.paths).flatMap((item) => Object.values(item).m
 
 /** What the learner reads and writes about themself: each is scoped to the caller's own learner. */
 const LEARNER_HANDLERS = [
+  'GetMissedQuestions',
   'CreateBookmark',
   'GetConceptEvidence',
   'GetConceptMap',
@@ -41,7 +42,7 @@ const LEARNER_HANDLERS = [
 ];
 /** What the system does on a learner's behalf, from the outbox or a seam, never from a request. */
 const SYSTEM_HANDLERS = ['GenerateDiagnosticReport', 'RecordMasteryEvidence'];
-const OPERATOR_HANDLERS = ['PublishMasteryRuleSet'];
+const OPERATOR_HANDLERS = ['ListTopicsShortOfQuestions', 'PublishMasteryRuleSet'];
 
 /**
  * A handler with a policy and no route is a decision, not an oversight: each is named here with the reason it has none, and an entry
@@ -49,6 +50,7 @@ const OPERATOR_HANDLERS = ['PublishMasteryRuleSet'];
  * an endpoint is invisible to it — so this is the other direction.
  */
 const UNROUTED: Record<string, string> = {
+  GetMissedQuestions: 'asked by assessment through the composition seam while it chooses a practice run; no screen lists what a learner got wrong from here',
   GenerateDiagnosticReport: 'run by the relay when a score lands, as the system; a learner never asks for a report to be built',
   RecordMasteryEvidence: 'run by the relay when a score lands, as the system; evidence is never posted by a client',
   PublishMasteryRuleSet: 'an admin action under step-up with no console to call it from; the rule set is published by operations',
@@ -56,7 +58,7 @@ const UNROUTED: Record<string, string> = {
 };
 
 describe('every Learning handler is routed or says why not', () => {
-  it('has exactly these twenty handlers, every policy readable', () => {
+  it('has exactly these twenty-two handlers, every policy readable', () => {
     expect(scan.unreadableDeclarations).toBe(0);
     expect([...POLICY_BY_NAME.keys()].sort()).toEqual([...LEARNER_HANDLERS, ...SYSTEM_HANDLERS, ...OPERATOR_HANDLERS].sort());
     expect(scan.declared).toHaveLength(POLICY_BY_NAME.size);
@@ -101,9 +103,9 @@ describe('INV-01 — who may reach what, for Learning', () => {
     }
   });
 
-  it('admits a learner, and only a learner, to exactly the seventeen learner handlers', () => {
+  it('admits a learner, and only a learner, to exactly the eighteen learner handlers', () => {
     for (const name of LEARNER_HANDLERS) expect(rolesOf(name), name).toEqual([ROLES.learner]);
-    expect([...POLICY_BY_NAME.keys()].filter((name) => rolesOf(name).includes(ROLES.learner)).sort()).toEqual(LEARNER_HANDLERS);
+    expect([...POLICY_BY_NAME.keys()].filter((name) => rolesOf(name).includes(ROLES.learner)).sort()).toEqual([...LEARNER_HANDLERS].sort());
   });
 
   it('keeps what counts as knowing something an admin\'s, under step-up, and the system\'s a system\'s', () => {
