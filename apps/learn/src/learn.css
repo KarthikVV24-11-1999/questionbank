@@ -649,3 +649,8 @@ h2 {
   flex: 0 1 auto;
   min-width: 0;
 }
+
+/* the chapters step: three columns of chapter names need the page's width, or each name wraps to three lines */
+.qb-page--wide {
+  max-width: 72rem;
+}

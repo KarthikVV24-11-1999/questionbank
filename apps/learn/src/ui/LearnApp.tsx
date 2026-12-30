@@ -64,7 +64,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
         <>
           {practice.header}
           <main aria-label="Your run" className="qb-page">
-            <PracticeResult result={snapshot.result} slots={slots} practice={practice} times={new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry.timeOnItemMs]))} stimuli={stimuli} />
+            <PracticeResult result={snapshot.result} slots={slots} practice={practice} times={new Map(snapshot.projection.slots.map((entry) => [entry.slot, entry.timeOnItemMs]))} gaveUp={new Set(snapshot.projection.slots.filter((entry) => entry.skipped).map((entry) => entry.slot))} stimuli={stimuli} />
             {back}
           </main>
         </>
@@ -89,7 +89,9 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
   // nothing is judged while the run is open: the starting check always, and a run the learner chose to check at the end
   const held = practice !== undefined && (measuring || (atEnd && nothingChecked));
   const finalHere = current !== null && (checked !== undefined || snapshot.locked.includes(current.slotId));
-  const unansweredAll = slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length;
+  // what was marked as not known is counted apart from what was passed over: it was answered, with "I don't know"
+  const gaveUp = slots.filter((slot) => answers.get(slot.slotId)?.answer == null && answers.get(slot.slotId)?.skipped === true && snapshot.checks[slot.slotId] === undefined).length;
+  const unansweredAll = slots.filter((slot) => answers.get(slot.slotId)?.answer == null && snapshot.checks[slot.slotId] === undefined).length - gaveUp;
 
   return (
     <div className="qb-sitting">
@@ -151,7 +153,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
               {held ? (
                 <>
                   {next === null ? (
-                    <SubmitControl label="Finish" onSubmit={() => void session.submit('manual')} unanswered={unansweredAll} main />
+                    <SubmitControl label="Finish" onSubmit={() => void session.submit('manual')} unanswered={unansweredAll} notKnown={gaveUp} main />
                   ) : (
                     <button type="button" className="qb-button--main" disabled={answers.get(current.slotId)?.answer == null} onClick={() => session.goTo(next.slotId)}>
                       Next question
@@ -231,7 +233,7 @@ export function LearnApp({ session, form, leaveHref, practice, run }: LearnAppPr
           />
           {practice?.grow === undefined ? null : <GrowControl grow={practice.grow} />}
           {practice !== undefined && (checked !== undefined || (held && next === null)) ? null : (
-            <SubmitControl label={snapshot.remainingMs === null ? 'Finish' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length} main={practice === undefined} />
+            <SubmitControl label={snapshot.remainingMs === null ? 'Finish' : 'Submit paper'} onSubmit={() => void session.submit('manual')} unanswered={slots.filter((slot) => answers.get(slot.slotId)?.answer == null).length - gaveUp} notKnown={gaveUp} main={practice === undefined} />
           )}
         </main>
       )}
@@ -255,7 +257,7 @@ function RunHeading({ practice, run, count }: { readonly practice: PracticeLinks
 }
 
 /** The one thing here that is the shell's own: whether the confirmation is open. It is not about the attempt. */
-function SubmitControl({ label, onSubmit, unanswered, main = false }: { readonly label: string; readonly onSubmit: () => void; readonly unanswered: number; readonly main?: boolean }): JSX.Element {
+function SubmitControl({ label, onSubmit, unanswered, notKnown = 0, main = false }: { readonly label: string; readonly onSubmit: () => void; readonly unanswered: number; readonly notKnown?: number; readonly main?: boolean }): JSX.Element {
   const [confirming, setConfirming] = useState(false);
   if (!confirming) {
     return (
@@ -267,7 +269,7 @@ function SubmitControl({ label, onSubmit, unanswered, main = false }: { readonly
   return (
     <div role="alertdialog" aria-label="Confirm submission" className="qb-confirm">
       <p>
-        Submit now?{unanswered > 0 ? ` ${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered.` : ''} You cannot change your answers afterwards.
+        Submit now?{unanswered > 0 ? ` ${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered.` : ''}{notKnown > 0 ? ` ${notKnown} you marked as not known.` : ''} You cannot change your answers afterwards.
       </p>
       <div>
         <button type="button" {...(main ? { className: 'qb-button--main' } : {})} onClick={onSubmit}>

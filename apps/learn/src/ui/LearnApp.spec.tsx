@@ -267,6 +267,14 @@ describe('submitting', () => {
     expect(screen.getByRole('alertdialog')).not.toHaveTextContent('not answered');
   });
 
+  it('counts what was marked as not known apart from what was passed over', async () => {
+    const { session } = sitting();
+    render(<LearnApp session={session} form={form} />);
+    act(() => session.skip(slotIds[0]));
+    await userEvent.click(screen.getByRole('button', { name: /submit paper/iu }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('2 questions are not answered. 1 you marked as not known.');
+  });
+
   it('shows the submission in progress while the answers are still being sent, and the result once it lands', async () => {
     const { session, transport, clock } = sitting();
     render(<LearnApp session={session} form={form} />);

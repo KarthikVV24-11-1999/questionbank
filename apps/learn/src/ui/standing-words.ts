@@ -6,15 +6,18 @@ import type { StandingDto } from '../api/learning-schemas.js';
  */
 export const STATE_WORDS = { weak: 'Needs work', developing: 'Getting there', strong: 'Strong' } as const;
 
-const answers = (count: number): string => `${count} ${count === 1 ? 'answer' : 'answers'}`;
-
 /** Which shape and colour a standing is drawn with (`theme.css`): the three stated states, and the two that are not a state, which are never drawn as one. */
 export function standingKind(standing: StandingDto): 'weak' | 'developing' | 'strong' | 'early' | 'none' {
   return standing.kind === 'asserted' ? standing.state : standing.kind === 'tentative' ? 'early' : 'none';
 }
 
-export function standingLine(standing: StandingDto, evidenceCount: number): string {
-  if (standing.kind === 'asserted') return `${STATE_WORDS[standing.state]}, from ${answers(evidenceCount)}`;
-  if (standing.kind === 'tentative') return `Not enough answers yet: ${evidenceCount} of ${standing.answersNeeded} answers needed to be sure`;
+/** What is known of a topic, said on its row: the answers that were right, and either the state they make or how many more it takes to be sure. */
+export function standingLine(standing: StandingDto, evidenceCount: number, wrongCount: number): string {
+  const right = `${evidenceCount - wrongCount} of ${evidenceCount} right`;
+  if (standing.kind === 'asserted') return `${STATE_WORDS[standing.state]} · ${right}`;
+  if (standing.kind === 'tentative') {
+    const more = standing.answersNeeded - evidenceCount;
+    return `${right} · ${more > 0 ? `${more} more ${more === 1 ? 'answer' : 'answers'}` : 'more answers'} to be sure`;
+  }
   return 'Not started';
 }

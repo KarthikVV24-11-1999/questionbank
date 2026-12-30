@@ -70,7 +70,7 @@ export class IdentityController {
 
   @Post('/v1/identity/password/recovery')
   async requestRecovery(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
-    await this.run(response, headers, this.handlers.requestPasswordRecovery, { email: field(body, 'email') }, 202, 'anonymous', { route: 'recovery', action: 'recovery', subject: { text: field(body, 'email') } }, ip);
+    await this.run(response, headers, this.handlers.requestPasswordRecovery, { email: field(body, 'email'), from: field(body, 'from') }, 202, 'anonymous', { route: 'recovery', action: 'recovery', subject: { text: field(body, 'email') } }, ip);
   }
 
   @Post('/v1/identity/password/reset')

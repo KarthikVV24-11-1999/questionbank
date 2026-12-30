@@ -125,6 +125,30 @@ export class ScoredAttemptEvidenceSource implements MasteryEvidenceSource, Repor
     return { ok: true, value: { learnerRef: timings.value.learnerRef, slots: Object.freeze(slots) } };
   }
 
+  /** The topics of the questions of the learner's own attempt that scoring found no answer to. An attempt that is not the learner's has none to give. */
+  async unansweredSlotsForAttempt(learnerRef: string, attemptId: string) {
+    const context = { principal: SYSTEM, correlationId: `learning-unanswered:${attemptId}` };
+    const unavailable = (what: string, code: string) => ({ ok: false as const, error: applicationError('Unavailable', 'SOURCE_UNAVAILABLE', `${what} could not be read: ${code}`) });
+    const timings = await this.deps.assessment.responseTimings.handle({ attemptId }, context);
+    if (!timings.ok) return unavailable('assessment', timings.error.code);
+    if (timings.value.learnerRef !== learnerRef) return { ok: true as const, value: Object.freeze([]) };
+    const outcomes = await this.deps.scoring.outcomesForAttempt.handle({ attemptId }, context);
+    if (!outcomes.ok) return unavailable('scoring', outcomes.error.code);
+    const unanswered = outcomes.value.filter((slot) => slot.outcome === 'unattempted');
+    if (unanswered.length === 0) return { ok: true as const, value: Object.freeze([]) };
+    const taxonomy = await this.taxonomyOf([...new Set(unanswered.map((slot) => slot.itemVersionId))], context);
+    if (!taxonomy.ok) return unavailable('content', taxonomy.code);
+    return {
+      ok: true as const,
+      value: Object.freeze(
+        unanswered.flatMap((slot) => {
+          const tag = taxonomy.byVersion.get(slot.itemVersionId);
+          return tag === undefined ? [] : [Object.freeze({ slotRef: slot.slotRef, conceptIdentityId: tag.conceptIdentityId, taxonomyVersionId: tag.taxonomyVersionId })];
+        }),
+      ),
+    };
+  }
+
   /**
    * The responses of the learner's own attempt with the time each took (M7-46): scoring says which were given and how they came out, assessment says how long the
    * response log counted and what it lost, content says what each is about and how hard it was authored to be. An attempt that is not the learner's is `NotFound`, the

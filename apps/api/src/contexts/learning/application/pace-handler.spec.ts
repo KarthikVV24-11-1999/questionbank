@@ -15,8 +15,10 @@ const context = (roles = ['learner']) => ({ principal: { kind: 'human' as const,
 
 const slot = (taxonomyVersionId: string, timeOnItemMs: number): PaceSlot => ({ slotRef: `s-${taxonomyVersionId.slice(-1)}`, conceptIdentityId: randomUUID(), taxonomyVersionId, difficultyEstimate: 'moderate', outcome: 'correct', timeOnItemMs, discardedMs: 0, unclosedVisits: 0 });
 
+const UNANSWERED = [{ slotRef: 's-none', conceptIdentityId: randomUUID(), taxonomyVersionId: TAX_A }];
+
 function handler(slots: readonly PaceSlot[], thresholds: Record<string, unknown> = { [TAX_A]: PLATFORM_THRESHOLDS_V2, [TAX_B]: PLATFORM_THRESHOLDS_V2 }, asked: string[] = []) {
-  const source: PaceSlotSource = { paceSlotsForAttempt: async (learner, attempt) => { asked.push(`${learner}:${attempt}`); return ok(slots); } };
+  const source: PaceSlotSource = { paceSlotsForAttempt: async (learner, attempt) => { asked.push(`${learner}:${attempt}`); return ok(slots); }, unansweredSlotsForAttempt: async () => ok(UNANSWERED) };
   const ruleSets = {
     currentFor: async (taxonomy: string) => ok({ ruleSetId: `rs-${taxonomy.slice(-1)}`, taxonomyVersionId: taxonomy, versionNo: 1, thresholds: thresholds[taxonomy], thresholdsHash: `h-${taxonomy.slice(-1)}` }),
   } as unknown as MasteryRuleSetRepository;
@@ -64,8 +66,14 @@ describe('GetPaceAnalytics (M7-46)', () => {
     expect(result.ok === false && result.error).toMatchObject({ kind: 'PreconditionFailed', code: 'PACE_NOT_PUBLISHED' });
   });
 
+  it('says which topic each question with no answer was on, and analyses nothing about them', async () => {
+    const result = await handler([]).handle({ attemptId: ATTEMPT }, context());
+    expect(result.ok && result.value.unanswered).toEqual(UNANSWERED);
+    expect(result.ok && result.value.slots).toEqual([]);
+  });
+
   it('passes on the source\'s refusal as it is', async () => {
-    const source: PaceSlotSource = { paceSlotsForAttempt: async () => err(applicationError('NotFound', 'ATTEMPT_NOT_FOUND', 'no')) };
+    const source: PaceSlotSource = { paceSlotsForAttempt: async () => err(applicationError('NotFound', 'ATTEMPT_NOT_FOUND', 'no')), unansweredSlotsForAttempt: async () => ok([]) };
     const result = await new GetPaceAnalyticsHandler({ slots: source, ruleSets: {} as never }).handle({ attemptId: ATTEMPT }, context());
     expect(result.ok === false && result.error.code).toBe('ATTEMPT_NOT_FOUND');
   });

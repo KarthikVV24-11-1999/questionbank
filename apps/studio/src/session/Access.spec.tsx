@@ -74,6 +74,17 @@ describe('who may open the Studio', () => {
     expect(screen.getByRole('heading', { name: 'Sign in to the Studio' })).toBeInTheDocument();
   });
 
+  it('opens a link to choose a new password as that, changes it, and takes the code out of the address', async () => {
+    window.history.replaceState(null, '', '/#reset=abcdefgh12345678');
+    const { api, calls } = memoryStaff({ me: null });
+    render(<Access api={api}>{() => null}</Access>);
+    await userEvent.type(await screen.findByLabelText(/New password/u), 'a long new password');
+    await userEvent.click(screen.getByRole('button', { name: 'Change my password' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Your password is changed.');
+    expect(calls).toContain('resetPassword abcdefgh12345678 a long new password');
+    expect(window.location.hash).toBe('');
+  });
+
   it('puts the address back to the front when a person signs out, so the next one does not start on their page', async () => {
     window.history.replaceState(null, '', '/people');
     const { api } = memoryStaff({ me: ME(['admin']) });

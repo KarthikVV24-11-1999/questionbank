@@ -97,7 +97,7 @@ describe('the concept map over HTTP (M8-28)', () => {
     // a state with too few answers behind it is not asserted: it has no state field to read
     const optics = view.concepts.find((c: any) => c.name === 'Optics');
     expect(optics.standing).toEqual({ kind: 'tentative', leaning: 'developing', answersNeeded: 8 });
-    expect(Object.keys(view.concepts[0]).sort()).toEqual(['conceptIdentityId', 'evidenceCount', 'inDeclaredScope', 'lastEvidenceAt', 'name', 'path', 'standing']);
+    expect(Object.keys(view.concepts[0]).sort()).toEqual(['conceptIdentityId', 'evidenceCount', 'inDeclaredScope', 'lastEvidenceAt', 'name', 'path', 'standing', 'wrongCount']);
   });
 
   it('reads at the instant of the call: the same stored states, a year on, say the strong one has slipped', async () => {

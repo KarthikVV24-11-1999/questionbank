@@ -190,17 +190,19 @@ export class RequestPasswordRecoveryHandler {
   readonly name = 'RequestPasswordRecovery';
   readonly policy = REQUEST_PASSWORD_RECOVERY_POLICY;
 
-  constructor(private readonly deps: Common & { readonly oneTime: OneTimeTokenStore; readonly mail: MailPort; readonly mailFailed?: MailFailureReport; readonly publicUrl?: string | undefined }) {}
+  constructor(private readonly deps: Common & { readonly oneTime: OneTimeTokenStore; readonly mail: MailPort; readonly mailFailed?: MailFailureReport; readonly publicUrl?: string | undefined; readonly studioUrl?: string | undefined }) {}
 
   /** Always answers `accepted`. A known address gets a single-use token that replaces any earlier one; an unknown one gets the same work and no message. */
-  async handle(command: { readonly email: unknown }, context: ApplicationContext): Promise<Result<{ readonly accepted: true }, ApplicationError>> {
+  async handle(command: { readonly email: unknown; readonly from?: unknown }, context: ApplicationContext): Promise<Result<{ readonly accepted: true }, ApplicationError>> {
     const permitted = authorize(this.policy, context);
     if (!permitted.ok) return err(permitted.error);
     const email = normalizeEmail(command.email);
     const found = email.ok ? await this.deps.users.findByEmail(email.value) : null;
     const now = this.deps.clock.now();
     if (found !== null && found.user.disabledAt === null) {
-      await issueAndMail(this.deps, found.user, 'password_recovery', now, { report: this.deps.mailFailed, correlationId: context.correlationId });
+      // the link opens where it was asked from, and "where" is one of the two addresses this service is set up with: nothing a caller sends is ever put in a message
+      const publicUrl = command.from === 'studio' ? (this.deps.studioUrl ?? this.deps.publicUrl) : this.deps.publicUrl;
+      await issueAndMail({ ...this.deps, publicUrl }, found.user, 'password_recovery', now, { report: this.deps.mailFailed, correlationId: context.correlationId });
     } else {
       // the token that would have been drawn and hashed
       this.deps.tokens.hashToken(this.deps.tokens.newToken());

@@ -219,7 +219,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     });
     const topic = await timed('read the first topic to work on', async () => {
       await page.goto(`${BASE}/`);
-      await page.getByText('This is the topic you are weakest on').waitFor({ timeout: WAIT });
+      await page.getByText(/^(You got \d+ of \d+ wrong on this|We have only one answer from you on this|You got all \d+ right)/u).waitFor({ timeout: WAIT });
       return (await page.getByRole('heading', { level: 2 }).first().innerText()).trim();
     });
     expect(topic.length, 'the topic has no name').toBeGreaterThan(0);

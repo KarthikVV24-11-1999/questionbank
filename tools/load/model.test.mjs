@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readMetrics } from './load.mjs';
-import { BETA, BLOCKED, BUDGETS, MIN_SAMPLES, SOAK, seeableLeakBytes, TARGETS, derive, judge, median, operationsIn, percentile, relayGap, soakVerdict, stampedeVerdict, summarise } from './model.mjs';
+import { BETA, BLOCKED, BUDGETS, MIN_SAMPLES, SOAK, breachLines, combineRuns, worthRepeating, seeableLeakBytes, TARGETS, derive, judge, median, operationsIn, percentile, relayGap, soakVerdict, stampedeVerdict, summarise } from './model.mjs';
 
 const ok = (ms) => ({ status: 200, ms });
 const stream = (name, ms, count = 120) => [name, summarise(Array.from({ length: count }, () => ok(ms)))];
@@ -285,3 +285,34 @@ describe('what a soak could have seen', () => {
   });
 });
 
+
+describe('a slow minute on the runner: three runs and the middle one', () => {
+  const run = (p95, extra = {}) => Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { count: 200, ok: 200, failures: {}, p50: 10, p95: 10, p99: 20, max: 30, ...(name === 'signIn' ? { p95, ...extra } : {}) }]));
+  const over = BUDGETS.signIn.ms + 1;
+  const fine = BUDGETS.signIn.ms - 1;
+  const signIn = (runs) => judge(combineRuns(runs)).rows.find((row) => row.name === 'signIn');
+
+  it('passes a breach seen once in three and fails one seen twice, with the budget unmoved', () => {
+    assert.equal(signIn([run(over), run(fine), run(fine)]).fails, false);
+    assert.equal(signIn([run(over), run(fine), run(over)]).fails, true);
+    assert.equal(signIn([run(over), run(over), run(over)]).budget.ms, BUDGETS.signIn.ms);
+  });
+
+  it('counts a failed operation from whichever run had it, and does not repeat a run for one', () => {
+    assert.equal(signIn([run(fine), run(fine, { ok: 199, failures: { 500: 1 } }), run(fine)]).fails, true);
+    assert.equal(worthRepeating(judge(run(over))), true);
+    assert.equal(worthRepeating(judge(run(over, { ok: 199, failures: { 500: 1 } }))), false);
+    assert.equal(worthRepeating(judge(run(fine))), false);
+  });
+
+  it('does not gate a stream because three runs of too few samples add up to enough', () => {
+    const few = { ok: MIN_SAMPLES - 1, count: MIN_SAMPLES - 1 };
+    assert.equal(signIn([run(over, few), run(over, few), run(over, few)]).under, true);
+  });
+
+  it('says which row breached on a line of its own, with its figures', () => {
+    const [line, ...others] = breachLines(judge(run(over)));
+    assert.deepEqual(others, []);
+    assert.match(line, new RegExp(`^BREACH signIn .*p95 ${over} ms is over the runner's budget of ${BUDGETS.signIn.ms} ms; samples 200/200`, 'u'));
+  });
+});

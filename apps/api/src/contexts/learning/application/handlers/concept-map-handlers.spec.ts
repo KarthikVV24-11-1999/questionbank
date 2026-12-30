@@ -68,6 +68,7 @@ function rig(options: { profile?: LearnerProfile | null; evidence?: Map<string, 
   const refuse = { fail: null as ReturnType<typeof applicationError> | null, names: null as ReturnType<typeof applicationError> | null, syllabus: null as ReturnType<typeof applicationError> | null, rules: null as ReturnType<typeof applicationError> | null };
   const profiles: LearnerProfileStore = { find: async () => ok(options.profile === undefined ? profile() : options.profile), save: async () => err(applicationError('Unavailable', 'X', 'x')) };
   const concepts: ConceptMapStore = {
+    wrongAnswers: async () => ok(new Map([[stored.conceptStates[0]?.conceptIdentityId ?? '', 2]])),
     answeredSince: async (_learner, _taxonomy, since) => {
       calls.since.push(since);
       return ok(12);

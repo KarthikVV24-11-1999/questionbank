@@ -58,7 +58,7 @@ export function TopicScreen({
         <>
           {view.concept.path.length === 0 ? null : <p aria-label="Where it sits in the syllabus">{view.concept.path.join(SEPARATOR)}</p>}
           <p className="qb-standing" data-state={standingKind(view.standing)}>
-            {standingLine(view.standing, view.evidenceCount)}
+            {standingLine(view.standing, view.evidenceCount, view.wrongCount)}
           </p>
           <PractiseButton main conceptIdentityId={conceptIdentityId} topicName={view.concept.name} label="Practise this topic" source="self" exam={loaded.status === 'loaded' ? loaded.value.exam : null} assessment={assessment} context={context} onOpen={onOpen} />
           <h2>Questions you answered</h2>

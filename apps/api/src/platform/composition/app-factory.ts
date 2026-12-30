@@ -306,6 +306,7 @@ export async function createApplication(
     ...(overrides.breached === undefined ? {} : { breached: overrides.breached }),
     mail: overrides.mail ?? defaultMail({ nodeEnv: config.nodeEnv, directory: join(config.mediaStorageRoot, '..', 'mail'), now: clock.now.bind(clock), toFiles: config.mailToFiles, ...(config.mailSes === undefined ? {} : { ses: config.mailSes }) }),
     ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }),
+    ...(config.studioUrl === undefined ? {} : { studioUrl: config.studioUrl }),
   });
   const rootImports = [identityModule, AnalyticsModule.register({ edge: analyticsEdge, principals }), contentModule, curriculumModule, scoringModule, generationModule, assessmentModule, learningModule, MetricsModule.register(metrics.registry), HealthModule.register(pool)];
   // The pool this factory itself built is this factory's to close — a pool

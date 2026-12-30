@@ -55,6 +55,7 @@ export const conceptPaceSchema = z.object({
 export const paceAnalyticsSchema = z.object({
   attemptId: z.string(),
   slots: z.array(slotPaceSchema),
+  unanswered: z.array(z.object({ slotRef: z.string(), conceptIdentityId: z.string(), taxonomyVersionId: z.string() })),
   concepts: z.array(conceptPaceSchema),
   ruleSets: z.array(z.object({ taxonomyVersionId: z.string(), ruleSetId: z.string(), thresholdsHash: z.string() })),
 });
@@ -108,6 +109,7 @@ export const mappedConceptSchema = z.object({
   path: z.array(z.string()),
   standing: standingSchema,
   evidenceCount: z.number().int().min(0),
+  wrongCount: z.number().int().min(0),
   lastEvidenceAt: z.string().nullable(),
   inDeclaredScope: z.boolean().nullable(),
 });
@@ -127,6 +129,7 @@ export const conceptEvidenceSchema = z.object({
   concept: namedConceptSchema,
   standing: standingSchema,
   evidenceCount: z.number().int().min(0),
+  wrongCount: z.number().int().min(0),
   lastEvidenceAt: z.string().nullable(),
   asOf: z.string(),
   responses: z.array(z.object({ evidenceId: z.string(), attemptRef: z.string(), slotRef: z.string(), occurredAt: z.string(), outcome: z.enum(['correct', 'incorrect']), difficultyEstimate: z.string() })),

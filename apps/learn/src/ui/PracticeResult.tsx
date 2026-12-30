@@ -65,7 +65,7 @@ function ResultRow({ slot, topic, outcome, timeOnItemMs, stimulus, practice }: {
   );
 }
 
-export function PracticeResult({ result, slots, practice, times = new Map(), stimuli = new Map() }: { readonly result: ResultDto; readonly slots: readonly SittableSlot[]; readonly practice: PracticeLinks; readonly times?: ReadonlyMap<string, number>; readonly stimuli?: ReadonlyMap<string, unknown> }): JSX.Element {
+export function PracticeResult({ result, slots, practice, times = new Map(), stimuli = new Map(), gaveUp = new Set() }: { readonly result: ResultDto; readonly slots: readonly SittableSlot[]; readonly practice: PracticeLinks; readonly times?: ReadonlyMap<string, number>; readonly gaveUp?: ReadonlySet<string>; readonly stimuli?: ReadonlyMap<string, unknown> }): JSX.Element {
   const outcomes = new Map((result.score?.itemOutcomes ?? []).map((outcome) => [outcome.slotId, outcome.correctness]));
   const right = [...outcomes.values()].filter((correctness) => correctness === 'correct').length;
   const review = useRemote(() => practice.review());
@@ -79,7 +79,8 @@ export function PracticeResult({ result, slots, practice, times = new Map(), sti
       <ol aria-label="How each question went" className="qb-rows">
         {slots.map((slot) => {
           const topic = review.status === 'loaded' ? review.value.topicOf.get(slot.slotId) : undefined;
-          const outcome = how(outcomes.get(slot.slotId) ?? 'unattempted');
+          const correctness = outcomes.get(slot.slotId) ?? 'unattempted';
+          const outcome = correctness === 'unattempted' && gaveUp.has(slot.slotId) ? { words: 'You didn’t know this one', kind: 'other' } : how(correctness);
           return <ResultRow key={slot.slotId} slot={slot} topic={topic} outcome={outcome} timeOnItemMs={times.get(slot.slotId) ?? 0} stimulus={slot.stimulusVersionId === undefined ? undefined : stimuli.get(slot.stimulusVersionId)} practice={practice} />;
         })}
       </ol>

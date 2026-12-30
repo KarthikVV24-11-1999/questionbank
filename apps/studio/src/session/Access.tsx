@@ -21,7 +21,12 @@ type State =
 
 export const NO_STAFF_ROLE = 'You are signed in, but this account has no role in the Studio. Ask an administrator to give you one.';
 
+/** The code of a link to choose a new password, from the part of the address after `#`, which a browser sends to no server. */
+const resetCodeOf = (hash: string): string | null => /^#reset=([A-Za-z0-9_-]{8,256})$/u.exec(hash)?.[1] ?? null;
+
 export function Access({ api, children }: AccessProps): JSX.Element {
+  const [code, setCode] = useState(() => resetCodeOf(window.location.hash));
+  const [changed, setChanged] = useState(false);
   const [state, setState] = useState<State>({ kind: 'opening' });
   const [tries, setTries] = useState(0);
   const [signedInHere, setSignedInHere] = useState(false);
@@ -49,6 +54,16 @@ export function Access({ api, children }: AccessProps): JSX.Element {
     );
   }, [api]);
 
+  if (code !== null) {
+    const leave = (done: boolean): void => {
+      window.history.replaceState(null, '', '/');
+      setChanged(done);
+      setCode(null);
+      setState({ kind: 'opening' });
+      setTries(tries + 1);
+    };
+    return <NewPassword api={api} code={code} onDone={() => leave(true)} onBack={() => leave(false)} />;
+  }
   if (state.kind === 'opening') return <p role="status">Opening the Studio…</p>;
   if (state.kind === 'failed') {
     return (
@@ -60,7 +75,7 @@ export function Access({ api, children }: AccessProps): JSX.Element {
       </main>
     );
   }
-  if (state.kind === 'out') return <SignIn api={api} onSignedIn={() => { setSignedInHere(true); setState({ kind: 'opening' }); setTries(tries + 1); }} />;
+  if (state.kind === 'out') return <SignIn api={api} changed={changed} onSignedIn={() => { setSignedInHere(true); setState({ kind: 'opening' }); setTries(tries + 1); }} />;
   if (!state.me.roles.some((role) => (STAFF_ROLES as readonly string[]).includes(role))) {
     return (
       <main className="qb-studio-access">
@@ -74,7 +89,7 @@ export function Access({ api, children }: AccessProps): JSX.Element {
   return <>{children(state.me, signOut, signedInHere)}</>;
 }
 
-function SignIn({ api, onSignedIn }: { readonly api: StaffApi; readonly onSignedIn: () => void }): JSX.Element {
+function SignIn({ api, changed, onSignedIn }: { readonly api: StaffApi; readonly changed: boolean; readonly onSignedIn: () => void }): JSX.Element {
   const emailId = useId();
   const passwordId = useId();
   const [email, setEmail] = useState('');
@@ -105,6 +120,7 @@ function SignIn({ api, onSignedIn }: { readonly api: StaffApi; readonly onSigned
   return (
     <main className="qb-studio-access">
       <h1>Sign in to the Studio</h1>
+      {changed ? <p role="status">Your password is changed. Sign in with the new one.</p> : null}
       <form onSubmit={submit}>
         <label htmlFor={emailId}>Email</label>
         <input id={emailId} type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -157,6 +173,41 @@ function Recovery({ api, onBack }: { readonly api: StaffApi; readonly onBack: ()
         {problem === null ? null : <p role="alert">{problem}</p>}
         <button type="submit" className="qb-button--main" disabled={busy}>
           Send the link
+        </button>
+      </form>
+      <button type="button" className="qb-button--quiet" onClick={onBack}>
+        Back to sign in
+      </button>
+    </main>
+  );
+}
+
+function NewPassword({ api, code, onDone, onBack }: { readonly api: StaffApi; readonly code: string; readonly onDone: () => void; readonly onBack: () => void }): JSX.Element {
+  const passwordId = useId();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    api.resetPassword(code, password).then(onDone, (error: unknown) => {
+      setBusy(false);
+      setProblem(error instanceof Error ? error.message : 'Your password could not be changed.');
+    });
+  };
+
+  return (
+    <main className="qb-studio-access">
+      <h1>Choose a new password</h1>
+      <form onSubmit={submit}>
+        <label htmlFor={passwordId}>New password, at least 12 characters</label>
+        <input id={passwordId} type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
+        {problem === null ? null : <p role="alert">{problem}</p>}
+        <button type="submit" className="qb-button--main" disabled={busy}>
+          Change my password
         </button>
       </form>
       <button type="button" className="qb-button--quiet" onClick={onBack}>

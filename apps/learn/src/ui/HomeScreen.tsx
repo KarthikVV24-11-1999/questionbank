@@ -17,28 +17,27 @@ const WHY = {
 } as const;
 
 /**
- * Why the weakest topic is the one to work on, said as sure as the map is (M8-37, D117). The map says a standing with too few answers is *too early to say*; this screen used to call the same topic "the topic you are weakest on",
- * so the two disagreed about how sure the product was. The sentence is chosen by the standing's own kind: stated plainly only when the standing is asserted, and otherwise as what it is, a starting point from the answers so far. A topic whose
- * standing could not be read is hedged the same way, because not knowing is not a reason to sound sure.
+ * Why the topic is the one to work on, said as what is known of it (M8-37, D117): the answers got wrong, or how few there are. It claims no more than that, so it can never be surer than the map,
+ * which calls a topic by a state only when enough answers are behind it.
  */
-function weakestBecause(standing: StandingDto | null): string {
-  switch (standing?.kind) {
-    case 'asserted':
-      return 'This is the topic you are weakest on.';
-    case 'tentative':
-    case 'unassessed':
-    case undefined:
-      return 'This is the topic you are weakest on so far. You have not answered enough on it yet for us to be sure.';
-  }
+function weakestBecause(topic: Known | null): string {
+  if (topic === null || topic.evidenceCount === 0) return 'This is a topic to work on next.';
+  const { evidenceCount, wrongCount, standing } = topic;
+  const unsure = standing.kind === 'asserted' ? '' : ' That is not enough yet for us to be sure.';
+  if (wrongCount > 0) return `You got ${wrongCount} of ${evidenceCount} wrong on this.${unsure}`;
+  if (evidenceCount === 1) return 'We have only one answer from you on this.';
+  return `You got all ${evidenceCount} right on this so far.${unsure}`;
 }
+
+type Known = { readonly standing: StandingDto; readonly evidenceCount: number; readonly wrongCount: number };
 
 interface Home {
   /** `null` where the profile could not be read: the invitation to say who you are is never why a learner cannot get on. */
   readonly profile: LearnerProfileDto | null;
   readonly pins: ExamPins | null;
   readonly action: NextAction;
-  /** How the topic the action is about stands now, where the action is the weakest topic; `null` where it is another action, or the map could not be read. */
-  readonly standing: StandingDto | null;
+  /** What is known of the topic the action is about; `null` where the action is not about a topic, or the map could not be read. */
+  readonly known: Known | null;
   readonly names: TopicNames;
   /** What the learner has done so far; `null` where it could not be read. */
   readonly summary: { readonly answeredThisWeek: number; readonly chaptersStarted: number; readonly chapters: number } | null;
@@ -53,11 +52,11 @@ async function loadHome(learning: LearningApi, availability: AssessmentApi['getP
   const names = asked.length === 0 ? NO_NAMES : await nameTopicsSoftly(learning, asked);
   // the weakest topic is said as sure as the map is, so the map is asked how it stands; the invitation and every other action need no more than they have
   const map = await learning.getConceptMap().catch(() => null);
-  const standing = map?.concepts.find((topic) => action.kind === 'practise' && topic.conceptIdentityId === action.conceptIdentityId)?.standing ?? null;
+  const known = map?.concepts.find((topic) => action.kind === 'practise' && topic.conceptIdentityId === action.conceptIdentityId) ?? null;
   const answered = new Set(map?.concepts.map((topic) => topic.conceptIdentityId) ?? []);
   const chapters = map?.syllabus.flatMap((subject) => subject.chapters) ?? [];
   const summary = map === null ? null : { answeredThisWeek: map.answeredThisWeek, chaptersStarted: chapters.filter((chapter) => chapter.conceptIdentityIds.some((id) => answered.has(id))).length, chapters: chapters.length };
-  return { profile, pins, action, standing, names, summary };
+  return { profile, pins, action, known, names, summary };
 }
 
 function Action({ home, learning, assessment, context, onOpen }: { readonly home: Home; readonly learning: LearningApi; readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
@@ -68,7 +67,7 @@ function Action({ home, learning, assessment, context, onOpen }: { readonly home
       <>
         <h2>{topicName(names, action.conceptIdentityId)}</h2>
         {place === '' ? null : <p aria-label="Where it sits in the syllabus">{place}</p>}
-        <p>{action.waiting !== undefined ? 'This is the next topic that needs work and has questions for you.' : action.why === 'weakest' ? weakestBecause(home.standing) : WHY[action.why]}</p>
+        <p>{action.waiting !== undefined ? 'This is the next topic that needs work and has questions for you.' : action.why === 'weakest' ? weakestBecause(home.known) : WHY[action.why]}</p>
         {action.ready !== null && action.ready < PRACTICE_RUN_SIZE ? <p>{`Only ${action.ready} ${action.ready === 1 ? 'question is' : 'questions are'} ready on it, so it will be a short run.`}</p> : null}
         <PractiseButton
           main

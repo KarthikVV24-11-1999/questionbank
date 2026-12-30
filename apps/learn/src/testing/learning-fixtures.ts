@@ -47,6 +47,7 @@ export const report = (overrides: Partial<DiagnosticReportDto> = {}): Diagnostic
 export const pace = (overrides: Partial<PaceAnalyticsDto> = {}): PaceAnalyticsDto => ({
   attemptId: 'att-1',
   slots: [],
+  unanswered: [],
   concepts: [{ conceptIdentityId: concept(1), taxonomyVersionId: TAXONOMY, slowCorrect: 1, slowWrong: 2, fastCorrect: 3, fastWrong: 4, unknownCorrect: 5, unknownWrong: 6 }],
   ruleSets: [],
   ...overrides,
@@ -64,7 +65,7 @@ export const TOPICS: readonly NamedConceptDto[] = [
 
 export const mapped = (n: number, standing: MappedConceptDto['standing'], overrides: Partial<MappedConceptDto> = {}): MappedConceptDto => {
   const topic = TOPICS.find((t) => t.conceptIdentityId === concept(n)) as NamedConceptDto;
-  return { conceptIdentityId: topic.conceptIdentityId, name: topic.name, path: [...topic.path], standing, evidenceCount: 8, lastEvidenceAt: '2026-11-01T09:30:00.000Z', inDeclaredScope: null, ...overrides };
+  return { conceptIdentityId: topic.conceptIdentityId, name: topic.name, path: [...topic.path], standing, evidenceCount: 8, wrongCount: 0, lastEvidenceAt: '2026-11-01T09:30:00.000Z', inDeclaredScope: null, ...overrides };
 };
 
 export const conceptMap = (concepts: MappedConceptDto[], overrides: Partial<ConceptMapDto> = {}): ConceptMapDto => ({ asOf: '2026-11-04T09:00:00.000Z', answeredThisWeek: 0, syllabus: [], concepts, assessedCount: concepts.length, unassessedCount: 5, ...overrides });
@@ -76,6 +77,7 @@ export const evidence = (n: number, total: number, offset = 0, limit = 20, stand
     concept: topic,
     standing,
     evidenceCount: total,
+    wrongCount: Math.floor(total / 2),
     lastEvidenceAt: '2026-11-01T09:30:00.000Z',
     asOf: '2026-11-04T09:00:00.000Z',
     responses: Array.from({ length: shown }, (_, i) => ({ evidenceId: `ev-${offset + i}`, attemptRef: `at-${(offset + i) % 3}`, slotRef: `slot-${offset + i}`, occurredAt: new Date(Date.UTC(2026, 10, 1, 9, 59 - (offset + i))).toISOString(), outcome: (offset + i) % 2 === 0 ? ('correct' as const) : ('incorrect' as const), difficultyEstimate: 'moderate' })),

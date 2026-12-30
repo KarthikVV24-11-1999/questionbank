@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await database.pool.query('DELETE FROM learning.learner_profile');
-  await database.pool.query('TRUNCATE learning.transition_revocation, learning.evidence_correction, learning.error_entry, learning.mastery_transition_evidence, learning.mastery_transition, learning.concept_state');
+  await database.pool.query('TRUNCATE learning.mastery_evidence, learning.transition_revocation, learning.evidence_correction, learning.error_entry, learning.mastery_transition_evidence, learning.mastery_transition, learning.concept_state');
 });
 
 async function state(learner: string, n: number, mastery: string, confidence: number, taxonomy = TAXONOMY): Promise<void> {
@@ -41,8 +41,32 @@ async function state(learner: string, n: number, mastery: string, confidence: nu
   );
 }
 
+/** One answer of the learner's on a concept, on the given day of the month. */
+async function answered(learner: string, n: number, outcome: 'correct' | 'incorrect', day: number): Promise<void> {
+  const at = `2026-10-${String(day).padStart(2, '0')}T10:00:00.000Z`;
+  await database.pool.query(
+    `INSERT INTO learning.mastery_evidence (evidence_id, learner_ref, attempt_ref, slot_ref, item_version_ref, concept_identity_id, taxonomy_version_id, outcome, difficulty_estimate, occurred_at, scored_at, recorded_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'moderate', $9, $9, $9)`,
+    [randomUUID(), learner, randomUUID(), randomUUID(), randomUUID(), concept(n), TAXONOMY, outcome, at],
+  );
+}
+
 describe('SuggestRemediationConcepts', () => {
-  it('offers weak concepts before developing ones, least confident first, and no strong or unassessed one', async () => {
+  it('offers what was got wrong most before what little is known about, whatever the state or the confidence says', async () => {
+    await state(LEARNER, 1, 'developing', 0.05);
+    await state(LEARNER, 2, 'developing', 0.6);
+    await state(LEARNER, 3, 'weak', 0.7);
+    await answered(LEARNER, 1, 'correct', 3);
+    await answered(LEARNER, 2, 'correct', 1);
+    await answered(LEARNER, 2, 'incorrect', 2);
+    await answered(LEARNER, 3, 'incorrect', 1);
+    const { remediationConcepts } = learningForAssessment({ pool: database.pool });
+    const answer = expectValue(await remediationConcepts.handle({ taxonomyVersionId: TAXONOMY }, asLearner(LEARNER)));
+    expect(answer.conceptIdentityIds).toEqual([concept(3), concept(2), concept(1)]);
+    expect(expectValue(await remediationConcepts.handle({ taxonomyVersionId: TAXONOMY, limit: 1 }, asLearner(LEARNER))).conceptIdentityIds).toEqual([concept(3)]);
+  });
+
+  it('breaks a tie by confidence, least first, and offers no strong or unassessed concept', async () => {
     await state(LEARNER, 1, 'developing', 0.3);
     await state(LEARNER, 2, 'weak', 0.6);
     await state(LEARNER, 3, 'weak', 0.2);
@@ -50,7 +74,7 @@ describe('SuggestRemediationConcepts', () => {
     await state(LEARNER, 5, 'unassessed', 0);
     const { remediationConcepts } = learningForAssessment({ pool: database.pool });
     const answer = expectValue(await remediationConcepts.handle({ taxonomyVersionId: TAXONOMY }, asLearner(LEARNER)));
-    expect(answer.conceptIdentityIds).toEqual([concept(3), concept(2), concept(1)]);
+    expect(answer.conceptIdentityIds).toEqual([concept(3), concept(1), concept(2)]);
   });
 
   it('says concepts and nothing else: the answer is one list of identifiers', async () => {

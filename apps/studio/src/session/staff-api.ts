@@ -12,6 +12,8 @@ export interface StaffApi {
   signOut(): Promise<void>;
   /** Asks for a link to choose a new password to be sent. Says nothing of whether the address has an account. */
   requestRecovery(email: string): Promise<void>;
+  /** Chooses a new password with the code a message carried. */
+  resetPassword(code: string, newPassword: string): Promise<void>;
   /** Typing the password again: for ten minutes the session may publish, approve and change roles (ADR-0067). */
   stepUp(password: string): Promise<void>;
   people(): Promise<readonly Person[]>;
@@ -32,6 +34,9 @@ export class PasswordNeeded extends Error {
 
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   PASSWORD_WRONG: 'That password is not right.',
+  TOKEN_INVALID: 'That link has been used or is out of date. Ask for a new one.',
+  PASSWORD_TOO_SHORT: 'Use at least 12 characters.',
+  PASSWORD_BREACHED: 'That password is too well known. Choose another.',
   USER_NOT_FOUND: 'There is no one with that address.',
   OWN_ROLES: 'Your own roles are changed by another administrator.',
   LAST_ROLE: 'A person must keep at least one role.',
@@ -67,7 +72,8 @@ export function createStaffApi(client: ApiClient): StaffApi {
     },
     signIn: (email, password) => post('/login', { email, password }),
     signOut: () => post('/logout'),
-    requestRecovery: (email) => post('/password/recovery', { email }),
+    requestRecovery: (email) => post('/password/recovery', { email, from: 'studio' }),
+    resetPassword: (token, newPassword) => post('/password/reset', { token, newPassword }),
     stepUp: (password) => post('/step-up', { password }),
     people: () => client.request({ path: '/v1/identity/people', responseSchema: PeopleSchema }).then((answer) => answer.people, (error: unknown) => Promise.reject(said(error))),
     assign: (email, role) => post('/roles/assign', { email, role }),

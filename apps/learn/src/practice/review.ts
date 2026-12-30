@@ -7,8 +7,7 @@ import { nameTopicsSoftly, topicName } from '../names/topic-names.js';
  * What the end of a practice run says besides how many were right: which topic each question was on, and the one thing to do next.
  *
  * **Both come from Learning and neither from the signed package**, which names no topic and must not: a package is the same bytes for any learner and is checked by a signature. The topic of a question is
- * what the learner's evidence for it says (`getPace`'s slots, keyed by the slot), named in the syllabus's words; a question with no evidence (one left unanswered says nothing about a topic) has none
- * and is listed without one, and a failure to read any of it leaves the result as it was, with the count. The next action is `chooseNextAction`, the one rule the home screen uses, so the two never
+ * what `getPace` says of it (its analysed slots, and the ones with no answer), keyed by the slot and named in the syllabus's words; a question it says nothing of is listed without one, and a failure to read any of it leaves the result as it was, with the count. The next action is `chooseNextAction`, the one rule the home screen uses, so the two never
  * disagree about what to do next.
  */
 export interface PracticeReview {
@@ -25,12 +24,14 @@ export type ReviewReads = Pick<LearningApi, 'getPace' | 'conceptNames' | 'getRev
 export async function loadReview(learning: ReviewReads, profiles: Pick<ProfileApi, 'getProfile'> | undefined, attemptId: string, availability: NextActionSources['availability']): Promise<PracticeReview> {
   const pace = await learning.getPace(attemptId).catch(() => null);
   const taxonomyOf = new Map((pace?.concepts ?? []).map((concept) => [concept.conceptIdentityId, concept.taxonomyVersionId]));
-  const refs = (pace?.slots ?? []).flatMap((slot) => {
+  const answered = (pace?.slots ?? []).flatMap((slot) => {
     const taxonomyVersionId = taxonomyOf.get(slot.conceptIdentityId);
-    return taxonomyVersionId === undefined ? [] : [{ taxonomyVersionId, conceptIdentityId: slot.conceptIdentityId }];
+    return taxonomyVersionId === undefined ? [] : [{ slotRef: slot.slotRef, taxonomyVersionId, conceptIdentityId: slot.conceptIdentityId }];
   });
-  const names = await nameTopicsSoftly(learning, refs);
-  const topicOf = new Map((pace?.slots ?? []).filter((slot) => names.has(slot.conceptIdentityId)).map((slot) => [slot.slotRef, topicName(names, slot.conceptIdentityId)]));
+  // a question with no answer is on a topic all the same, and is listed with it
+  const asked = [...answered, ...(pace?.unanswered ?? [])];
+  const names = await nameTopicsSoftly(learning, asked.map(({ taxonomyVersionId, conceptIdentityId }) => ({ taxonomyVersionId, conceptIdentityId })));
+  const topicOf = new Map(asked.filter((slot) => names.has(slot.conceptIdentityId)).map((slot) => [slot.slotRef, topicName(names, slot.conceptIdentityId)]));
 
   const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
   const exam = pinsOf(profile);

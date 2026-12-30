@@ -95,6 +95,16 @@ describe('the states', () => {
     expect(expectValue(await store.answeredSince(LEARNER, TAXONOMY, new Date(Date.UTC(2026, 10, 2)).toISOString()))).toBe(0);
   });
 
+  it('counts the wrong answers standing on each concept, as corrected, for the caller alone', async () => {
+    await response(LEARNER, 1, 1, 'incorrect');
+    await response(LEARNER, 1, 2, 'correct');
+    const corrected = await response(LEARNER, 1, 3, 'correct');
+    const withdrawn = await response(LEARNER, 2, 4, 'incorrect');
+    await response(OTHER, 2, 5, 'incorrect');
+    await database.pool.query("INSERT INTO learning.evidence_correction (evidence_id, outcome, recorded_at) VALUES ($1, 'incorrect', now()), ($2, 'withdrawn', now())", [corrected, withdrawn]);
+    expect([...expectValue(await store.wrongAnswers(LEARNER, TAXONOMY))]).toEqual([[concept(1), 2]]);
+  });
+
   it('says the store is unavailable when it cannot be read, and nothing of the store', async () => {
     const closed = new PostgresConceptMapStore({ query: async () => { throw new Error('connection lost at host db-7'); } } as never);
     const failed = await closed.states(LEARNER, TAXONOMY);

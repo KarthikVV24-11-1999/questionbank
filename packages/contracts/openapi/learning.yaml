@@ -681,8 +681,18 @@ components:
 
     PaceAnalytics:
       type: object
-      required: [attemptId, slots, concepts, ruleSets]
+      required: [attemptId, slots, unanswered, concepts, ruleSets]
       properties:
+        unanswered:
+          type: array
+          description: The questions with no answer, each with its topic.
+          items:
+            type: object
+            required: [slotRef, conceptIdentityId, taxonomyVersionId]
+            properties:
+              slotRef: { type: string }
+              conceptIdentityId: { type: string, format: uuid }
+              taxonomyVersionId: { type: string, format: uuid }
         attemptId: { type: string, format: uuid }
         slots:
           type: array
@@ -802,7 +812,7 @@ components:
 
     MappedConcept:
       type: object
-      required: [conceptIdentityId, name, path, standing, evidenceCount, lastEvidenceAt, inDeclaredScope]
+      required: [conceptIdentityId, name, path, standing, evidenceCount, wrongCount, lastEvidenceAt, inDeclaredScope]
       properties:
         conceptIdentityId: { type: string, format: uuid }
         name: { type: string }
@@ -811,6 +821,7 @@ components:
           items: { type: string }
         standing: { $ref: '#/components/schemas/Standing' }
         evidenceCount: { type: integer, minimum: 0 }
+        wrongCount: { type: integer, minimum: 0, description: How many of those answers were wrong. }
         lastEvidenceAt: { type: [string, 'null'], format: date-time }
         inDeclaredScope: { type: [boolean, 'null'] }
 
@@ -859,11 +870,12 @@ components:
 
     ConceptEvidence:
       type: object
-      required: [concept, standing, evidenceCount, lastEvidenceAt, asOf, responses, total, limit, offset]
+      required: [concept, standing, evidenceCount, wrongCount, lastEvidenceAt, asOf, responses, total, limit, offset]
       properties:
         concept: { $ref: '#/components/schemas/NamedConcept' }
         standing: { $ref: '#/components/schemas/Standing' }
         evidenceCount: { type: integer, minimum: 0 }
+        wrongCount: { type: integer, minimum: 0 }
         lastEvidenceAt: { type: [string, 'null'], format: date-time }
         asOf: { type: string, format: date-time }
         responses:

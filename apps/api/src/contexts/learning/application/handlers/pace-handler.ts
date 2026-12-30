@@ -3,7 +3,7 @@ import type { MasteryThresholds } from '../../domain/mastery-rule-set.js';
 import { paceAnalytics, type ConceptPace, type SlotPace } from '../../domain/pace-analytics.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, MasteryRuleSetRepository, PaceSlotSource } from '../ports.js';
+import type { ApplicationContext, MasteryRuleSetRepository, PaceSlotSource, UnansweredSlot } from '../ports.js';
 
 /**
  * `GetPaceAnalytics` — for one of the caller's attempts, each response's time against its outcome (M7-46, DEC-M7-23, ADR-0054): slow-and-correct, slow-and-wrong, fast,
@@ -18,6 +18,8 @@ export const GET_PACE_ANALYTICS_POLICY = policy('GetPaceAnalytics', [ROLES.learn
 export interface PaceAnalyticsView {
   readonly attemptId: string;
   readonly slots: readonly SlotPace[];
+  /** The questions with no answer, each with its topic; they have no time or outcome to analyse. */
+  readonly unanswered: readonly UnansweredSlot[];
   readonly concepts: readonly ConceptPace[];
   /** The rule set that drew the line for each taxonomy version, so a reading can be traced to the numbers it was made under. */
   readonly ruleSets: readonly { readonly taxonomyVersionId: string; readonly ruleSetId: string; readonly thresholdsHash: string }[];
@@ -52,6 +54,8 @@ export class GetPaceAnalyticsHandler {
       conceptReadings.push(...analytics.concepts);
       ruleSets.push({ taxonomyVersionId, ruleSetId: ruleSet.value.ruleSetId, thresholdsHash: ruleSet.value.thresholdsHash });
     }
-    return ok(Object.freeze({ attemptId: query.attemptId, slots: Object.freeze(slotReadings), concepts: Object.freeze(conceptReadings), ruleSets: Object.freeze(ruleSets) }));
+    const unanswered = await this.deps.slots.unansweredSlotsForAttempt(context.principal.id, query.attemptId);
+    if (!unanswered.ok) return err(unanswered.error);
+    return ok(Object.freeze({ attemptId: query.attemptId, slots: Object.freeze(slotReadings), unanswered: unanswered.value, concepts: Object.freeze(conceptReadings), ruleSets: Object.freeze(ruleSets) }));
   }
 }

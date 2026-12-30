@@ -39,13 +39,13 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
     expect(rowsUnder('Strong')).toEqual(['Kinematics']);
     expect(screen.getByRole('link', { name: 'Ray optics' })).toHaveAttribute('href', `?topic=${concept(2)}`);
     expect(screen.getByRole('link', { name: 'Ray optics' }).closest('li')).toHaveTextContent('Optics');
-    expect(screen.getByText('Needs work, from 8 answers')).toBeInTheDocument();
+    expect(screen.getByText('Needs work · 8 of 8 right')).toBeInTheDocument();
   });
 
   it('folds away a topic with too few answers, says how many it takes, and counts it as neither weak nor strong', async () => {
     open((l) => (l.map = conceptMap([mapped(1, EARLY, { evidenceCount: 2 }), mapped(3, WEAK)])));
     expect(await screen.findByText('Not enough answers yet (1)')).toBeInTheDocument();
-    expect(screen.getByText('Not enough answers yet: 2 of 8 answers needed to be sure')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 right · 6 more answers to be sure')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Your subjects' })).toHaveTextContent('Needs work 1 · Getting there 0 · Strong 0');
   });
 
@@ -169,5 +169,12 @@ describe('where the learner stands, chapters not started', () => {
     expect(screen.getByText('Chapters not started (1)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Optics' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Mechanics$/u })).toBeNull();
+  });
+
+  it('opens the topics without enough answers where they are all there is to show', async () => {
+    open((l) => (l.map = conceptMap([mapped(1, EARLY, { evidenceCount: 2, wrongCount: 1 })])));
+    const folded = (await screen.findByText('Not enough answers yet (1)')).closest('details')!;
+    expect(folded.open).toBe(true);
+    expect(screen.getByText('1 of 2 right · 6 more answers to be sure')).toBeVisible();
   });
 });

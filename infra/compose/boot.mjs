@@ -60,6 +60,9 @@ function run(command, args, extraEnv = {}) {
   process.stdout.write(result.stdout ?? '');
   process.stderr.write(result.stderr ?? '');
   if (result.status !== 0) {
+    // the rows that failed are said on their own and first: they are printed early in a long log, and the end of the log is what an error keeps
+    const breaches = (result.stdout ?? '').split('\n').filter((line) => line.startsWith('BREACH '));
+    if (breaches.length > 0) annotate('error', 'over budget', breaches.join('\n'));
     const tail = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().split('\n').slice(-60).join('\n');
     throw new Error(`${command} ${args.join(' ')} exited ${result.status}\n${tail}`);
   }

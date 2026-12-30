@@ -62,6 +62,8 @@ export interface MappedConcept {
   readonly path: readonly string[];
   readonly standing: Standing;
   readonly evidenceCount: number;
+  /** How many of those answers were wrong. */
+  readonly wrongCount: number;
   readonly lastEvidenceAt: string | null;
   /** Inside the syllabus the learner declared they have studied; `null` when they declared none. Presentation only. */
   readonly inDeclaredScope: boolean | null;
@@ -152,6 +154,8 @@ export class GetConceptMapHandler {
     if (!ruleSet.ok) return err(ruleSet.error);
     const week = await this.deps.concepts.answeredSince(context.principal.id, taxonomyVersionId, new Date(Date.parse(asOf) - WEEK_MS).toISOString());
     if (!week.ok) return err(week.error);
+    const wrong = await this.deps.concepts.wrongAnswers(context.principal.id, taxonomyVersionId);
+    if (!wrong.ok) return err(wrong.error);
     const read = readConceptMap(stored.value, ruleSet.value.thresholds, asOf);
     const named = await this.deps.curriculum.conceptNames(taxonomyVersionId, read.conceptStates.map((s) => s.conceptIdentityId), context);
     if (!named.ok) return err(named.error);
@@ -167,6 +171,7 @@ export class GetConceptMapHandler {
           path: concept.path,
           standing: standingOf(state, ruleSet.value.thresholds.promotion.minResponses),
           evidenceCount: state.evidenceCount,
+          wrongCount: wrong.value.get(state.conceptIdentityId) ?? 0,
           lastEvidenceAt: state.lastEvidenceAt,
           inDeclaredScope: scope === null ? null : scope.has(state.conceptIdentityId),
         });
@@ -186,6 +191,7 @@ export interface ConceptEvidenceView {
   readonly concept: { readonly conceptIdentityId: string; readonly name: string; readonly path: readonly string[] };
   readonly standing: Standing;
   readonly evidenceCount: number;
+  readonly wrongCount: number;
   readonly lastEvidenceAt: string | null;
   readonly asOf: string;
   /** Newest first. */
@@ -236,11 +242,14 @@ export class GetConceptEvidenceHandler {
     const concept = named.value[0] as NamedConcept;
     const page = await this.deps.concepts.responses(context.principal.id, taxonomyVersionId, query.conceptIdentityId, { limit, offset });
     if (!page.ok) return err(page.error);
+    const wrong = await this.deps.concepts.wrongAnswers(context.principal.id, taxonomyVersionId);
+    if (!wrong.ok) return err(wrong.error);
     return ok(
       Object.freeze({
         concept: Object.freeze({ conceptIdentityId: concept.conceptIdentityId, name: concept.name, path: concept.path }),
         standing: standingOf(read, ruleSet.value.thresholds.promotion.minResponses),
         evidenceCount: read.evidenceCount,
+        wrongCount: wrong.value.get(query.conceptIdentityId) ?? 0,
         lastEvidenceAt: read.lastEvidenceAt,
         asOf,
         responses: page.value.responses,

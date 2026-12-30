@@ -309,6 +309,8 @@ export interface ConceptMapStore {
   states(learnerRef: string, taxonomyVersionId: string): Promise<Result<import('../domain/concept-map.js').ConceptMap, ApplicationError>>;
   /** How many questions were answered since the instant; a withdrawn one is not counted. */
   answeredSince(learnerRef: string, taxonomyVersionId: string, since: string): Promise<Result<number, ApplicationError>>;
+  /** How many of the answers standing on each concept were wrong; a concept with none wrong is not listed. */
+  wrongAnswers(learnerRef: string, taxonomyVersionId: string): Promise<Result<ReadonlyMap<string, number>, ApplicationError>>;
   /** The newest first, `limit` of them from `offset`, with how many there are in all. */
   responses(
     learnerRef: string,
@@ -331,8 +333,16 @@ export interface ReportSlotSource {
  * time on item as the response log counts it and what that count lost (M7-45). A port Learning defines and the composition root implements from scoring, assessment and
  * content; an attempt that is not the learner's is not found, and says no more than an attempt that does not exist.
  */
+export interface UnansweredSlot {
+  readonly slotRef: string;
+  readonly conceptIdentityId: string;
+  readonly taxonomyVersionId: string;
+}
+
 export interface PaceSlotSource {
   paceSlotsForAttempt(learnerRef: string, attemptId: string): Promise<Result<readonly import('../domain/pace-analytics.js').PaceSlot[], ApplicationError>>;
+  /** The topic of each question of the learner's own attempt that has no answer: nothing about them is analysed, but each is still on a topic. */
+  unansweredSlotsForAttempt(learnerRef: string, attemptId: string): Promise<Result<readonly UnansweredSlot[], ApplicationError>>;
 }
 
 export interface StoredReport {

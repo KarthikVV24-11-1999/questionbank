@@ -25,7 +25,7 @@
 // printed with its result: the number of requests it made, and so the size of a per-request leak it could have seen.
 import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { BETA, BLOCKED, MIN_SAMPLES, SOAK, derive, judge, operationsIn, relayGap, seeableLeakBytes, soakVerdict, stampedeVerdict, summarise } from './model.mjs';
+import { BETA, BLOCKED, MIN_SAMPLES, SOAK, breachLines, combineRuns, derive, judge, operationsIn, relayGap, seeableLeakBytes, soakVerdict, stampedeVerdict, summarise, worthRepeating } from './model.mjs';
 
 const BASE = (process.env.STACK_URL ?? 'http://localhost:8080').replace(/\/$/u, '');
 const METRICS = process.env.METRICS_URL ?? 'http://127.0.0.1:3000/metrics';
@@ -228,6 +228,7 @@ async function runLoad(seconds, onTick) {
 
 function report(results) {
   const verdict = judge(results, KNOWN);
+  for (const line of breachLines(verdict)) log(line);
   log('\nRESULTS (client time through the learner app\'s proxy; one runner, two vCPUs, generator on the same box: pessimistic latency, a ceiling on throughput, not the host\'s numbers)');
   log('  THE EXIT CODE depends on the runner\'s budget, not on the NFR: a budget that is met is not evidence about production, and one that is breached is evidence that something changed here.');
   log('  The NFR column is the comparison with the table, reported.');
@@ -259,6 +260,7 @@ async function stampede() {
   const verdict = stampedeVerdict(samples, ready);
   log(`  ${verdict.signedIn} signed in (p50 ${Math.round(verdict.p50)} ms, p95 ${Math.round(verdict.p95)} ms, slowest ${Math.round(verdict.max)} ms), ${verdict.busy} were told the service was busy; all ${students} answered in ${took.toFixed(1)} s`);
   for (const check of verdict.checks) log(`  ${check.ok ? 'ok  ' : 'FAIL'} ${check.what}: ${check.detail}`);
+  for (const check of verdict.checks.filter((c) => !c.ok)) log(`BREACH stampede: ${check.what}: ${check.detail}`);
   return verdict;
 }
 
@@ -282,14 +284,21 @@ async function main() {
     const tail = await scrape();
     const soak = soakVerdict(series, { depth: tail.depth });
     for (const check of soak.checks) log(`  ${check.ok ? 'ok  ' : 'FAIL'} ${check.what}: ${check.detail}`);
+    for (const check of soak.checks.filter((c) => !c.ok)) log(`BREACH soak: ${check.what}: ${check.detail}`);
     const gap = relayGap(series);
     log(`  reported, not judged: the longest wait between relay drains was ${Math.round(gap.gapSeconds * 10) / 10} s, with the oldest unrelayed message ${Math.round(gap.oldestThenSeconds * 10) / 10} s old at that sample`);
     log(`  refusals counted by the API over the run: ${tail.refusals.length === 0 ? 'none' : tail.refusals.join(', ')}`);
     process.exit(soak.failed || verdict.failed ? 1 : 0);
   }
-  const outcome = await runLoad(SECONDS);
-  const results = Object.fromEntries(Object.entries(outcome.samples).map(([name, list]) => [name, summarise(list)]));
-  const verdict = report(results);
+  const once = async () => Object.fromEntries(Object.entries((await runLoad(SECONDS)).samples).map(([name, list]) => [name, summarise(list)]));
+  const runs = [await once()];
+  let verdict = report(runs[0]);
+  if (worthRepeating(verdict)) {
+    log('\nA 95th percentile was over its budget. The same run is played twice more and each stream is judged on the median of the three (model.mjs combineRuns).');
+    runs.push(await once(), await once());
+    log('\nTHE MEDIAN OF THREE RUNS');
+    verdict = report(combineRuns(runs));
+  }
   let tail;
   try {
     tail = await scrape();

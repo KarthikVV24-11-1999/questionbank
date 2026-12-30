@@ -82,7 +82,8 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
   );
 
   return (
-    <main aria-label="About you" className="qb-page">
+    // the chapters are three long lists side by side, and use the width of the page; every other step is a line or two, read as text is
+    <main aria-label="About you" className={loaded.status === 'loaded' && stepOf(loaded.value) === 3 && !loaded.value.editingExam ? 'qb-page qb-page--wide' : 'qb-page'}>
       <h1>About you</h1>
       <div className="qb-step">
         {loaded.status !== 'loaded' || edit !== null ? <span /> : <p>{`Step ${stepOf(loaded.value)} of 4`}</p>}

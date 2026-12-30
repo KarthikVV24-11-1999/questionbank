@@ -44,7 +44,7 @@ beforeAll(async () => {
   database = await connectTestDatabase();
   await database.revertMigrations().catch(() => undefined);
   await database.applyMigrations();
-  app = await createApplication({ ...COMPOSED_CONFIG, maxSessionsPerUser: MAX_SESSIONS }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => now }, identifiers: uuidFactory, mail, limiter: unlimited });
+  app = await createApplication({ ...COMPOSED_CONFIG, maxSessionsPerUser: MAX_SESSIONS, publicUrl: 'https://learn.test', studioUrl: 'https://studio.test' }, { pool: database.pool, telemetry: createRecordingTelemetry(), clock: { now: () => now }, identifiers: uuidFactory, mail, limiter: unlimited });
   await serveOnLoopback(app);
 });
 afterAll(async () => {
@@ -365,6 +365,19 @@ describe('recovering a password', () => {
     expect(known.body).toEqual(unknown.body);
     expect(known.body).toEqual(malformed.body);
     expect(mail.sent.map((message) => [message.to, message.purpose])).toEqual([[address, 'password_recovery']]);
+  });
+
+  it('links a recovery asked for from Studio to Studio, and every other to the learner app, never to an address the caller names', async () => {
+    const address = email();
+    await post('/register', { email: address, password: PASSWORD });
+    const linkOf = async (from?: string) => {
+      mail.sent.length = 0;
+      await post('/password/recovery', { email: address, ...(from === undefined ? {} : { from }) });
+      return mail.sent.at(-1)?.body ?? '';
+    };
+    expect(await linkOf('studio')).toContain('https://studio.test/#reset=');
+    expect(await linkOf()).toContain('https://learn.test/#reset=');
+    expect(await linkOf('https://evil.test')).toContain('https://learn.test/#reset=');
   });
 
   it('mails no recovery code to a disabled account, and answers as it answers everyone', async () => {

@@ -61,7 +61,7 @@ function Topic({ topic, practising }: { readonly topic: MappedConceptDto; readon
           <span aria-hidden="true" className="qb-steps">
             {MARKER[kind]}
           </span>
-          {standingLine(topic.standing, topic.evidenceCount)}
+          {standingLine(topic.standing, topic.evidenceCount, topic.wrongCount)}
         </p>
         {topic.inDeclaredScope === false ? <p className="qb-quiet">Not in the chapters you told us you have studied.</p> : null}
       </div>
@@ -131,8 +131,9 @@ function SubjectStanding({ subject, current, practising }: { readonly subject: S
           </div>
         );
       })}
+      {/* open where it is all there is to show */}
       {early.length === 0 ? null : (
-        <details className="qb-subject">
+        <details className="qb-subject" open={early.length === subject.answered.length}>
           <summary>{`Not enough answers yet (${early.length})`}</summary>
           {rows(early)}
         </details>

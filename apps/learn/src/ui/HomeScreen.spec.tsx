@@ -50,7 +50,7 @@ describe('the home screen (M7-57)', () => {
     weakest.weakest = [concept(3)];
     weakest.map = conceptMap([mapped(3, { kind: 'asserted', state: 'weak', confidence: 0.7 })]);
     open(weakest);
-    expect(await screen.findByText('This is the topic you are weakest on.')).toBeInTheDocument();
+    expect(await screen.findByText('You got all 8 right on this so far.')).toBeInTheDocument();
   });
 
   it('says a practice run started from the next action was a recommendation, and says nothing of a finding having been tapped', async () => {
@@ -324,35 +324,38 @@ describe('the home screen (M7-57)', () => {
     expectNoDomainVocabulary(view.container);
   });
 
-  describe('how sure the weakest topic is said to be (M8-37, D117)', () => {
-    const HEDGED = 'This is the topic you are weakest on so far. You have not answered enough on it yet for us to be sure.';
-    const weakestWith = (standing: Parameters<typeof mapped>[1] | null) => {
+  describe('why the topic to work on is the one, said as what is known of it (M8-37, D117)', () => {
+    const UNSURE = 'That is not enough yet for us to be sure.';
+    const weakestWith = (standing: Parameters<typeof mapped>[1] | null, known: { evidenceCount?: number; wrongCount?: number } = {}) => {
       const learning = new FakeLearningApi();
       learning.weakest = [concept(3)];
-      if (standing !== null) learning.map = conceptMap([mapped(3, standing)]);
+      if (standing !== null) learning.map = conceptMap([mapped(3, standing, known)]);
       return learning;
     };
 
-    it('states it plainly when the standing is asserted', async () => {
-      open(weakestWith({ kind: 'asserted', state: 'weak', confidence: 0.8 }));
-      expect(await screen.findByText('This is the topic you are weakest on.')).toBeInTheDocument();
-      expect(screen.queryByText(HEDGED)).toBeNull();
+    it('says how many were got wrong, and that it is not enough to be sure where the standing is tentative', async () => {
+      open(weakestWith({ kind: 'asserted', state: 'weak', confidence: 0.8 }, { evidenceCount: 8, wrongCount: 5 }));
+      expect(await screen.findByText('You got 5 of 8 wrong on this.')).toBeInTheDocument();
+      cleanup();
+      open(weakestWith({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 }, { evidenceCount: 2, wrongCount: 1 }));
+      expect(await screen.findByText(`You got 1 of 2 wrong on this. ${UNSURE}`)).toBeInTheDocument();
     });
 
-    it('says "so far" when the standing is tentative: the same sentence the map would not call a fact', async () => {
-      open(weakestWith({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 }));
-      expect(await screen.findByText(HEDGED)).toBeInTheDocument();
-      expect(screen.queryByText('This is the topic you are weakest on.')).toBeNull();
+    it('claims no weakness from one right answer', async () => {
+      const { view } = open(weakestWith({ kind: 'tentative', leaning: 'developing', answersNeeded: 8 }, { evidenceCount: 1, wrongCount: 0 }));
+      expect(await screen.findByText('We have only one answer from you on this.')).toBeInTheDocument();
+      expect(view.container).not.toHaveTextContent('weakest');
+      expectNoDomainVocabulary(view.container);
     });
 
-    it('says "so far" when the topic is not on the map, or the map could not be read: not knowing is not a reason to sound sure', async () => {
+    it('says only that it is a topic to work on where the topic is not on the map, or the map could not be read', async () => {
       open(weakestWith(null));
-      expect(await screen.findByText(HEDGED)).toBeInTheDocument();
+      expect(await screen.findByText('This is a topic to work on next.')).toBeInTheDocument();
       cleanup();
       const unreadable = weakestWith(null);
       unreadable.map = unreachable();
       open(unreadable);
-      expect(await screen.findByText(HEDGED)).toBeInTheDocument();
+      expect(await screen.findByText('This is a topic to work on next.')).toBeInTheDocument();
     });
 
     it('opens all the same where the map cannot be read: an escalation or a review that is due needs none of it', async () => {
@@ -362,12 +365,6 @@ describe('the home screen (M7-57)', () => {
       open(learning);
       expect(await screen.findByText('This topic is due for review.')).toBeInTheDocument();
       expect(screen.queryByText('Questions answered this week')).toBeNull();
-    });
-
-    it('says a standing that was not stated in words that do not leave the home screen\'s vocabulary', async () => {
-      const { view } = open(weakestWith({ kind: 'tentative', leaning: 'weak', answersNeeded: 8 }));
-      await screen.findByText(HEDGED);
-      expectNoDomainVocabulary(view.container);
     });
   });
 

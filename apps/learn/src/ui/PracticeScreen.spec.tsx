@@ -574,6 +574,21 @@ describe('the end of a practice run', () => {
     expect(kit.api.practiceRequests.map((entry) => entry.request)).toEqual([expect.objectContaining({ conceptIdentityIds: [concept(2)] })]);
   });
 
+  it('lists a question marked as not known with its topic and in those words', async () => {
+    const learning = new FakeLearningApi();
+    learning.paces.set('run-1', pace({ attemptId: 'run-1', unanswered: [{ slotRef: slotIds[0]!, conceptIdentityId: concept(3), taxonomyVersionId: TAXONOMY }] }));
+    const kit = sit({ learning });
+    kit.rig.transport.resultAnswer = scored(['unattempted', 'correct', 'unattempted']);
+    await screen.findByRole('region', { name: 'Question 1' });
+    act(() => kit.session().skip(slotIds[0]!));
+    await finish(kit);
+    await kit.pump();
+    const rows = within(await screen.findByRole('list', { name: 'How each question went' })).getAllByRole('listitem');
+    await vi.waitFor(() => expect(rows[0]!.querySelector('.qb-row__what')).toHaveTextContent('Question 1 · Gravitation'));
+    expect(rows[0]!.querySelector('.qb-row__how')).toHaveTextContent('You didn’t know this one');
+    expect(rows[2]!.querySelector('.qb-row__how')).toHaveTextContent('Not answered');
+  });
+
   it('shows the count and the words alone when Learning cannot be read: a failure makes the screen vaguer and not wrong', async () => {
     const learning = new FakeLearningApi();
     learning.plan = new TypeError('Failed to fetch');

@@ -27,7 +27,7 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
     const { learning } = open(serve(3));
     expect(await screen.findByRole('heading', { level: 1, name: 'Kinematics' })).toBeInTheDocument();
     expect(screen.getByLabelText('Where it sits in the syllabus')).toHaveTextContent('Physics › Mechanics');
-    expect(screen.getByText('Needs work, from 3 answers')).toBeInTheDocument();
+    expect(screen.getByText('Needs work · 2 of 3 right')).toBeInTheDocument();
     const answers = within(screen.getByRole('list', { name: 'Your answers, newest first' })).getAllByRole('listitem');
     expect(answers).toHaveLength(3);
     expect(answers.map((answer) => (answer.textContent?.includes('Right') === true ? 'right' : 'wrong'))).toEqual(['right', 'wrong', 'right']);
@@ -39,7 +39,7 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
 
   it('says a standing with too few answers is not enough yet, and how many it takes', async () => {
     open(serve(2, { kind: 'tentative', leaning: 'developing', answersNeeded: 8 }));
-    expect(await screen.findByText('Not enough answers yet: 2 of 8 answers needed to be sure')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 2 right · 6 more answers to be sure')).toBeInTheDocument();
   });
 
   it('pages by address: the first page links to earlier answers, a later one to newer and earlier, the last to newer only', async () => {
@@ -83,7 +83,7 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
     expectNoDomainVocabulary(loading.view.container);
     cleanup();
     const early = open(serve(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 }), 0);
-    await screen.findByText(/Not enough answers yet/u);
+    await screen.findByText(/more answers to be sure/u);
     expectNoDomainVocabulary(early.view.container);
     cleanup();
     const failed = open((l) => l.evidenceOf.set(concept(1), () => notFound()));
@@ -117,7 +117,7 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
 
       const early = analyticsRig();
       open(serve(2, { kind: 'tentative', leaning: 'weak', answersNeeded: 8 }), 0, early.analytics);
-      await screen.findByText(/Not enough answers yet/u);
+      await screen.findByText(/more answers to be sure/u);
       await settle();
       expect(early.sent[0]!.payload).toEqual({ weak_count: 0, strong_count: 0, drill_down: true });
     });

@@ -98,6 +98,8 @@ export interface IdentityCompositionDeps {
   readonly breached?: BreachedPasswords;
   /** The learner app's origin, for the link in a message (M8-41). Absent: a message carries the code alone. */
   readonly publicUrl?: string;
+  /** Studio's origin, for the link in a message asked for from Studio. Absent: such a link opens the learner app. */
+  readonly studioUrl?: string;
 }
 
 export interface IdentityHandlers {
@@ -144,7 +146,7 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
   return {
     register: new RegisterHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, mailFailed }),
     login: new LoginHandler({ ...common, sessions, maxSessionsPerUser: deps.maxSessionsPerUser }),
-    requestPasswordRecovery: new RequestPasswordRecoveryHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, mailFailed }),
+    requestPasswordRecovery: new RequestPasswordRecoveryHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, studioUrl: deps.studioUrl, mailFailed }),
     resetPassword: new ResetPasswordHandler({ ...common, credentials }),
     changePassword: new ChangePasswordHandler({ ...common, sessions, credentials }),
     verifyEmail: new VerifyEmailHandler({ oneTime, users, tokens: common.tokens, clock: deps.clock }),

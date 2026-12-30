@@ -231,7 +231,7 @@ describe('learning’s own composition (M7-04, M7-16)', () => {
   });
 
   it('offers exactly seventeen handlers to the learner, each theirs alone, and the routes are made of nothing else (M7-38, M7-42, M7-46, M7-47, M7-52, M8-20, M8-28, M8-29)', () => {
-    const offered = learningComposition.learningForLearner({ curriculum: noCurriculum, pool, clock, identifiers, standings: { standings: async () => ({ ok: true, value: [] }) }, paceSlots: { paceSlotsForAttempt: async () => ({ ok: true, value: [] }) } });
+    const offered = learningComposition.learningForLearner({ curriculum: noCurriculum, pool, clock, identifiers, standings: { standings: async () => ({ ok: true, value: [] }) }, paceSlots: { unansweredSlotsForAttempt: async () => ({ ok: true, value: [] }), paceSlotsForAttempt: async () => ({ ok: true, value: [] }) } });
     expect(Object.keys(offered).sort()).toEqual(['conceptEvidence', 'conceptMap', 'conceptNames', 'createBookmark', 'examChoices', 'getProfile', 'getReport', 'learnerScope', 'listBookmarks', 'listErrorEntries', 'paceAnalytics', 'remediationConcepts', 'reviewPlan', 'scopeOptions', 'setErrorCause', 'skipOnboarding', 'updateProfile']);
     expect(Object.values(offered).map((handler) => handler.name).sort()).toEqual(['CreateBookmark', 'GetConceptEvidence', 'GetConceptMap', 'GetConceptNames', 'GetDiagnosticReport', 'GetLearnerProfile', 'GetLearnerScope', 'GetPaceAnalytics', 'GetReviewPlan', 'GetScopeOptions', 'ListBookmarks', 'ListErrorEntries', 'ListExamChoices', 'SetErrorCause', 'SkipOnboarding', 'SuggestRemediationConcepts', 'UpdateLearnerProfile']);
     for (const handler of Object.values(offered)) expect(handler.policy.allowedRoles, handler.name).toEqual(['learner']);

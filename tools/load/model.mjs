@@ -121,7 +121,8 @@ export function judge(results, known = {}, targets = TARGETS, budgets = BUDGETS,
       if (r.ok === 0) breaches.push('nothing succeeded');
       else {
         nfr = r.p95 <= target.ms ? 'within' : 'over';
-        under = r.ok < minSamples;
+        // over several runs, what is gated is what one run saw: three runs of too few samples are not one run of enough
+        under = (r.perRun ?? r.ok) < minSamples;
         if (!under && !(r.p95 <= budget.ms)) breaches.push(`p95 ${Math.round(r.p95)} ms is over the runner's budget of ${budget.ms} ms`);
       }
       const failed = r.count - r.ok;
@@ -132,6 +133,39 @@ export function judge(results, known = {}, targets = TARGETS, budgets = BUDGETS,
   }
   return { rows, failed: rows.some((row) => row.fails) };
 }
+
+/**
+ * THE MEDIAN OF THREE (a slow runner). A runner that is slow for one minute breaches a budget that the same code meets the next minute, and a gate that fails by chance is re-run without being read. The budgets are not
+ * raised for it: when a run breaches a 95th percentile, the same short run is played twice more and each stream is judged on the median of its three 95th percentiles, so a breach has to be seen in two runs of three.
+ * A regression is seen in all three. An operation that failed is not a matter of speed and is counted in every run that had it.
+ */
+export function combineRuns(runs) {
+  const out = {};
+  for (const name of new Set(runs.flatMap((run) => Object.keys(run)))) {
+    const each = runs.map((run) => run[name]).filter((result) => result !== undefined);
+    const middle = (pick) => median(each.map(pick).filter((value) => Number.isFinite(value)));
+    const failures = {};
+    for (const result of each) for (const [status, n] of Object.entries(result.failures)) failures[status] = (failures[status] ?? 0) + n;
+    const highest = each.map((result) => result.max).filter((value) => Number.isFinite(value));
+    out[name] = {
+      count: each.reduce((sum, result) => sum + result.count, 0),
+      ok: each.reduce((sum, result) => sum + result.ok, 0),
+      perRun: Math.min(...each.map((result) => result.ok)),
+      failures,
+      p50: middle((result) => result.p50),
+      p95: middle((result) => result.p95),
+      p99: middle((result) => result.p99),
+      max: highest.length === 0 ? Number.NaN : Math.max(...highest),
+    };
+  }
+  return out;
+}
+
+/** Whether two more runs could change the verdict: only a percentile over its budget is a matter of how fast the machine was that minute. */
+export const worthRepeating = (verdict) => verdict.rows.some((row) => row.fails) && verdict.rows.every((row) => !row.fails || row.breaches.every((breach) => breach.startsWith('p95 ')));
+
+/** One line for each stream that failed, said before anything else is, so that it is the part of a long log that survives being cut. */
+export const breachLines = (verdict) => verdict.rows.filter((row) => row.fails).map((row) => `BREACH ${row.name} (${row.target.what}): ${row.breaches.join('; ')}; samples ${row.result?.ok ?? 0}/${row.result?.count ?? 0}, p50 ${Math.round(row.result?.p50 ?? Number.NaN)} ms, p99 ${Math.round(row.result?.p99 ?? Number.NaN)} ms, max ${Math.round(row.result?.max ?? Number.NaN)} ms`);
 
 /** The median of a list, for the soak's comparisons. NaN for nothing. */
 export const median = (values) => percentile(values, 50);

@@ -37,6 +37,7 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
     },
     signOut: async () => (calls.push('signOut'), void (state.me = null)),
     requestRecovery: async (email) => void calls.push(`requestRecovery ${email}`),
+    resetPassword: async (code, password) => void calls.push(`resetPassword ${code} ${password}`),
     stepUp: async (password) => {
       calls.push('stepUp');
       if (password !== (options.password ?? 'right')) throw new Error('That password is not right.');

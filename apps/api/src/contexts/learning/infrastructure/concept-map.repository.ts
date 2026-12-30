@@ -90,6 +90,22 @@ export class PostgresConceptMapStore implements ConceptMapStore {
     }
   }
 
+  async wrongAnswers(learnerRef: string, taxonomyVersionId: string): Promise<Result<ReadonlyMap<string, number>, ApplicationError>> {
+    try {
+      const { rows } = await this.#pool.query<{ concept_identity_id: string; total: string }>(
+        `SELECT e.concept_identity_id, count(*) AS total
+           FROM learning.mastery_evidence e
+           LEFT JOIN LATERAL (SELECT outcome FROM learning.evidence_correction WHERE evidence_id = e.evidence_id ORDER BY correction_seq DESC LIMIT 1) c ON true
+          WHERE e.learner_ref = $1 AND e.taxonomy_version_id = $2 AND COALESCE(c.outcome, e.outcome) = 'incorrect'
+          GROUP BY e.concept_identity_id`,
+        [learnerRef, taxonomyVersionId],
+      );
+      return ok(new Map(rows.map((r) => [r.concept_identity_id, Number(r.total)])));
+    } catch {
+      return err(unavailable());
+    }
+  }
+
   async responses(
     learnerRef: string,
     taxonomyVersionId: string,
