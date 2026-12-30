@@ -19,6 +19,8 @@ export interface PublishProps {
   readonly stepUp: (password: string) => Promise<void>;
   /** Reads the topics by name, so that the question's topic can be shown beside it. */
   readonly topics?: () => Promise<readonly Topic[]>;
+  /** Told how many wait, each time the list is read, so that the sidebar says the same number. */
+  readonly onWaiting?: (total: number) => void;
 }
 
 /** The first words of a question, so a list of them can be told apart. */
@@ -27,7 +29,7 @@ function startOf(item: AuthoringItem): string {
   return words.length > 70 ? `${words.slice(0, 70)}…` : words.length > 0 ? words : 'A question';
 }
 
-export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.Element {
+export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishProps): JSX.Element {
   const topics = useTopics(loadTopics);
   const [list, setList] = useState<readonly AuthoringItem[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
     api.approved().then(
       (found) => {
         setList(found);
+        onWaiting?.(found.length);
         setFailed(null);
       },
       (error: unknown) => setFailed(error instanceof Error ? error.message : 'The list could not be loaded.'),

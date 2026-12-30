@@ -1386,6 +1386,7 @@ describe('withdrawal (FR-TCH-08 rule 2)', () => {
       extendLease: (...args) => reviewAssignments.extendLease(...args),
       releaseExpired: (...args) => reviewAssignments.releaseExpired(...args),
       findById: (...args) => reviewAssignments.findById(...args),
+      countWaitingFor: (...args) => reviewAssignments.countWaitingFor(...args),
       findLiveClaimBy: (...args) => reviewAssignments.findLiveClaimBy(...args),
     };
     const deps = { ...lifecycle(), assignments: failingAssignments };

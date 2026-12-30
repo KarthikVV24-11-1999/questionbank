@@ -304,7 +304,6 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await signIn(checking.page, reviewer);
     await checking.page.getByRole('button', { name: 'Review the next question' }).click();
     await checking.page.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
-    await checking.page.getByLabel('Approve it').check();
     await checking.page.getByRole('button', { name: 'Approve' }).click();
     await checking.page.getByText(/Approved\./u).waitFor();
     await checking.context.close();

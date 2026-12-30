@@ -83,6 +83,7 @@ export const CANDIDATE_PREDICATE = `
 const OLDEST_FIRST_QUERY = `
   SELECT v.item_version_id, v.item_id, v.authored_by_kind, v.authored_by_id, v.edited_by_kind, v.edited_by_id
   ${CANDIDATE_PREDICATE}
+    AND v.item_version_id <> ALL($3::uuid[])
   ORDER BY i.state_entered_at ASC, v.item_version_id ASC
   LIMIT 1
   FOR UPDATE OF v SKIP LOCKED`;
@@ -139,6 +140,7 @@ export const ESCALATED_FIRST_QUERY = `
     `FROM content.item_version v
    LEFT JOIN content.item_taxonomy_tag vt ON vt.item_version_id = v.item_version_id AND vt.is_primary`,
   )}
+    AND v.item_version_id <> ALL($6::uuid[])
   ORDER BY
     (i.state_entered_at <= $4::timestamptz - ($5 * interval '1 hour')) DESC,
     (vt.concept_identity_id IS NOT NULL AND vt.concept_identity_id = (SELECT concept_identity_id FROM last_concept)) DESC,
@@ -190,8 +192,9 @@ export class PostgresReviewAssignmentRepository implements ReviewAssignmentRepos
             criteria.reviewer.id,
             criteria.now,
             criteria.escalateAfterHours,
+            criteria.skip ?? [],
           ])
-        : await client.query<CandidateRow>(OLDEST_FIRST_QUERY, [criteria.subject, criteria.reviewer.id]);
+        : await client.query<CandidateRow>(OLDEST_FIRST_QUERY, [criteria.subject, criteria.reviewer.id, criteria.skip ?? []]);
 
     if (candidates.rowCount === 0) {
       return err(notFoundError('NOT_FOUND', `no claimable item version for subject "${criteria.subject}"`, 'reviewAssignment'));
@@ -449,6 +452,22 @@ export class PostgresReviewAssignmentRepository implements ReviewAssignmentRepos
         [reviewerId, subject, now],
       );
       return ok(found.rowCount === 0 ? undefined : this.#hydrate(found.rows[0]!));
+    } catch (error) {
+      return err(persistenceRejected((error as Error).message));
+    }
+  }
+
+  async countWaitingFor(reviewerId: string, subject: string, now: string): Promise<Result<{ readonly waiting: number; readonly oldestSince?: string; readonly held: boolean }, RepositoryError>> {
+    try {
+      const counted = await this.#pool.query<{ waiting: string; oldest: Date | null }>(
+        // what can be claimed, by the rule the claim itself uses, less what this reviewer had a hand in writing
+        `SELECT count(*) AS waiting, min(i.state_entered_at) AS oldest ${CANDIDATE_PREDICATE} AND (v.edited_by_id IS NULL OR v.edited_by_id <> $2)`,
+        [subject, reviewerId],
+      );
+      const held = await this.findLiveClaimBy(reviewerId, subject, now);
+      if (!held.ok) return held;
+      const row = counted.rows[0]!;
+      return ok({ waiting: Number(row.waiting) + (held.value === undefined ? 0 : 1), ...(row.oldest === null ? {} : { oldestSince: row.oldest.toISOString() }), held: held.value !== undefined });
     } catch (error) {
       return err(persistenceRejected((error as Error).message));
     }

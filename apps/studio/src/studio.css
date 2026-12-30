@@ -300,3 +300,16 @@ body {
   padding: 0;
   list-style: none;
 }
+
+.qb-studio-sidebar__count {
+  margin-left: auto;
+  padding: 0 var(--qb-space-100);
+  border: 1px solid var(--qb-color-border-subtle);
+  border-radius: 999px;
+  font-size: var(--qb-font-size-100);
+}
+.qb-studio-main [role='group'] button[aria-pressed='true'] {
+  border-color: var(--qb-color-accent);
+  color: var(--qb-color-accent);
+  font-weight: 600;
+}

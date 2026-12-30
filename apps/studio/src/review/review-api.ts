@@ -3,6 +3,7 @@ import {
   AuthoringItemSchema,
   AuthoringItemVersionSchema,
   AuthoringSolutionForQuestionSchema,
+  AuthoringWaitingForReviewSchema,
   DuplicateCandidatesResultSchema,
   ReviewAssignmentSchema,
   type AuthoringSolutionForQuestion,
@@ -36,9 +37,16 @@ export type Decision =
   | { readonly outcome: 'approve' }
   | { readonly outcome: 'request_changes' | 'reject'; readonly reasonCode: string; readonly justification: string; readonly duplicateOfItemId?: string };
 
+export interface Waiting {
+  readonly total: number;
+  readonly subjects: ReadonlyArray<{ readonly subject: string; readonly waiting: number; readonly held: boolean; readonly oldestSince?: string | undefined }>;
+}
+
 export interface ReviewApi {
-  /** The next question for this subject, the one already held if there is one, or `null` when nothing waits. */
-  claim(subject: string): Promise<Claim | null>;
+  /** What waits for this person, by subject, their own questions left out. */
+  waiting(): Promise<Waiting>;
+  /** The next question for this subject, the one already held if there is one, or `null` when nothing waits. Those in `skip` were passed over and are not handed back. */
+  claim(subject: string, skip?: readonly string[]): Promise<Claim | null>;
   read(claim: Claim): Promise<ToReview>;
   decide(toReview: ToReview, decision: Decision): Promise<void>;
   release(claim: Claim): Promise<void>;
@@ -86,8 +94,9 @@ const Done = z.object({}).passthrough();
 export function createReviewApi(client: ApiClient): ReviewApi {
   const guard = <T>(promise: Promise<T>): Promise<T> => promise.then((value) => value, (error: unknown) => Promise.reject(said(error, true)));
   return {
-    claim: (subject) =>
-      client.request({ path: '/v1/authoring/review/assignments', method: 'POST', body: { subject }, responseSchema: ReviewAssignmentSchema }).then(
+    waiting: () => client.request({ path: '/v1/authoring/review/waiting', responseSchema: AuthoringWaitingForReviewSchema }).catch((error: unknown) => Promise.reject(said(error))),
+    claim: (subject, skip = []) =>
+      client.request({ path: '/v1/authoring/review/assignments', method: 'POST', body: { subject, ...(skip.length === 0 ? {} : { skip: skip.slice(-200) }) }, responseSchema: ReviewAssignmentSchema }).then(
         (claimed) => ({ assignmentId: claimed.assignmentId, itemId: claimed.itemId, itemVersionId: claimed.itemVersionId, subject: claimed.subject, leaseExpiresAt: claimed.leaseExpiresAt }),
         (error: unknown) => (error instanceof ApiProblemError && error.problem.status === 404 ? null : Promise.reject(said(error))),
       ),

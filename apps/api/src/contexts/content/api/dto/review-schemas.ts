@@ -35,6 +35,7 @@ function withParam<TParam extends string, TBody extends z.ZodTypeAny>(
 }
 
 export const claimNextForReviewSchema = ClaimNextForReviewRequestSchema;
+export const countWaitingSchema = z.object({}).strict();
 export const assignmentIdSchema = z.object({ assignmentId: uuid }).strict();
 export const reassignReviewSchema = withParam('itemVersionId', ReassignReviewRequestSchema);
 export const itemVersionIdSchema = z.object({ itemVersionId: uuid }).strict();

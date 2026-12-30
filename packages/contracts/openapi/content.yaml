@@ -66,6 +66,7 @@ x-authoring-routes:
   - /v1/authoring/media-assets/{assetId}/retirement
   - /v1/authoring/import-batches
   - /v1/authoring/review/assignments
+  - /v1/authoring/review/waiting
   - /v1/authoring/review/assignments/{assignmentId}/release
   - /v1/authoring/review/assignments/{assignmentId}/lease-extensions
   - /v1/authoring/review/item-versions/{itemVersionId}/assignment
@@ -965,6 +966,21 @@ paths:
   # prefix ADR-0009 condition 1 already closes over /v1/authoring/**, so a
   # review screen showing an answer key needs no amendment to that
   # enumeration. Every path here is added to x-authoring-routes above.
+
+  /v1/authoring/review/waiting:
+    get:
+      operationId: countWaitingForReview
+      x-handler: CountWaitingForReview
+      summary: What waits for the caller to review, by subject, their own questions left out
+      tags: [review]
+      parameters: [{ $ref: '#/components/parameters/CorrelationId' }]
+      responses:
+        '200':
+          description: Counts per subject of the caller's, and the total.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringWaitingForReview' }
+        '403': { $ref: '#/components/responses/Problem' }
 
   /v1/authoring/review/assignments:
     post:
@@ -2154,6 +2170,29 @@ components:
       required: [subject]
       properties:
         subject: { type: string }
+        skip:
+          description: Item versions the reviewer has passed over for now.
+          type: array
+          maxItems: 200
+          items: { type: string, format: uuid }
+
+    AuthoringWaitingForReview:
+      type: object
+      additionalProperties: false
+      required: [total, subjects]
+      properties:
+        total: { type: integer, minimum: 0 }
+        subjects:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [subject, waiting, held]
+            properties:
+              subject: { type: string }
+              waiting: { type: integer, minimum: 0 }
+              oldestSince: { type: string, format: date-time }
+              held: { type: boolean }
 
     ReassignReviewRequest:
       type: object

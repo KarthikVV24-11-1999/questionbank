@@ -11,6 +11,7 @@ import {
   approveWithEditsSchema,
   assignmentIdSchema,
   claimNextForReviewSchema,
+  countWaitingSchema,
   getQueueHealthSchema,
   getReviewerThroughputSchema,
   itemVersionIdSchema,
@@ -53,6 +54,11 @@ export class ReviewController {
   @Post('/v1/authoring/review/assignments')
   async claimNextForReview(@Body() body: unknown, @Headers() headers: Record<string, string>, @Res() response: Response) {
     await runOperation(this.deps, response, headers, 'ClaimNextForReview', 201, claimNextForReviewSchema, body);
+  }
+
+  @Get('/v1/authoring/review/waiting')
+  async countWaiting(@Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'CountWaitingForReview', 200, countWaitingSchema, {});
   }
 
   @Post('/v1/authoring/review/assignments/:assignmentId/release')

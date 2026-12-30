@@ -222,9 +222,14 @@ export interface ClaimNextReviewAssignment {
    * `ordering === 'escalated_first'`.
    */
   readonly escalateAfterHours: number;
+  /** Versions the reviewer has passed over for now: they are not handed to them again while they say so. */
+  readonly skip?: readonly string[];
 }
 
 export interface ReviewAssignmentRepository {
+  /** How many questions of a subject wait for this reviewer, the one they hold included, how long the oldest has waited, and whether they hold one. */
+  countWaitingFor(reviewerId: string, subject: string, now: string): Promise<Result<{ readonly waiting: number; readonly oldestSince?: string; readonly held: boolean }, RepositoryError>>;
+
   /**
    * The one piece of concurrency in this milestone that can silently be
    * wrong (M4-18). One statement: `SELECT … FOR UPDATE SKIP LOCKED` over the

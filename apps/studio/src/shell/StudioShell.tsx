@@ -23,6 +23,8 @@ export interface StudioShellProps {
   readonly onNavigate: (destinationId: string) => void;
   /** What the sidebar and the palette list. Absent, every destination in the table; the Studio's entry point passes only what the person may use and what works. */
   readonly destinations?: readonly Destination[];
+  /** How many wait at a destination, by its id: said beside its name. */
+  readonly counts?: Readonly<Record<string, number>>;
   /** Who is signed in and how to leave: shown above the page. */
   readonly account?: ReactNode;
   readonly children: ReactNode;
@@ -92,8 +94,10 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
                     destination.pendingReason === undefined ? undefined : `${destination.id}-pending`
                   }
                   onClick={() => navigate(destination)}
+                  aria-label={(props.counts?.[destination.id] ?? 0) > 0 ? `${destination.label}, ${props.counts?.[destination.id]} waiting` : undefined}
                 >
                   {destination.label}
+                  {(props.counts?.[destination.id] ?? 0) > 0 ? <span className="qb-studio-sidebar__count">{props.counts?.[destination.id]}</span> : null}
                 </button>
                 {destination.pendingReason === undefined ? null : (
                   <span id={`${destination.id}-pending`} className="qb-studio-sidebar__pending">

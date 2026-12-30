@@ -222,6 +222,9 @@ describe('ClaimNextForReview keeps the claim when the advisory fingerprint canno
   }): ClaimNextForReviewHandler {
     return new ClaimNextForReviewHandler({
       assignments: {
+        async countWaitingFor(): Promise<never> {
+          throw new Error('not asked here');
+        },
         async findLiveClaimBy() {
           return (over.held ?? (() => ok(undefined)))();
         },

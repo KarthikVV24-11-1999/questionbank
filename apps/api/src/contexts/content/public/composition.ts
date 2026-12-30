@@ -79,6 +79,7 @@ import {
 } from '../application/queries/delivery-queries.js';
 import {
   ClaimNextForReviewHandler,
+  CountWaitingForReviewHandler,
   ExtendLeaseHandler,
   ReassignReviewHandler,
   ReleaseAssignmentHandler,
@@ -312,6 +313,7 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new PublishMediaAssetVersionHandler(bag),
     // Review assignment
     new ClaimNextForReviewHandler(bag),
+    new CountWaitingForReviewHandler(bag),
     new ReleaseAssignmentHandler(bag),
     new ReassignReviewHandler(bag),
     new ExtendLeaseHandler(bag),

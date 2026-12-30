@@ -43,6 +43,7 @@ import { ROLES } from '../../../../platform/auth/roles.js';
  */
 
 export const CLAIM_NEXT_FOR_REVIEW_POLICY: AuthorizationPolicy = policy('ClaimNextForReview', [ROLES.reviewer]);
+export const COUNT_WAITING_FOR_REVIEW_POLICY: AuthorizationPolicy = policy('CountWaitingForReview', [ROLES.reviewer]);
 
 /** A reviewer releases their own claim; ownership is checked at the handler, the same way `authorizeDraftAccess` checks it for a draft. */
 export const RELEASE_ASSIGNMENT_POLICY: AuthorizationPolicy = policy('ReleaseAssignment', [ROLES.reviewer]);
@@ -111,6 +112,7 @@ export const GET_REVIEWER_THROUGHPUT_POLICY: AuthorizationPolicy = policy('GetRe
 /** Every policy this module declares — what `policies.spec.ts` walks to assert each names roles and no policy invents its own array. */
 export const REVIEW_POLICIES: readonly AuthorizationPolicy[] = Object.freeze([
   CLAIM_NEXT_FOR_REVIEW_POLICY,
+  COUNT_WAITING_FOR_REVIEW_POLICY,
   RELEASE_ASSIGNMENT_POLICY,
   REASSIGN_REVIEW_POLICY,
   EXTEND_LEASE_POLICY,

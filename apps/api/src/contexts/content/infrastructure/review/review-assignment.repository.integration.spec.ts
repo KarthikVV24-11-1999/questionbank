@@ -438,6 +438,7 @@ describe('the SQL ordering agrees with the TypeScript specification (M4-46, M4-2
       reviewer.id,
       now.toISOString(),
       escalateAfterHours,
+    [],
     ]);
     const sqlOrderIds = sqlOrder.rows.map((row) => row.item_version_id);
 
@@ -502,6 +503,7 @@ describe('the SQL ordering agrees with the TypeScript specification (M4-46, M4-2
       reviewer.id,
       now.toISOString(),
       72,
+    [],
     ]);
     expect(correctOrder.rows.map((r) => r.item_version_id)).toEqual([
       trulyEscalated.itemVersionId,
@@ -518,6 +520,7 @@ describe('the SQL ordering agrees with the TypeScript specification (M4-46, M4-2
       reviewer.id,
       now.toISOString(),
       72,
+    [],
     ]);
     expect(brokenOrder.rows.map((r) => r.item_version_id)).toEqual([
       boundary.itemVersionId,
@@ -566,6 +569,7 @@ describe('the SQL ordering agrees with the TypeScript specification (M4-46, M4-2
       reviewer.id,
       now.toISOString(),
       72,
+    [],
     ]);
     expect(correctOrder.rows.map((r) => r.item_version_id)).toEqual([
       decided.itemVersionId,
@@ -582,6 +586,7 @@ describe('the SQL ordering agrees with the TypeScript specification (M4-46, M4-2
       reviewer.id,
       now.toISOString(),
       72,
+    [],
     ]);
     // The candidate's non-primary tag now also joins, duplicating its row —
     // a shape the TypeScript specification (one candidate in, one candidate

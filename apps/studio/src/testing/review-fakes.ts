@@ -1,7 +1,7 @@
 import type { AuthoringItem } from '@questionbank/contracts/content-schemas';
 import { PasswordNeeded } from '../session/staff-api.js';
 import type { PublishApi, ShortTopic } from '../publish/publish-api.js';
-import { ClaimGone, type Claim, type Decision, type ReviewApi, type Similar, type ToReview } from '../review/review-api.js';
+import { ClaimGone, type Claim, type Decision, type ReviewApi, type Similar, type ToReview, type Waiting } from '../review/review-api.js';
 import { serverQuestion, serverSolution } from './write-fakes.js';
 
 const version = (stem = 'A ball is dropped from rest.') => serverQuestion('in_review', stem).versions[0] as NonNullable<AuthoringItem['versions'][0]>;
@@ -19,17 +19,27 @@ export function toReview(similar: readonly Similar[] = [], stem?: string): ToRev
 }
 
 /** A `ReviewApi` that holds one question, and records what it was asked. */
-export function memoryReview(options: { nothing?: boolean; held?: ToReview; refuseDecisionWith?: Error } = {}) {
+export function memoryReview(options: { nothing?: boolean; held?: ToReview; queue?: readonly ToReview[]; refuseDecisionWith?: Error; waiting?: Waiting | Error } = {}) {
   const calls: string[] = [];
   const decisions: Decision[] = [];
   const item = options.held ?? toReview();
+  // the questions that wait, the one in hand first; deciding one takes it away, passing one over does not
+  let queue = options.nothing === true ? [] : [...(options.queue ?? [item])];
   const api: ReviewApi = {
-    claim: async (subject) => (calls.push(`claim ${subject}`), options.nothing === true ? null : item.claim),
-    read: async () => (calls.push('read'), item),
+    waiting: async () => {
+      if (options.waiting instanceof Error) throw options.waiting;
+      return options.waiting ?? { total: queue.length, subjects: [{ subject: 'physics', waiting: queue.length, held: false, oldestSince: '2026-01-01T00:00:00.000Z' }] };
+    },
+    claim: async (subject, skip = []) => {
+      calls.push(skip.length === 0 ? `claim ${subject}` : `claim ${subject} without ${skip.join(',')}`);
+      return queue.find((one) => !skip.includes(one.claim.itemVersionId))?.claim ?? null;
+    },
+    read: async (claim) => (calls.push('read'), queue.find((one) => one.claim.assignmentId === claim.assignmentId) ?? item),
     decide: async (_item, decision) => {
       calls.push(`decide ${decision.outcome}`);
       if (options.refuseDecisionWith !== undefined) throw options.refuseDecisionWith;
       decisions.push(decision);
+      queue = queue.filter((one) => one.claim.assignmentId !== _item.claim.assignmentId);
     },
     release: async () => void calls.push('release'),
   };

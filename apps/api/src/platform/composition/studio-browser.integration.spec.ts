@@ -292,13 +292,15 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await signIn(rpage, reviewer);
     await rpage.getByRole('button', { name: 'Review the next question' }).waitFor();
     expect(new URL(rpage.url()).pathname).toBe('/review');
+    await rpage.getByText('2 questions are waiting for you.').waitFor();
+    await rpage.getByRole('navigation', { name: 'Studio sections' }).getByRole('button', { name: 'Review, 2 waiting' }).waitFor();
     await scan(rpage, 'review-start');
     await rpage.getByRole('button', { name: 'Review the next question' }).click();
     const student0 = rpage.getByRole('region', { name: 'The question as a student sees it' });
     await student0.waitFor();
     expect(await student0.innerText()).toContain('A block slides down a frictionless ramp');
     expect(await student0.locator('math').count()).toBeGreaterThan(0);
-    await rpage.getByRole('heading', { name: 'The right answer' }).waitFor();
+    await student0.getByText('✓ The right answer').waitFor();
     await rpage.getByText('Only the component of the weight along the ramp accelerates the block.').waitFor();
     await rpage.getByText('Forgot that the ramp takes part of the weight.').waitFor();
     await rpage.getByText('The author’s own work.').waitFor();
@@ -314,26 +316,24 @@ describe('the whole path of a question, in a browser, through both apps as they 
     expect(await rpage.getByRole('region', { name: 'The question as a student sees it' }).innerText()).toContain('A block slides down a frictionless ramp');
 
     // not accepting, or asking for changes, needs a reason and a comment; nothing is sent without them
-    await rpage.getByLabel('Ask the author for changes').check();
-    await rpage.getByRole('button', { name: 'Send back to the author' }).click();
+    await rpage.getByRole('button', { name: 'Ask for changes' }).click();
+    await rpage.getByRole('button', { name: 'Send it back to the author' }).click();
     await rpage.getByRole('alert').getByText('Choose the reason.').waitFor();
     expect(await rpage.getByLabel('Why?').locator('option').allInnerTexts()).not.toContain('It is outside the syllabus.');
     await scan(rpage, 'review-deciding');
     await rpage.getByLabel('Why?').selectOption('AMBIGUOUS_STEM');
     await rpage.getByLabel('Your comment for the author').fill('Say which way the ramp slopes.');
-    await rpage.getByRole('button', { name: 'Send back to the author' }).click();
+    await rpage.getByRole('button', { name: 'Send it back to the author' }).click();
     await rpage.getByText('Sent back to the author with your reason and comment.').waitFor();
-    await scan(rpage, 'review-decided');
 
-    // the number question: approved
-    await rpage.getByRole('button', { name: 'Review the next question' }).click();
+    // the next one opens by itself: the number question, approved
     const second = rpage.getByRole('region', { name: 'The question as a student sees it' });
-    await second.waitFor();
-    expect(await second.innerText()).toContain('A stone falls from rest');
+    await second.filter({ hasText: 'A stone falls from rest' }).waitFor();
+    await scan(rpage, 'review-next');
     expect(await rpage.getByRole('heading', { name: 'The right answer' }).locator('xpath=following-sibling::p[1]').innerText()).toContain('19.6');
-    await rpage.getByLabel('Approve it').check();
     await rpage.getByRole('button', { name: 'Approve' }).click();
-    await rpage.getByText(/Approved\./u).waitFor();
+    await rpage.getByText('Approved. It’s ready to publish.').waitFor();
+    await rpage.getByText(/Nothing is waiting for you to review/u).waitFor();
 
     // ---- the author sees the reason in words, and mends the same question ----
     await page.reload();
@@ -355,14 +355,12 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await page.getByText(/waiting for a reviewer/u).waitFor();
 
     // ---- the reviewer approves it ----
+    await rpage.getByRole('button', { name: 'Look again' }).click();
     await rpage.getByRole('button', { name: 'Review the next question' }).click();
     await rpage.getByRole('region', { name: 'The question as a student sees it' }).waitFor();
     expect(await rpage.getByRole('region', { name: 'The question as a student sees it' }).innerText()).toContain('slopes at angle');
-    await rpage.getByLabel('Approve it').check();
     await rpage.getByRole('button', { name: 'Approve' }).click();
-    await rpage.getByText(/Approved\./u).waitFor();
-    await rpage.getByRole('button', { name: 'Review the next question' }).click();
-    await rpage.getByText('Nothing is waiting for review in physics right now.').waitFor();
+    await rpage.getByText(/Nothing is waiting for you to review/u).waitFor();
     await scan(rpage, 'review-nothing-waiting');
     await checking.context.close();
 

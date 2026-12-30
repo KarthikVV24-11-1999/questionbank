@@ -354,6 +354,9 @@ class StubAssignments implements ReviewAssignmentRepository {
   async findById(): Promise<never> {
     throw new Error('not exercised in this file');
   }
+  async countWaitingFor(): Promise<never> {
+    throw new Error('not asked here');
+  }
   async findLiveClaimBy(): Promise<never> {
     throw new Error('not exercised in this file');
   }

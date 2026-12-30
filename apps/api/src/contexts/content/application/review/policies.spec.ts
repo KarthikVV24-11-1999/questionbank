@@ -89,9 +89,9 @@ describe('the review policies, per DEC-M4-9 and DEC-M4-1', () => {
     expect(SOURCE).not.toMatch(/policy\([^)]*\['content_ops'\]/u);
   });
 
-  it('declares all twelve named policies and no fewer', () => {
-    expect(REVIEW_POLICIES).toHaveLength(12);
-    expect(new Set(REVIEW_POLICIES.map((p) => p.name)).size).toBe(12);
+  it('declares all thirteen named policies and no fewer', () => {
+    expect(REVIEW_POLICIES).toHaveLength(13);
+    expect(new Set(REVIEW_POLICIES.map((p) => p.name)).size).toBe(13);
   });
 
   // M5-33. The duplicate check on a proposal is asked for by whatever decides if a

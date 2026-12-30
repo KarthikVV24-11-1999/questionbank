@@ -581,3 +581,54 @@ describe('getting rid of a question', () => {
     expect((await live('?q=frictionless')).body.questions.map((question: { itemId: string }) => question.itemId)).not.toContain(itemId);
   });
 });
+
+describe('what waits for a reviewer', () => {
+  it('is counted by subject before anything is pressed, leaves out their own questions, and a passed-over one is not handed back', async () => {
+    const staff = await staffed();
+    const reviewer = await signUp('counting-reviewer');
+    await typeThePasswordAgain(staff.admin);
+    for (const role of ['reviewer', 'author']) expect((await give(staff.admin, reviewer, role)).status).toBe(200);
+    expect((await giveSubject(staff.admin, reviewer, 'physics')).status).toBe(200);
+    // written while physics is their one subject, so it needs no naming; chemistry is given after
+    const own = async () => {
+      await writeAndSend(staff, { by: reviewer });
+      expect((await giveSubject(staff.admin, reviewer, 'chemistry')).status).toBe(200);
+    };
+    const waiting = async () => {
+      const answer = await http().get('/v1/authoring/review/waiting').set(authOf(reviewer));
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      return answer.body as { total: number; subjects: Array<{ subject: string; waiting: number; held: boolean; oldestSince?: string }> };
+    };
+    // other tests leave questions in review: the count is read before and after
+    await own();
+    const before = await waiting();
+    expect(before.subjects.map((one) => one.subject)).toEqual(['chemistry', 'physics']);
+    const theirs = await writeAndSend(staff);
+    const after = await waiting();
+    expect(after.total).toBe(before.total + 1);
+    expect(after.total).toBe(after.subjects.reduce((sum, one) => sum + one.waiting, 0));
+    expect(after.subjects[1]).toMatchObject({ subject: 'physics', held: false, oldestSince: expect.any(String) });
+    expect((await http().get('/v1/authoring/review/waiting').set(authOf(staff.student))).status).toBe(403);
+
+    // the held one still counts as waiting for them, and is said to be held
+    const claim = (skip?: string[]) => http().post('/v1/authoring/review/assignments').set(authOf(reviewer)).send({ subject: 'physics', ...(skip === undefined ? {} : { skip }) });
+    const release = async (assignmentId: string) => expect((await http().post(`/v1/authoring/review/assignments/${assignmentId}/release`).set(authOf(reviewer)).send({})).status).toBe(200);
+    const first = await claim();
+    expect(first.status).toBe(201);
+    const held = await waiting();
+    expect([held.total, held.subjects[1]!.held]).toEqual([after.total, true]);
+
+    // passed over: released, and the next claim is a different one, until there is none
+    await release(first.body.assignmentId as string);
+    const passed = [first.body.itemVersionId as string];
+    for (let turn = 0; turn < after.total; turn += 1) {
+      const next = await claim(passed);
+      if (next.status === 404) break;
+      expect(passed).not.toContain(next.body.itemVersionId);
+      passed.push(next.body.itemVersionId as string);
+      await release(next.body.assignmentId as string);
+    }
+    expect((await claim(passed)).status).toBe(404);
+    expect(passed).toContain(theirs.itemVersionId);
+  });
+});

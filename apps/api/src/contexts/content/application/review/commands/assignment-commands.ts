@@ -7,6 +7,8 @@
 
 /** DEC-M4-9's pull path. `subject` is declared, never inferred — `authorizeSubjectScope` checks it against the reviewer's own scope. */
 export interface ClaimNextForReview {
+  /** Versions passed over, not to be handed out again in this request. */
+  readonly skip?: readonly string[];
   readonly subject: string;
 }
 

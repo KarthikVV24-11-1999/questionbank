@@ -683,9 +683,22 @@ export type ReviewAssignment = z.infer<typeof ReviewAssignmentSchema>;
 
 export const ClaimNextForReviewRequestSchema = z.object({
   "subject": z.string(),
+  "skip": z.array(z.string()).optional(),
 }).strict();
 
 export type ClaimNextForReviewRequest = z.infer<typeof ClaimNextForReviewRequestSchema>;
+
+export const AuthoringWaitingForReviewSchema = z.object({
+  "total": z.number().int(),
+  "subjects": z.array(z.object({
+    "subject": z.string(),
+    "waiting": z.number().int(),
+    "oldestSince": z.string().optional(),
+    "held": z.boolean(),
+  }).strict()),
+}).strict();
+
+export type AuthoringWaitingForReview = z.infer<typeof AuthoringWaitingForReviewSchema>;
 
 export const ReassignReviewRequestSchema = z.object({
   "subject": z.string(),

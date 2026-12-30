@@ -14,8 +14,9 @@ const Words = ({ of }: { readonly of: unknown }): JSX.Element => <ContentRendere
 
 const optionsOf = (version: Version): readonly { optionId: string; body: unknown }[] => (version.responseSpec.options ?? []).map((option) => ({ optionId: option.optionId, body: option.body }));
 
-export function AsAStudentSees({ version, label }: { readonly version: Version; readonly label: string }): JSX.Element {
+export function AsAStudentSees({ version, label, marked }: { readonly version: Version; readonly label: string; /** For the person deciding: the right option is marked, and why each wrong one tempts is said under it. */ readonly marked?: { readonly solution: AuthoringSolutionForQuestion | null } }): JSX.Element {
   const options = optionsOf(version);
+  const tempts = new Map((marked?.solution?.content.distractorAnalyses ?? []).map((analysis) => [analysis.optionId, analysis.misconception]));
   return (
     <div className="qb-phone" role="region" aria-label={label}>
       <Words of={version.stem} />
@@ -24,6 +25,17 @@ export function AsAStudentSees({ version, label }: { readonly version: Version; 
           {options.map((option) => (
             <li key={option.optionId}>
               <Words of={option.body} />
+              {marked !== undefined && option.optionId === version.responseSpec.correctOptionId ? (
+                <p>
+                  <strong>✓ The right answer</strong>
+                </p>
+              ) : null}
+              {tempts.has(option.optionId) ? (
+                <div className="qb-muted">
+                  <span>Why it tempts: </span>
+                  <Words of={tempts.get(option.optionId)} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -52,15 +64,19 @@ export function whereFrom(version: Version): string {
   return `Licensed from someone else.${reference}${credit}`;
 }
 
-export function Answer({ version, solution }: { readonly version: Version; /** `undefined` while it is being read, `null` when there is none. */ readonly solution: AuthoringSolutionForQuestion | null | undefined }): JSX.Element {
+export function Answer({ version, solution, marked = false }: { readonly version: Version; /** `undefined` while it is being read, `null` when there is none. */ readonly solution: AuthoringSolutionForQuestion | null | undefined; /** The options above already carry the mark and the reasons, so they are not said again. */ readonly marked?: boolean }): JSX.Element {
+  // a number has no option to carry its mark, so it is always said
+  const saidAbove = marked && version.itemType === 'SINGLE_CORRECT_MCQ';
   const options = optionsOf(version);
   const analyses = solution?.content.distractorAnalyses ?? [];
   return (
     <>
-      <section aria-labelledby="qb-answer">
-        <h3 id="qb-answer">The right answer</h3>
-        <p>{answerWords(version)}</p>
-      </section>
+      {saidAbove ? null : (
+        <section aria-labelledby="qb-answer">
+          <h3 id="qb-answer">The right answer</h3>
+          <p>{answerWords(version)}</p>
+        </section>
+      )}
       <section aria-labelledby="qb-solution">
         <h3 id="qb-solution">The solution</h3>
         {solution === undefined ? (
@@ -77,7 +93,7 @@ export function Answer({ version, solution }: { readonly version: Version; /** `
           </ol>
         )}
       </section>
-      {analyses.length === 0 ? null : (
+      {saidAbove || analyses.length === 0 ? null : (
         <section aria-labelledby="qb-tempts">
           <h3 id="qb-tempts">Why each wrong option tempts</h3>
           <ul>

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { createClient } from '@questionbank/contracts/client';
 import { StudioShell } from './shell/StudioShell.js';
 import { useRoute } from './shell/use-route.js';
+import { useWaitingCounts } from './shell/use-waiting-counts.js';
 import { visibleDestinations } from './shell/navigation.js';
 import { ItemBrowser } from './features/item-browser/ItemBrowser.js';
 import { browserSearchParams } from './features/item-browser/item-browser-model.js';
@@ -59,6 +60,8 @@ function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly my
     if (shown !== null) justArrived.current = false;
   }, [atTheDoor, astray, shown, first, navigate]);
 
+  const [counts, setCount] = useWaitingCounts(shown, offered, review.waiting, publish.approved);
+
   if (first === undefined) return <NothingYet roles={roles} signOut={signOut} />;
   const openQuestion = new URLSearchParams(search).get('question');
   // the page's own move of the address to a question it has just kept must not open the question afresh, which would take the cursor out of the box being typed in
@@ -69,12 +72,12 @@ function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly my
   const account = <SignOutButton signOut={signOut} />;
 
   return (
-    <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} account={account}>
+    <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} counts={counts} account={account}>
       {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
       {shown === 'upload' ? <Upload api={upload} topics={write.topics} userId={myUserId} subjects={subjects} onOpenMine={(batchId) => navigate('my-questions', { search: `?upload=${encodeURIComponent(batchId)}` })} /> : null}
       {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
-      {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} /> : null}
-      {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} /> : null}
+      {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} onWaiting={(total) => setCount('review-queue', total)} {...(offered.some((destination) => destination.id === 'publish') ? { onPublish: () => navigate('publish') } : {})} /> : null}
+      {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} onWaiting={(total) => setCount('publish', total)} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
       {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
       {shown === null && !atTheDoor && !astray ? (

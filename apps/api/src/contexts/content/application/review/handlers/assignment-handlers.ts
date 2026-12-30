@@ -10,10 +10,11 @@ import {
   skeletonHash,
   fingerprintFactsOf,
 } from '../../../domain/review/fingerprint.js';
-import { applicationError, authorize, authorizeSubjectScope, type ApplicationError } from '../../authorization.js';
+import { subjectScopesOf, applicationError, authorize, authorizeSubjectScope, type ApplicationError } from '../../authorization.js';
 import type { ApplicationContext, AuditRecorder, Clock } from '../../ports.js';
 import {
   CLAIM_NEXT_FOR_REVIEW_POLICY,
+  COUNT_WAITING_FOR_REVIEW_POLICY,
   EXTEND_LEASE_POLICY,
   REASSIGN_REVIEW_POLICY,
   RELEASE_ASSIGNMENT_POLICY,
@@ -113,6 +114,33 @@ abstract class AssignmentHandler {
   }
 }
 
+/**
+ * What waits for a reviewer, by subject, before they press anything: their own questions are not in it, because they may not review them. It hands nothing out.
+ */
+export class CountWaitingForReviewHandler extends AssignmentHandler {
+  readonly name = 'CountWaitingForReview';
+  readonly policy = COUNT_WAITING_FOR_REVIEW_POLICY;
+
+  async handle(_query: Record<string, never>, context: ApplicationContext): Promise<Result<WaitingForReview, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+
+    const now = this.deps.clock.now().toISOString();
+    const subjects: WaitingForReview['subjects'][number][] = [];
+    for (const subject of [...subjectScopesOf(context)].sort()) {
+      const counted = await this.deps.assignments.countWaitingFor(context.principal.id, subject, now);
+      if (!counted.ok) return err(fromContent(counted.error));
+      subjects.push({ subject, ...counted.value });
+    }
+    return ok({ total: subjects.reduce((sum, one) => sum + one.waiting, 0), subjects });
+  }
+}
+
+export interface WaitingForReview {
+  readonly total: number;
+  readonly subjects: ReadonlyArray<{ readonly subject: string; readonly waiting: number; readonly oldestSince?: string; readonly held: boolean }>;
+}
+
 export class ClaimNextForReviewHandler extends AssignmentHandler {
   readonly name = 'ClaimNextForReview';
   readonly policy = CLAIM_NEXT_FOR_REVIEW_POLICY;
@@ -140,6 +168,7 @@ export class ClaimNextForReviewHandler extends AssignmentHandler {
       now: now.toISOString(),
       leaseExpiresAt: new Date(now.getTime() + this.deps.reviewPolicy.leaseHours * HOUR_MS).toISOString(),
       escalateAfterHours: this.deps.reviewPolicy.escalateAfterHours,
+      ...(command.skip === undefined ? {} : { skip: command.skip }),
     });
     if (!claimed.ok) return err(fromContent(claimed.error));
 
