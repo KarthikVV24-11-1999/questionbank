@@ -8,7 +8,13 @@ const stocked = (ready: Readonly<Record<string, number>> = {}) => async (ids: re
   const topics = ids.map((conceptIdentityId) => ({ conceptIdentityId, published: 20, ready: ready[conceptIdentityId] ?? 20 }));
   return { topics, published: 0, ready: 0 };
 };
-const sources = (learning: FakeLearningApi, overrides: { taxonomyVersionId?: string | null; lastAttemptId?: string | null; declaredScope?: boolean; ready?: Readonly<Record<string, number>> } = {}) => {
+/** A learner who has answered something, so is past the check that starts them off. */
+const begun = () => {
+  const learning = new FakeLearningApi();
+  learning.map = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]);
+  return learning;
+};
+const sources = (learning: FakeLearningApi, overrides: { taxonomyVersionId?: string | null; lastAttemptId?: string | null; ready?: Readonly<Record<string, number>> } = {}) => {
   const { ready, ...rest } = overrides;
   return { learning, availability: stocked(ready), taxonomyVersionId: TAXONOMY, lastAttemptId: null, ...rest };
 };
@@ -29,7 +35,7 @@ describe('the one next action (M7-57)', () => {
   });
 
   it('does not show a concept the plan no longer lists: a resolved escalation is what the server stopped sending, and nothing here remembers it', async () => {
-    const learning = new FakeLearningApi();
+    const learning = begun();
     learning.plan = plan({ escalated: [escalation(2)] });
     expect(await chooseNextAction(sources(learning))).toMatchObject({ conceptIdentityId: concept(2) });
     learning.plan = plan({ escalated: [] });
@@ -57,16 +63,16 @@ describe('the one next action (M7-57)', () => {
   });
 
   it('points at the report of the last sitting when there is one and nothing else is asked of the learner', async () => {
-    const learning = new FakeLearningApi();
+    const learning = begun();
     learning.reports.set('att-1', report());
     expect(await chooseNextAction(sources(learning, { lastAttemptId: 'att-1' }))).toEqual({ kind: 'read-report', attemptId: 'att-1' });
   });
 
   it('says there is nothing to do where there is no report either: a report the server does not have is not an error', async () => {
-    const learning = new FakeLearningApi();
+    const learning = begun();
     learning.reports.set('att-1', notFound());
     expect(await chooseNextAction(sources(learning, { lastAttemptId: 'att-1' }))).toEqual({ kind: 'nothing' });
-    expect(await chooseNextAction(sources(new FakeLearningApi()))).toEqual({ kind: 'nothing' });
+    expect(await chooseNextAction(sources(begun()))).toEqual({ kind: 'nothing' });
   });
 
   it('lets every other failure through, rather than say there is nothing to do when it could not tell', async () => {
@@ -76,7 +82,7 @@ describe('the one next action (M7-57)', () => {
     const noWeakest = new FakeLearningApi();
     noWeakest.weakest = unreachable();
     await expect(chooseNextAction(sources(noWeakest))).rejects.toThrow('Failed to fetch');
-    const noReport = new FakeLearningApi();
+    const noReport = begun();
     noReport.reports.set('att-1', unreachable());
     await expect(chooseNextAction(sources(noReport, { lastAttemptId: 'att-1' }))).rejects.toThrow('Failed to fetch');
   });
@@ -84,53 +90,46 @@ describe('the one next action (M7-57)', () => {
   describe('the diagnostic (M8-32, FR-STU-03)', () => {
     const answered = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]);
 
-    it('is offered to a learner who has declared what they have studied and has answered nothing', async () => {
+    it('is offered to a learner who has answered nothing, whether or not they have said which chapters they have studied', async () => {
       const learning = new FakeLearningApi();
-      expect(await chooseNextAction(sources(learning, { declaredScope: true }))).toEqual({ kind: 'diagnostic' });
+      expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'diagnostic' });
       expect(learning.calls).toEqual(['getReviewPlan', `suggestRemediation ${TAXONOMY}`, 'getConceptMap']);
-    });
-
-    it('is not offered without a declared scope, which is what a short run is taken across, and the map is not read for it', async () => {
-      const learning = new FakeLearningApi();
-      expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'nothing' });
-      expect(await chooseNextAction(sources(learning, { declaredScope: false }))).toEqual({ kind: 'nothing' });
-      expect(learning.calls.includes('getConceptMap')).toBe(false);
     });
 
     it('is not offered to a learner with any answer on the map, who has begun, and is not offered when the exam\'s syllabus is not known', async () => {
       const learning = new FakeLearningApi();
       learning.map = answered;
-      expect(await chooseNextAction(sources(learning, { declaredScope: true }))).toEqual({ kind: 'nothing' });
+      expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'nothing' });
       const unknown = new FakeLearningApi();
-      expect(await chooseNextAction(sources(unknown, { declaredScope: true, taxonomyVersionId: null }))).toEqual({ kind: 'nothing' });
+      expect(await chooseNextAction(sources(unknown, { taxonomyVersionId: null }))).toEqual({ kind: 'nothing' });
       expect(unknown.calls.includes('getConceptMap')).toBe(false);
     });
 
     it('comes after what the evidence says to do: an escalated topic, one that is due, the weakest', async () => {
       const learning = new FakeLearningApi();
       learning.plan = plan({ escalated: [escalation(2)] });
-      expect(await chooseNextAction(sources(learning, { declaredScope: true }))).toMatchObject({ kind: 'practise', why: 'escalated' });
+      expect(await chooseNextAction(sources(learning))).toMatchObject({ kind: 'practise', why: 'escalated' });
       expect(learning.calls.includes('getConceptMap')).toBe(false);
       const onlyDue = new FakeLearningApi();
     onlyDue.plan = plan({ due: [scheduled(5), scheduled(6), scheduled(5)] });
     expect(await chooseNextAction(sources(onlyDue))).toMatchObject({ why: 'due', conceptIdentityId: concept(5), then: [concept(6)] });
     const weak = new FakeLearningApi();
       weak.weakest = [concept(3)];
-      expect(await chooseNextAction(sources(weak, { declaredScope: true }))).toMatchObject({ kind: 'practise', why: 'weakest' });
+      expect(await chooseNextAction(sources(weak))).toMatchObject({ kind: 'practise', why: 'weakest' });
     });
 
     it('comes before the report of a sitting', async () => {
       const learning = new FakeLearningApi();
       learning.reports.set('att-1', report());
-      expect(await chooseNextAction(sources(learning, { declaredScope: true, lastAttemptId: 'att-1' }))).toEqual({ kind: 'diagnostic' });
+      expect(await chooseNextAction(sources(learning, { lastAttemptId: 'att-1' }))).toEqual({ kind: 'diagnostic' });
       learning.map = answered;
-      expect(await chooseNextAction(sources(learning, { declaredScope: true, lastAttemptId: 'att-1' }))).toEqual({ kind: 'read-report', attemptId: 'att-1' });
+      expect(await chooseNextAction(sources(learning, { lastAttemptId: 'att-1' }))).toEqual({ kind: 'read-report', attemptId: 'att-1' });
     });
 
     it('is left out, and not an error, when the map cannot be read: the invitation is never why home does not open', async () => {
       const learning = new FakeLearningApi();
       learning.map = unreachable();
-      expect(await chooseNextAction(sources(learning, { declaredScope: true }))).toEqual({ kind: 'nothing' });
+      expect(await chooseNextAction(sources(learning))).toEqual({ kind: 'nothing' });
     });
   });
 
@@ -165,7 +164,7 @@ describe('the one next action (M7-57)', () => {
     });
 
     it('goes on to the next kind of thing to do when nothing in one can be practised, and still says what is waiting', async () => {
-      const learning = new FakeLearningApi();
+      const learning = begun();
       learning.plan = plan({ due: [scheduled(5)] });
       learning.weakest = [concept(6)];
       expect(await chooseNextAction(sources(learning, { ready: { [concept(5)]: 0 } }))).toMatchObject({ why: 'weakest', conceptIdentityId: concept(6), waiting: { conceptIdentityId: concept(5) } });

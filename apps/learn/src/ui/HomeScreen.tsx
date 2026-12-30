@@ -46,7 +46,7 @@ interface Home {
 async function loadHome(learning: LearningApi, availability: AssessmentApi['getPracticeAvailability'], profiles: Pick<ProfileApi, 'getProfile'> | undefined, lastAttemptId: string | null): Promise<Home> {
   const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
   const pins = pinsOf(profile);
-  const action = await chooseNextAction({ learning, availability, taxonomyVersionId: pins?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId });
+  const action = await chooseNextAction({ learning, availability, taxonomyVersionId: pins?.taxonomyVersionId ?? null, lastAttemptId });
   const asked = [...(action.kind === 'practise' ? [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }] : []), ...(action.waiting === undefined ? [] : [action.waiting])];
   const names = asked.length === 0 ? NO_NAMES : await nameTopicsSoftly(learning, asked);
   // the weakest topic is said as sure as the map is, so the map is asked how it stands; the invitation and every other action need no more than they have
@@ -89,7 +89,12 @@ function Action({ home, learning, assessment, context, onOpen }: { readonly home
     return (
       <>
         <h2>See where you stand</h2>
-        <p>Answer {DIAGNOSTIC_LENGTH} short questions across the chapters you have studied, and we will show you which topics need work.</p>
+        <p>{`Answer ${DIAGNOSTIC_LENGTH} short questions across ${home.profile?.scope == null ? 'the whole syllabus' : 'the chapters you have studied'}, and we will show you which topics need work.`}</p>
+        {home.profile?.scope == null ? (
+          <p>
+            Or <a href={screenHref({ onboarding: 'coverage' })}>choose the chapters you have studied</a> first, and it will keep to those.
+          </p>
+        ) : null}
         <DiagnosticButton exam={home.pins} assessment={assessment} context={context} onOpen={onOpen} />
       </>
     );
@@ -105,8 +110,25 @@ function Action({ home, learning, assessment, context, onOpen }: { readonly home
       </>
     );
   }
-  if (action.waiting !== undefined) return <p>There is nothing new to practise just now. More questions are on the way.</p>;
-  return <p>There is nothing to do right now. When you have sat a paper, what to work on next appears here.</p>;
+  if (home.profile !== null && home.pins === null) {
+    return (
+      <>
+        <h2>Choose your exam</h2>
+        <p>Tell us which exam you are preparing for, and you can start straight away.</p>
+        <a className="qb-button qb-button--main" href={screenHref({ onboarding: true })}>
+          Choose your exam
+        </a>
+      </>
+    );
+  }
+  return (
+    <>
+      <p>{action.waiting === undefined ? 'Nothing is due just now. Practise any chapter you like.' : 'There is nothing new to recommend just now; more questions are on the way. Practise any chapter you like.'}</p>
+      <a className="qb-button qb-button--main" href={screenHref({ map: true })}>
+        Choose a chapter
+      </a>
+    </>
+  );
 }
 
 /** The screen a learner opens (M7-57): one next action, chosen by the server's answers, and not a list of everything available. */
@@ -136,7 +158,7 @@ export function HomeScreen({
           <Action home={home.value} learning={learning} assessment={assessment} context={context} onOpen={onOpen} />
         </div>
       ) : null}
-      {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && !home.value.profile.onboarding.skipped ? (
+      {home.status === 'loaded' && home.value.profile !== null && home.value.profile.onboarding.next !== null && !home.value.profile.onboarding.skipped && home.value.pins !== null ? (
         <p className="qb-quiet">
           <a href={screenHref({ onboarding: true })}>Tell us about your exam</a> (optional) so we can start you in the right place.
         </p>

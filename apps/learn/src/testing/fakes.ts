@@ -336,7 +336,7 @@ export class FakeLearningApi implements LearningApi {
   /** What the syllabus calls each topic; one the syllabus does not have is refused, as the server refuses it. */
   topics = new Map<string, NamedConceptDto>(TOPICS.map((topic) => [topic.conceptIdentityId, topic]));
   namesFail: Error | null = null;
-  map: ConceptMapDto | Error = { asOf: '2026-11-04T09:00:00.000Z', concepts: [], assessedCount: 0, unassessedCount: 0 };
+  map: ConceptMapDto | Error = { asOf: '2026-11-04T09:00:00.000Z', syllabus: [], concepts: [], assessedCount: 0, unassessedCount: 0 };
   evidenceOf = new Map<string, (offset: number, limit: number) => ConceptEvidenceDto | Error>();
 
   async getReviewPlan(): Promise<ReviewPlanDto> {

@@ -30,6 +30,8 @@ interface Loaded {
   readonly options: ScopeOptionsDto | null;
   /** The chapters are being asked again, though the profile has some: by request, or because the syllabus has moved on. */
   readonly reopened: boolean;
+  /** The exam is being asked again, though it is already known. */
+  readonly editingExam: boolean;
   readonly openedAtMs: number;
 }
 
@@ -41,22 +43,22 @@ const CLASSES: ReadonlyArray<readonly ['class_11' | 'class_12' | 'repeater', str
 
 const SAVED_HERE = 'Saved on this device. It will be sent when you are back online.';
 
-/** `edit: 'coverage'` opens the chapters again for a learner who has already given them. A scope the syllabus has moved on from (`needs_review`) opens them without being asked. */
-export function OnboardingScreen({ profiles, drafts, assessment, edit = null, mailSent = false, context, onOpen }: { readonly profiles: ProfileApi; readonly drafts: DraftStore; readonly assessment: Pick<AssessmentApi, 'createDiagnosticAttempt' | 'startAttempt'>; readonly edit?: 'coverage' | null; readonly mailSent?: boolean; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
+/** `edit` opens a question again for a learner who has already answered it, from their account menu: the exam, after which the chapters are asked, or the chapters, after which home. A scope the syllabus has moved on from (`needs_review`) opens them without being asked. */
+export function OnboardingScreen({ profiles, drafts, assessment, edit = null, mailSent = false, context, onOpen }: { readonly profiles: ProfileApi; readonly drafts: DraftStore; readonly assessment: Pick<AssessmentApi, 'createDiagnosticAttempt' | 'startAttempt'>; readonly edit?: 'exam' | 'coverage' | null; readonly mailSent?: boolean; readonly context: ScreenContext; readonly onOpen: (href: string) => void }): JSX.Element {
   const loaded = useRemote<Loaded>(async () => {
     const openedAtMs = context.analytics.nowMs();
     // Anything waiting is sent before the screen is drawn, so that what is shown is what the server holds.
     await sendDraft({ drafts, profiles }, sentDraft(context.analytics));
     const [profile, draft] = await Promise.all([profiles.getProfile().catch(() => null), drafts.read().catch(() => null)]);
     const standing = withDraft(profile, draft);
-    const choices = standing.next === 'exam' ? await profiles.examChoices().catch(() => null) : null;
+    const choices = standing.next === 'exam' || edit === 'exam' ? await profiles.examChoices().catch(() => null) : null;
     const reopened = standing.examCode !== null && (edit === 'coverage' || profile?.scope?.status === 'needs_review');
     const options = standing.next === 'coverage' || reopened ? await profiles.scopeOptions().catch(() => null) : null;
-    return { profile, draft, standing, choices, options, reopened, openedAtMs };
+    return { profile, draft, standing, choices, options, reopened, editingExam: edit === 'exam', openedAtMs };
   });
 
   const home = screenHref({});
-  const here = (): void => onOpen(screenHref({ onboarding: true }));
+  const here = (): void => onOpen(edit === 'exam' ? screenHref({ onboarding: 'coverage' }) : edit === 'coverage' ? home : screenHref({ onboarding: true }));
 
   const save = useSubmit(
     async ({ step, form, read, opened }: { readonly step: OnboardingStep; readonly form: FormData; readonly read: (form: FormData) => ProfileChange; readonly opened: number }) => {
@@ -89,9 +91,13 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
       {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
       {save.failure === null ? null : <p role="alert">{save.failure}</p>}
       <p className="qb-quiet">
-        <a href={home} onClick={(event) => (event.preventDefault(), skip.go(undefined))}>
-          Skip for now
-        </a>
+        {edit === null ? (
+          <a href={home} onClick={(event) => (event.preventDefault(), skip.go(undefined))}>
+            Skip for now
+          </a>
+        ) : (
+          <a href={home}>Back without changing</a>
+        )}
       </p>
     </main>
   );
@@ -107,7 +113,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
   const offlineNote = loaded.profile === null ? <p role="note">You appear to be offline. What you answer is kept on this device and sent when you are back.</p> : null;
   const waitingNote = waiting ? <p role="note">{SAVED_HERE}</p> : null;
 
-  if (standing.next === 'exam') {
+  if (standing.next === 'exam' || loaded.editingExam) {
     const exams = loaded.choices?.exams ?? [];
     return (
       <form aria-label="Your exam" onSubmit={submit('exam', (form) => {
@@ -123,7 +129,7 @@ function Step({ loaded, coverageHref, save, busy, assessment, context, onOpen }:
           <>
             <label className="qb-field">
               Which exam are you preparing for?{' '}
-              <select name="exam" defaultValue="">
+              <select name="exam" defaultValue={standing.examCode === null || loaded.profile?.exam == null ? '' : `${standing.examCode}|${loaded.profile.exam.targetYear}`}>
                 <option value="" disabled>
                   Choose one
                 </option>

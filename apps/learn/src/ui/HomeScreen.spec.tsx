@@ -24,6 +24,9 @@ function open(learning: FakeLearningApi, overrides: Partial<ScreenContext> = {},
   return { onOpen, assessment, view };
 }
 
+/** A learner who has answered something, so is past the check that starts them off. */
+const begun = () => Object.assign(new FakeLearningApi(), { map: conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]) });
+
 describe('the home screen (M7-57)', () => {
   it('names one next action, an escalated concept first, and not a list of what is available', async () => {
     const learning = new FakeLearningApi();
@@ -64,15 +67,15 @@ describe('the home screen (M7-57)', () => {
   });
 
   it('shows a concept whose escalation was resolved no more, because the plan no longer lists it', async () => {
-    const learning = new FakeLearningApi();
+    const learning = begun();
     learning.plan = plan({ escalated: [] });
     open(learning);
-    expect(await screen.findByText(/nothing to do right now/u)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Choose a chapter' })).toHaveAttribute('href', '?map=1');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('links to the report of the last sitting when there is one and nothing is waiting on the learner', async () => {
-    const learning = new FakeLearningApi();
+    const learning = begun();
     learning.reports.set('att-1', report());
     open(learning, { lastAttemptId: 'att-1' });
     const link = await screen.findByRole('link', { name: 'Read your report' });
@@ -177,29 +180,30 @@ describe('the home screen (M7-57)', () => {
   });
 
   it('shows a report that is not there as nothing to do, and a report that failed some other way as the failure', async () => {
-    const missing = new FakeLearningApi();
+    const missing = begun();
     missing.reports.set('att-1', notFound());
     open(missing, { lastAttemptId: 'att-1' });
-    expect(await screen.findByText(/nothing to do right now/u)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing is due just now/u)).toBeInTheDocument();
   });
 
   it('invites the learner to say who they are, as a link, and only while onboarding has something to ask and has not been skipped', async () => {
     const profiles = new FakeProfileApi();
-    const learning = new FakeLearningApi();
+    profiles.profile = { ...chosenProfile(), onboarding: { steps: [], next: 'class', skipped: false } };
+    const learning = begun();
     render(<HomeScreen learning={learning} assessment={server()} profiles={profiles} context={context()} onOpen={() => undefined} />);
     const link = await screen.findByRole('link', { name: 'Tell us about your exam' });
     expect(link).toHaveAttribute('href', '?onboarding=1');
     cleanup();
 
-    profiles.profile = { ...emptyProfile(), onboarding: { steps: [], next: 'class', skipped: true } };
+    profiles.profile = { ...chosenProfile(), onboarding: { steps: [], next: 'class', skipped: true } };
     render(<HomeScreen learning={learning} assessment={server()} profiles={profiles} context={context()} onOpen={() => undefined} />);
-    await screen.findByText(/nothing to do right now/u);
+    await screen.findByText(/Nothing is due just now/u);
     expect(screen.queryByRole('link', { name: 'Tell us about your exam' })).toBeNull();
     cleanup();
 
-    profiles.profile = { ...emptyProfile(), onboarding: { steps: [], next: null, skipped: false } };
+    profiles.profile = { ...chosenProfile(), onboarding: { steps: [], next: null, skipped: false } };
     render(<HomeScreen learning={learning} assessment={server()} profiles={profiles} context={context()} onOpen={() => undefined} />);
-    await screen.findByText(/nothing to do right now/u);
+    await screen.findByText(/Nothing is due just now/u);
     expect(screen.queryByRole('link', { name: 'Tell us about your exam' })).toBeNull();
   });
 
@@ -247,7 +251,7 @@ describe('the home screen (M7-57)', () => {
     const without = new FakeLearningApi();
     without.weakest = [concept(3)];
     open(without, {}, server(), new FakeProfileApi());
-    await screen.findByText(/nothing to do right now/u);
+    await screen.findByRole('heading', { name: 'Choose your exam' });
     expect(without.calls.some((call) => call.startsWith('suggestRemediation'))).toBe(false);
   });
 
@@ -259,9 +263,9 @@ describe('the home screen (M7-57)', () => {
     expect(learning.calls.filter((call) => call.startsWith('conceptNames'))).toEqual([`conceptNames ${TAXONOMY} ${concept(2)}`]);
     cleanup();
 
-    const nothing = new FakeLearningApi();
+    const nothing = begun();
     open(nothing);
-    await screen.findByText(/nothing to do right now/u);
+    await screen.findByText(/Nothing is due just now/u);
     expect(nothing.calls.some((call) => call.startsWith('conceptNames'))).toBe(false);
   });
 
@@ -392,16 +396,23 @@ describe('the home screen (M7-57)', () => {
       await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
     });
 
-    it('is not offered without a declared scope, nor to a learner whose map already holds an answer', async () => {
-      open(new FakeLearningApi(), {}, server());
-      await screen.findByText(/nothing to do right now/u);
+    it('is offered across the whole syllabus to a learner who skipped the chapters, with a way to choose them there', async () => {
+      open(new FakeLearningApi());
+      expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument();
+      expect(screen.getByText(/across the whole syllabus/u)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'choose the chapters you have studied' })).toHaveAttribute('href', '?onboarding=coverage');
+    });
+
+    it('is not offered to a learner whose map already holds an answer', async () => {
+      open(begun(), {}, server(), scoped());
+      await screen.findByText(/Nothing is due just now/u);
       expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
-      cleanup();
-      const answered = new FakeLearningApi();
-      answered.map = conceptMap([mapped(1, { kind: 'tentative', leaning: 'weak' })]);
-      open(answered, {}, server(), scoped());
-      await screen.findByText(/nothing to do right now/u);
-      expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    });
+
+    it('sends a learner who has chosen no exam to choose one, and never says there is nothing to do', async () => {
+      open(new FakeLearningApi(), {}, server(), new FakeProfileApi());
+      expect(await screen.findByRole('link', { name: 'Choose your exam' })).toHaveAttribute('href', '?onboarding=1');
+      expect(screen.queryByText(/nothing/iu)).toBeNull();
     });
 
     it('shows a learner nothing in our vocabulary, and has no accessibility violation', async () => {

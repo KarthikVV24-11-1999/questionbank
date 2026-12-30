@@ -610,9 +610,10 @@ components:
           type: array
           items:
             type: object
-            required: [nodeId, parentNodeId, displayName, depth]
+            required: [nodeId, conceptIdentityId, parentNodeId, displayName, depth]
             properties:
               nodeId: { type: string, format: uuid }
+              conceptIdentityId: { type: string, format: uuid }
               parentNodeId: { type: [string, 'null'], format: uuid }
               displayName: { type: string }
               depth: { type: integer, minimum: 0 }
@@ -814,9 +815,29 @@ components:
 
     ConceptMap:
       type: object
-      required: [asOf, concepts, assessedCount, unassessedCount]
+      required: [asOf, syllabus, concepts, assessedCount, unassessedCount]
       properties:
         asOf: { type: string, format: date-time }
+        syllabus:
+          type: array
+          description: Every subject and chapter of the syllabus, answered on or not, in the syllabus's order.
+          items:
+            type: object
+            required: [nodeId, name, chapters]
+            properties:
+              nodeId: { type: string, format: uuid }
+              name: { type: string }
+              chapters:
+                type: array
+                items:
+                  type: object
+                  required: [nodeId, name, conceptIdentityIds]
+                  properties:
+                    nodeId: { type: string, format: uuid }
+                    name: { type: string }
+                    conceptIdentityIds:
+                      type: array
+                      items: { type: string, format: uuid }
         concepts:
           type: array
           items: { $ref: '#/components/schemas/MappedConcept' }

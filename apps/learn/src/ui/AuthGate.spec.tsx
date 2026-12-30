@@ -28,6 +28,7 @@ describe('who sees the app', () => {
     expect(await screen.findByText('The app')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Your account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change exam and chapters' })).toHaveAttribute('href', '?onboarding=exam');
   });
 
   it('waits for the server before showing anything, rather than showing the app and then taking it away', () => {

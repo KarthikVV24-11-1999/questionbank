@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
 import { FakeApi } from '../testing/fakes.js';
 import { aRunDocument, aSigner, encode } from '../testing/signed-package.js';
-import { emptyProfile, FakeProfileApi, MemoryDrafts, NODE, refusal } from '../testing/profile-fakes.js';
+import { chosenProfile, emptyProfile, FakeProfileApi, MemoryDrafts, NODE, refusal } from '../testing/profile-fakes.js';
 import { NO_DRAFTS } from '../onboarding/draft.js';
 import { OnboardingScreen } from './OnboardingScreen.js';
 import { groupBySubject } from './ChapterPicker.js';
@@ -19,7 +19,7 @@ const aServer = () => {
   return new FakeApi({ bytes, ...signer.sign(bytes), keyId: signer.keyId }, { keyId: signer.keyId, publicKey: signer.publicKey });
 };
 
-function open(over: { profiles?: FakeProfileApi; drafts?: MemoryDrafts; rig?: ReturnType<typeof analyticsRig>; drafting?: typeof NO_DRAFTS; edit?: 'coverage'; mailSent?: boolean; assessment?: FakeApi } = {}) {
+function open(over: { profiles?: FakeProfileApi; drafts?: MemoryDrafts; rig?: ReturnType<typeof analyticsRig>; drafting?: typeof NO_DRAFTS; edit?: 'exam' | 'coverage'; mailSent?: boolean; assessment?: FakeApi } = {}) {
   const profiles = over.profiles ?? new FakeProfileApi();
   const drafts = over.drafts ?? new MemoryDrafts();
   const rig = over.rig ?? analyticsRig();
@@ -485,5 +485,30 @@ describe('what you have studied: chapters under their own subject', () => {
     ]);
     expect(groupBySubject([])).toEqual([]);
     expect(groupBySubject([{ nodeId: 'a', parentNodeId: 'gone', displayName: 'Orphan', depth: 1 }])).toEqual([]);
+  });
+});
+
+describe('changing the exam and the chapters later, from the account menu', () => {
+  const known = () => Object.assign(new FakeProfileApi(), { profile: { ...chosenProfile(), onboarding: { steps: [], next: null, skipped: false } } });
+
+  it('asks the exam again with the one chosen already picked, and goes on to the chapters', async () => {
+    const profiles = known();
+    const { onOpen } = open({ profiles, edit: 'exam' });
+    expect(await screen.findByRole('combobox')).toHaveValue(`JEE_MAIN|${profiles.profile.exam!.targetYear}`);
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'JEE_MAIN|2028');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith('?onboarding=coverage'));
+    expect(profiles.updates).toEqual([{ examCode: 'JEE_MAIN', targetYear: '2028' }]);
+  });
+
+  it('goes home once the chapters have been changed, and leaving without changing them skips nothing', async () => {
+    const profiles = known();
+    const { onOpen } = open({ profiles, edit: 'coverage' });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Mechanics' }));
+    expect(screen.queryByRole('link', { name: 'Skip for now' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back without changing' })).toHaveAttribute('href', '?');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith('?'));
+    expect(profiles.calls).not.toContain('skipOnboarding');
   });
 });

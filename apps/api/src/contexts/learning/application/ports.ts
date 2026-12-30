@@ -370,6 +370,7 @@ export interface ExamOption {
 /** One chapter or topic of a taxonomy version, as a learner picks it. */
 export interface ScopeNode {
   readonly nodeId: string;
+  readonly conceptIdentityId: string;
   readonly parentNodeId: string | null;
   readonly displayName: string;
   readonly depth: number;

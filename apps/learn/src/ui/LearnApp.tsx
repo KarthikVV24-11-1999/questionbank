@@ -245,7 +245,7 @@ function RunHeading({ practice, run, count }: { readonly practice: PracticeLinks
     <>
       <h1 className="qb-run">{measuring ? `Starting check · ${questions}` : topic === null ? `Practising · ${questions}` : `Practising: ${topic} · ${questions}`}</h1>
       {measuring ? <p className="qb-quiet">Nothing is marked until you finish. If you do not know one, say so.</p> : null}
-      {run?.strategy === 'filtered' && run.conceptIdentityIds.length === 1 && count < PRACTICE_RUN_SIZE ? <p className="qb-quiet">{`We have only ${questions} ready on this topic, so this is a short run.`}</p> : null}
+      {run?.strategy === 'filtered' && run.conceptIdentityIds.length > 0 && count < PRACTICE_RUN_SIZE ? <p className="qb-quiet">{`We have only ${questions} ready ${run.conceptIdentityIds.length === 1 ? 'on this topic' : 'in this chapter'}, so this is a short run.`}</p> : null}
     </>
   );
 }

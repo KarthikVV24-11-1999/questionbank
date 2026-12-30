@@ -67,7 +67,7 @@ export const mapped = (n: number, standing: MappedConceptDto['standing'], overri
   return { conceptIdentityId: topic.conceptIdentityId, name: topic.name, path: [...topic.path], standing, evidenceCount: 8, lastEvidenceAt: '2026-11-01T09:30:00.000Z', inDeclaredScope: null, ...overrides };
 };
 
-export const conceptMap = (concepts: MappedConceptDto[], overrides: Partial<ConceptMapDto> = {}): ConceptMapDto => ({ asOf: '2026-11-04T09:00:00.000Z', concepts, assessedCount: concepts.length, unassessedCount: 5, ...overrides });
+export const conceptMap = (concepts: MappedConceptDto[], overrides: Partial<ConceptMapDto> = {}): ConceptMapDto => ({ asOf: '2026-11-04T09:00:00.000Z', syllabus: [], concepts, assessedCount: concepts.length, unassessedCount: 5, ...overrides });
 
 export const evidence = (n: number, total: number, offset = 0, limit = 20, standing: ConceptEvidenceDto['standing'] = { kind: 'asserted', state: 'weak', confidence: 0.6 }): ConceptEvidenceDto => {
   const topic = TOPICS.find((t) => t.conceptIdentityId === concept(n)) as NamedConceptDto;

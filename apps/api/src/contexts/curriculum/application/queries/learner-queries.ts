@@ -82,6 +82,8 @@ export class ResolveExamChoiceQuery implements Handler<ResolveExamChoice, ExamCh
 
 export interface ScopeNodeView {
   readonly nodeId: string;
+  /** The topic the node is, which stays the same across syllabus versions and is what questions are tagged to. */
+  readonly conceptIdentityId: string;
   readonly parentNodeId: string | null;
   readonly displayName: string;
   readonly depth: number;
@@ -142,7 +144,7 @@ export class ListScopeNodesQuery implements Handler<ListScopeNodes, ScopeNodesVi
     if (!permitted.ok) return permitted;
     const version = await publishedTaxonomy(this.deps, query.taxonomyVersionId);
     if (!version.ok) return version;
-    const nodes = version.value.nodes.map((node): ScopeNodeView => ({ nodeId: node.conceptNodeId, parentNodeId: node.parentNodeId ?? null, displayName: node.displayName, depth: node.depth }));
+    const nodes = version.value.nodes.map((node): ScopeNodeView => ({ nodeId: node.conceptNodeId, conceptIdentityId: node.conceptIdentityId, parentNodeId: node.parentNodeId ?? null, displayName: node.displayName, depth: node.depth }));
     return ok(
       Object.freeze({
         taxonomyVersionId: version.value.taxonomyVersionId,

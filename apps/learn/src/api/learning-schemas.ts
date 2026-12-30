@@ -115,6 +115,7 @@ export type MappedConceptDto = z.infer<typeof mappedConceptSchema>;
 
 export const conceptMapSchema = z.object({
   asOf: z.string(),
+  syllabus: z.array(z.object({ nodeId: z.string(), name: z.string(), chapters: z.array(z.object({ nodeId: z.string(), name: z.string(), conceptIdentityIds: z.array(z.string()) })) })),
   concepts: z.array(mappedConceptSchema),
   assessedCount: z.number().int().min(0),
   unassessedCount: z.number().int().min(0),

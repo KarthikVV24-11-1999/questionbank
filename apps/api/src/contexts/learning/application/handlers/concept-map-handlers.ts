@@ -6,7 +6,7 @@ import type { LearnerProfile } from '../../domain/learner-profile.js';
 import type { DifficultyEstimate, EvidenceOutcome } from '../../domain/mastery-evidence.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, Clock, ConceptMapStore, CurriculumSource, LearnerProfileStore, MasteryRuleSetRepository, NamedConcept } from '../ports.js';
+import type { ApplicationContext, Clock, ConceptMapStore, CurriculumSource, LearnerProfileStore, MasteryRuleSetRepository, NamedConcept, ScopeNode } from '../ports.js';
 
 /**
  * `GetConceptMap` and `GetConceptEvidence` — what the learner knows, concept by concept, and the responses a state is made of (M8-28, FR-STU-04). The learner is the principal and is never a field, so
@@ -65,13 +65,44 @@ export interface MappedConcept {
   readonly inDeclaredScope: boolean | null;
 }
 
+export interface SyllabusChapter {
+  readonly nodeId: string;
+  readonly name: string;
+  /** The chapter's own topic and every topic under it: what practising the chapter is about. */
+  readonly conceptIdentityIds: readonly string[];
+}
+
+export interface SyllabusSubject {
+  readonly nodeId: string;
+  readonly name: string;
+  readonly chapters: readonly SyllabusChapter[];
+}
+
 export interface ConceptMapView {
+  /** Every subject and chapter of the syllabus, answered on or not, in the syllabus's order: a learner may practise any of them. */
+  readonly syllabus: readonly SyllabusSubject[];
   /** The instant the map was read at, which decay was computed against. */
   readonly asOf: string;
   readonly concepts: readonly MappedConcept[];
   /** How many concepts of the syllabus the learner has answered something on, and how many they have not: the map lists the first and counts the second. */
   readonly assessedCount: number;
   readonly unassessedCount: number;
+}
+
+/** The subjects and their chapters, from nodes handed over parents first. */
+export function outlineOf(nodes: readonly ScopeNode[]): readonly SyllabusSubject[] {
+  const childrenOf = new Map<string | null, ScopeNode[]>();
+  for (const node of nodes) childrenOf.set(node.parentNodeId, [...(childrenOf.get(node.parentNodeId) ?? []), node]);
+  const under = (node: ScopeNode): string[] => [node.conceptIdentityId, ...(childrenOf.get(node.nodeId) ?? []).flatMap(under)];
+  return Object.freeze(
+    (childrenOf.get(null) ?? []).map((subject) =>
+      Object.freeze({
+        nodeId: subject.nodeId,
+        name: subject.displayName,
+        chapters: Object.freeze((childrenOf.get(subject.nodeId) ?? []).map((chapter) => Object.freeze({ nodeId: chapter.nodeId, name: chapter.displayName, conceptIdentityIds: Object.freeze(under(chapter)) }))),
+      }),
+    ),
+  );
 }
 
 interface Deps {
@@ -110,7 +141,7 @@ export class GetConceptMapHandler {
     const syllabus = await this.deps.curriculum.scopeOptions(taxonomyVersionId, context);
     if (!syllabus.ok) return err(syllabus.error);
     if (stored.value.conceptStates.length === 0) {
-      return ok(Object.freeze({ asOf, concepts: Object.freeze([]), assessedCount: 0, unassessedCount: syllabus.value.conceptTotal }));
+      return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), concepts: Object.freeze([]), assessedCount: 0, unassessedCount: syllabus.value.conceptTotal }));
     }
 
     const ruleSet = await this.deps.ruleSets.currentFor(taxonomyVersionId);
@@ -135,7 +166,7 @@ export class GetConceptMapHandler {
         });
       })
       .sort((a, b) => (a.path.join('\u0000') + '\u0000' + a.name < b.path.join('\u0000') + '\u0000' + b.name ? -1 : 1));
-    return ok(Object.freeze({ asOf, concepts: Object.freeze(concepts), assessedCount: concepts.length, unassessedCount: Math.max(0, syllabus.value.conceptTotal - concepts.length) }));
+    return ok(Object.freeze({ asOf, syllabus: outlineOf(syllabus.value.nodes), concepts: Object.freeze(concepts), assessedCount: concepts.length, unassessedCount: Math.max(0, syllabus.value.conceptTotal - concepts.length) }));
   }
 }
 

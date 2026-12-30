@@ -34,7 +34,7 @@ export async function loadReview(learning: ReviewReads, profiles: Pick<ProfileAp
 
   const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
   const exam = pinsOf(profile);
-  const action = await chooseNextAction({ learning, availability, taxonomyVersionId: exam?.taxonomyVersionId ?? null, declaredScope: profile?.scope != null, lastAttemptId: attemptId }).catch(() => null);
+  const action = await chooseNextAction({ learning, availability, taxonomyVersionId: exam?.taxonomyVersionId ?? null, lastAttemptId: attemptId }).catch(() => null);
   if (action === null) return { topicOf, next: null, exam };
   const actionNames = action.kind === 'practise' ? await nameTopicsSoftly(learning, [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }]) : null;
   return { topicOf, next: { action, topic: action.kind === 'practise' && actionNames?.has(action.conceptIdentityId) ? topicName(actionNames, action.conceptIdentityId) : null }, exam };

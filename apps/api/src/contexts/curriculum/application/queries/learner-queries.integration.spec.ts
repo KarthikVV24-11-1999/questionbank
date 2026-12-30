@@ -87,10 +87,10 @@ describe('the chapters a learner picks from', () => {
       taxonomyVersionId: syllabus.taxonomyVersionId,
       conceptTotal: 4,
       nodes: [
-        { nodeId: syllabus.nodes.physics, parentNodeId: null, displayName: 'Physics', depth: 0 },
-        { nodeId: syllabus.nodes.mechanics, parentNodeId: syllabus.nodes.physics, displayName: 'Mechanics', depth: 1 },
-        { nodeId: syllabus.nodes.kinematics, parentNodeId: syllabus.nodes.mechanics, displayName: 'Kinematics', depth: 2 },
-        { nodeId: syllabus.nodes.optics, parentNodeId: syllabus.nodes.physics, displayName: 'Optics', depth: 1 },
+        { nodeId: syllabus.nodes.physics, conceptIdentityId: expect.any(String), parentNodeId: null, displayName: 'Physics', depth: 0 },
+        { nodeId: syllabus.nodes.mechanics, conceptIdentityId: expect.any(String), parentNodeId: syllabus.nodes.physics, displayName: 'Mechanics', depth: 1 },
+        { nodeId: syllabus.nodes.kinematics, conceptIdentityId: expect.any(String), parentNodeId: syllabus.nodes.mechanics, displayName: 'Kinematics', depth: 2 },
+        { nodeId: syllabus.nodes.optics, conceptIdentityId: expect.any(String), parentNodeId: syllabus.nodes.physics, displayName: 'Optics', depth: 1 },
       ],
     });
   });

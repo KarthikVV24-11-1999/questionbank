@@ -14,6 +14,7 @@ import {
   GetConceptNamesHandler,
   MAX_EVIDENCE_PAGE,
   MAX_NAMES_PER_REQUEST,
+  outlineOf,
   standingOf,
 } from './concept-map-handlers.js';
 
@@ -95,6 +96,25 @@ function rig(options: { profile?: LearnerProfile | null; evidence?: Map<string, 
   const deps = { profiles, concepts, ruleSets, curriculum, clock: { now: () => options.now ?? NOW } };
   return { calls, refuse, map: new GetConceptMapHandler(deps), evidence: new GetConceptEvidenceHandler(deps), names: new GetConceptNamesHandler(deps) };
 }
+
+describe('the syllabus a learner may practise from', () => {
+  const node = (nodeId: string, parentNodeId: string | null, depth: number) => ({ nodeId, conceptIdentityId: `topic-${nodeId}`, parentNodeId, displayName: nodeId.toUpperCase(), depth });
+
+  it('is every subject with every chapter, each chapter standing for itself and all that is under it, in the order handed over', () => {
+    const nodes = [node('p', null, 0), node('mech', 'p', 1), node('kin', 'mech', 2), node('free', 'kin', 3), node('optics', 'p', 1), node('c', null, 0)];
+    expect(outlineOf(nodes)).toEqual([
+      {
+        nodeId: 'p',
+        name: 'P',
+        chapters: [
+          { nodeId: 'mech', name: 'MECH', conceptIdentityIds: ['topic-mech', 'topic-kin', 'topic-free'] },
+          { nodeId: 'optics', name: 'OPTICS', conceptIdentityIds: ['topic-optics'] },
+        ],
+      },
+      { nodeId: 'c', name: 'C', chapters: [] },
+    ]);
+  });
+});
 
 describe('how a state is told to a learner', () => {
   it('asserts a state with enough answers behind it, with its confidence', () => {

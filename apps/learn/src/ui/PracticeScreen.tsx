@@ -4,6 +4,7 @@ import type { ProfileApi } from '../api/learning-api.js';
 import { loadReview, type ReviewReads } from '../practice/review.js';
 import { nameTopicsSoftly, topicName } from '../names/topic-names.js';
 import { pinsOf } from '../home/exam-pins.js';
+import { NAMES_PER_REQUEST } from '../api/learning-api.js';
 import type { Verdict } from '../api/schemas.js';
 import type { BootResult, RunKind } from '../bootstrap.js';
 import { unreachable } from '../bootstrap.js';
@@ -69,12 +70,15 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
   const practice = {
     reveal: (slotId: string) => assessment.checkSlot(attemptId, slotId),
     about: async (conceptIdentityIds: readonly string[]): Promise<string | null> => {
-      const [only, ...more] = conceptIdentityIds;
-      if (only === undefined || more.length > 0) return null;
+      if (conceptIdentityIds.length === 0) return null;
       const exam = pinsOf(profiles === undefined ? null : await profiles.getProfile().catch(() => null));
       if (exam === null) return null;
-      const names = await nameTopicsSoftly(learning, [{ taxonomyVersionId: exam.taxonomyVersionId, conceptIdentityId: only }]);
-      return names.has(only) ? topicName(names, only) : null;
+      const names = await nameTopicsSoftly(learning, conceptIdentityIds.slice(0, NAMES_PER_REQUEST).map((conceptIdentityId) => ({ taxonomyVersionId: exam.taxonomyVersionId, conceptIdentityId })));
+      const [only, ...more] = conceptIdentityIds;
+      if (more.length === 0) return names.has(only as string) ? topicName(names, only as string) : null;
+      // the chapter is the one whose name stands above every other topic of the run
+      const named = [...names.values()];
+      return named.find((chapter) => named.every((other) => other === chapter || other.path.includes(chapter.name)))?.name ?? null;
     },
     endChecking: { read: () => memory?.read(checkKey) === 'end', write: (atEnd: boolean) => memory?.write(checkKey, atEnd ? 'end' : 'each') },
     solution: async (slotId: string) => {

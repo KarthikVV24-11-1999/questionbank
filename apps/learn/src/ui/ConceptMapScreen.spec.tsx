@@ -1,11 +1,13 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clientEnvelopeSchema, findPii } from '@questionbank/contracts/analytics';
 import { NO_ANALYTICS, type ScreenAnalytics } from '../analytics/emitter.js';
 import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
-import { FakeLearningApi } from '../testing/fakes.js';
-import { concept, conceptMap, mapped, unreachable } from '../testing/learning-fixtures.js';
+import { FakeApi, FakeLearningApi } from '../testing/fakes.js';
+import { FakeProfileApi, scopedProfile } from '../testing/profile-fakes.js';
+import { concept, conceptMap, mapped, PROFILE, unreachable } from '../testing/learning-fixtures.js';
 import { expectNoDomainVocabulary } from '../testing/vocabulary.js';
 import { ConceptMapScreen } from './ConceptMapScreen.js';
 
@@ -18,8 +20,12 @@ const EARLY = { kind: 'tentative', leaning: 'weak' } as const;
 function open(configure: (learning: FakeLearningApi) => void = () => undefined, analytics: ScreenAnalytics = NO_ANALYTICS) {
   const learning = new FakeLearningApi();
   configure(learning);
-  const view = render(<ConceptMapScreen learning={learning} context={{ lastAttemptId: null, pageKey: 'p', analytics }} />);
-  return { learning, view };
+  const assessment = new FakeApi({} as never, new Error('no key'));
+  const profiles = new FakeProfileApi();
+  profiles.profile = scopedProfile();
+  const onOpen = vi.fn();
+  const view = render(<ConceptMapScreen learning={learning} assessment={assessment} profiles={profiles} context={{ lastAttemptId: null, pageKey: 'p', analytics }} onOpen={onOpen} />);
+  return { learning, view, assessment, onOpen };
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -28,7 +34,7 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
     open((l) => (l.map = conceptMap([mapped(1, WEAK), mapped(3, STRONG), mapped(2, WEAK)])));
     const mechanics = await screen.findByRole('region', { name: 'Physics › Mechanics' });
     expect(within(mechanics).getAllByRole('link').map((link) => link.textContent)).toEqual(['Kinematics', 'Gravitation']);
-    expect(within(mechanics).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['KinematicsWeak, from 8 answers', 'GravitationStrong, from 8 answers']);
+    expect(within(mechanics).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['KinematicsWeak, from 8 answersPractise', 'GravitationStrong, from 8 answersPractise']);
     const optics = screen.getByRole('region', { name: 'Physics › Optics' });
     expect(within(optics).getByRole('link', { name: 'Ray optics' })).toHaveAttribute('href', `?topic=${concept(2)}`);
   });
@@ -134,5 +140,31 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
         expect(findPii(event), event.event_name).toEqual([]);
       }
     });
+  });
+});
+
+describe('a learner chooses what to practise', () => {
+  const syllabus = [{ nodeId: 's1', name: 'Physics', chapters: [{ nodeId: 'c1', name: 'Mechanics', conceptIdentityIds: [concept(9), concept(1)] }, { nodeId: 'c2', name: 'Optics', conceptIdentityIds: [concept(2)] }] }];
+  const map = () => conceptMap([mapped(1, WEAK)], { syllabus });
+
+  it('offers every chapter, started or not, and every topic answered on, each button named for what it practises', async () => {
+    open((l) => (l.map = map()));
+    expect(await screen.findByRole('button', { name: 'Practise Kinematics' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practise Mechanics' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Optics' })).toBeInTheDocument();
+  });
+
+  it('makes a run about all of a chapter\'s topics, and nothing else, and opens it', async () => {
+    const { assessment, onOpen } = open((l) => (l.map = map()));
+    await userEvent.click(await screen.findByRole('button', { name: 'Practise Mechanics' }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    expect(assessment.practiceRequests.map((sent) => [sent.request.examProfileVersionId, sent.request.conceptIdentityIds])).toEqual([[PROFILE, [concept(9), concept(1)]]]);
+  });
+
+  it('makes a run about the one topic whose button was pressed', async () => {
+    const { assessment, onOpen } = open((l) => (l.map = map()));
+    await userEvent.click(await screen.findByRole('button', { name: 'Practise Kinematics' }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    expect(assessment.practiceRequests.map((sent) => sent.request.conceptIdentityIds)).toEqual([[concept(1)]]);
   });
 });

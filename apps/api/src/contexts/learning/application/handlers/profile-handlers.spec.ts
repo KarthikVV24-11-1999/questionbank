@@ -236,11 +236,11 @@ describe('the scope (FR-STU-02)', () => {
   it('offers subjects and their chapters only, in the order Curriculum gave them, and leaves topics out; a scope saved at topic level still loads and resolves', async () => {
     const { update, options, get, state } = await chosen();
     state.syllabus = [
-      { nodeId: 'phys', parentNodeId: null, displayName: 'Physics', depth: 0 },
-      { nodeId: 'mech', parentNodeId: 'phys', displayName: 'Mechanics', depth: 1 },
-      { nodeId: 'kin', parentNodeId: 'mech', displayName: 'Kinematics', depth: 2 },
-      { nodeId: 'optics', parentNodeId: 'phys', displayName: 'Optics', depth: 1 },
-      { nodeId: 'chem', parentNodeId: null, displayName: 'Chemistry', depth: 0 },
+      { nodeId: 'phys', conceptIdentityId: 'topic-phys', parentNodeId: null, displayName: 'Physics', depth: 0 },
+      { nodeId: 'mech', conceptIdentityId: 'topic-mech', parentNodeId: 'phys', displayName: 'Mechanics', depth: 1 },
+      { nodeId: 'kin', conceptIdentityId: 'topic-kin', parentNodeId: 'mech', displayName: 'Kinematics', depth: 2 },
+      { nodeId: 'optics', conceptIdentityId: 'topic-optics', parentNodeId: 'phys', displayName: 'Optics', depth: 1 },
+      { nodeId: 'chem', conceptIdentityId: 'topic-chem', parentNodeId: null, displayName: 'Chemistry', depth: 0 },
     ];
     value(await update.handle({ scopeNodeIds: ['kin'] }, asLearner()));
     const offered = value(await options.handle({}, asLearner()));

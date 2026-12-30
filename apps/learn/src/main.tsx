@@ -222,8 +222,8 @@ function App(): JSX.Element {
     );
   }
   if (topicOf !== null) return <TopicScreen learning={learning} conceptIdentityId={topicOf} from={Number.parseInt(params.get('from') ?? '0', 10) || 0} context={screenContext} />;
-  if (params.get('map') !== null) return <ConceptMapScreen learning={learning} context={screenContext} />;
-  if (onboarding !== null) return <OnboardingScreen profiles={profiles} drafts={drafts} assessment={api} edit={onboarding === 'coverage' ? 'coverage' : null} mailSent={params.get('mail') === '1'} context={screenContext} onOpen={open} />;
+  if (params.get('map') !== null) return <ConceptMapScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} />;
+  if (onboarding !== null) return <OnboardingScreen profiles={profiles} drafts={drafts} assessment={api} edit={onboarding === 'coverage' || onboarding === 'exam' ? onboarding : null} mailSent={params.get('mail') === '1'} context={screenContext} onOpen={open} />;
   return <HomeScreen learning={learning} assessment={api} profiles={profiles} context={screenContext} onOpen={open} />;
 }
 

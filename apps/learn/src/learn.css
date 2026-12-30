@@ -409,3 +409,25 @@ main > .qb-standing {
 .qb-after h2 {
   font-size: var(--qb-font-size-200);
 }
+
+/* the account menu: a disclosure, its contents one under another */
+.qb-account details {
+  text-align: right;
+}
+.qb-account summary {
+  min-height: var(--qb-target);
+  line-height: var(--qb-target);
+  cursor: pointer;
+}
+.qb-account details > a,
+.qb-account details > button {
+  display: flex;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.qb-subject > summary {
+  min-height: var(--qb-target);
+  line-height: var(--qb-target);
+  cursor: pointer;
+  font-weight: 600;
+}

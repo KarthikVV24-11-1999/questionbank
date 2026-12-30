@@ -16,7 +16,7 @@ export interface ScreenContext {
 export type Screen =
   | { readonly practice: string }
   | { readonly report: string }
-  | { readonly onboarding: true | 'coverage'; readonly mailSent?: true }
+  | { readonly onboarding: true | 'exam' | 'coverage'; readonly mailSent?: true }
   | { readonly map: true }
   | { readonly topic: string; readonly from?: number }
   | Record<string, never>;

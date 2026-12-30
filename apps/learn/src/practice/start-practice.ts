@@ -9,7 +9,7 @@ import type { AttemptDto } from '../api/schemas.js';
 export const PRACTICE_RUN_SIZE = 10;
 
 /**
- * The one tap (M7-58, DEC-M7-31): a concept to a started practice run, in one action. The run is about the concept named and no other (a `filtered` selection scoped to
+ * The one tap (M7-58, DEC-M7-31): a topic, or a chapter's topics, to a started practice run, in one action. The run is about what is named and nothing else (a `filtered` selection scoped to
  * it, which is true of any finding or due concept; `targeted` is Learning's choice of the weakest few and would not be about this one unless it were among them),
  * and it is started, because a run that is created and not started has not begun. Where there is nothing to give on it, nothing is started: the learner is told and chooses (DEC-M8-50).
  *
@@ -18,12 +18,12 @@ export const PRACTICE_RUN_SIZE = 10;
  */
 export async function startPracticeOn(
   assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'startAttempt'>,
-  request: { readonly examProfileVersionId: string; readonly conceptIdentityId: string; readonly idempotencyKey: string; readonly again?: boolean },
+  request: { readonly examProfileVersionId: string; readonly conceptIdentityId: string; readonly also?: readonly string[]; readonly idempotencyKey: string; readonly again?: boolean },
 ): Promise<AttemptDto> {
   let created: AttemptDto;
   try {
     created = await assessment.createPracticeAttempt(
-      { examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: [request.conceptIdentityId], count: PRACTICE_RUN_SIZE, ...(request.again === true ? { again: true } : {}) },
+      { examProfileVersionId: request.examProfileVersionId, conceptIdentityIds: [request.conceptIdentityId, ...(request.also ?? [])], count: PRACTICE_RUN_SIZE, ...(request.again === true ? { again: true } : {}) },
       request.again === true ? `${request.idempotencyKey}:again` : request.idempotencyKey,
     );
   } catch (error) {

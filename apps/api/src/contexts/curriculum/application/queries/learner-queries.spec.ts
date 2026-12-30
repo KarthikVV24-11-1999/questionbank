@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inSyllabusOrder, type ScopeNodeView } from './learner-queries.js';
 
-const node = (nodeId: string, parentNodeId: string | null, displayName: string, depth: number): ScopeNodeView => ({ nodeId, parentNodeId, displayName, depth });
+const node = (nodeId: string, parentNodeId: string | null, displayName: string, depth: number): ScopeNodeView => ({ nodeId, conceptIdentityId: `topic-${nodeId}`, parentNodeId, displayName, depth });
 
 describe('the nodes a learner picks from, walked as a tree', () => {
   const physics = node('p', null, 'Physics', 0);

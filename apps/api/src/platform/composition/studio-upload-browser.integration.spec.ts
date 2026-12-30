@@ -327,7 +327,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await learner.page.getByLabel('Email address').fill(student.email);
     await learner.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await learner.page.getByRole('button', { name: 'Sign in' }).click();
-    await learner.page.getByRole('link', { name: /Tell us about your exam/u }).click();
+    await learner.page.getByRole('link', { name: 'Choose your exam' }).click();
     await learner.page.getByRole('form', { name: 'Your exam' }).waitFor();
     await learner.page.getByRole('combobox').selectOption(`${syllabus.examCode}|${syllabus.academicYear}`);
     await learner.page.getByRole('button', { name: 'Continue' }).click();

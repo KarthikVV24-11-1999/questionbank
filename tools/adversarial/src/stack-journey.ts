@@ -130,6 +130,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     });
     await timed('sign out', async () => {
       await page.goto(`${BASE}/`);
+      await page.getByText('Account', { exact: true }).click();
       await page.getByRole('button', { name: 'Sign out' }).click();
       await heading('Sign in');
     });

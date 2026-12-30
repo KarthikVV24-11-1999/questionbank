@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
 import { authHref, type AuthFlags, type AuthScreen, type MessageLink } from './auth-links.js';
 import { CheckMailScreen, RecoverScreen, RegisterScreen, ResetScreen, SignInScreen, VerifyScreen, type WaitFor } from './AuthScreens.js';
+import { screenHref } from './screen-context.js';
 import { useAction, useRemote } from './use-remote.js';
 
 /**
@@ -44,19 +45,24 @@ function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, chil
   }
   return (
     <>
-      {signedIn.status === 'loaded' && offerSignOut ? <SignOut identity={identity} onOpen={onOpen} /> : null}
+      {signedIn.status === 'loaded' && offerSignOut ? <AccountMenu identity={identity} onOpen={onOpen} /> : null}
       {children}
     </>
   );
 }
 
-function SignOut({ identity, onOpen }: { readonly identity: IdentityApi; readonly onOpen: (href: string) => void }): JSX.Element {
+/** What a signed-in person can do about their own account; a disclosure, so it holds nothing and works without script of ours. */
+function AccountMenu({ identity, onOpen }: { readonly identity: IdentityApi; readonly onOpen: (href: string) => void }): JSX.Element {
   const out = useAction(() => identity.logout(), () => onOpen(authHref('signin')));
   return (
     <nav aria-label="Your account" className="qb-account">
-      <button type="button" onClick={out.go} disabled={out.busy}>
-        Sign out
-      </button>
+      <details>
+        <summary>Account</summary>
+        <a href={screenHref({ onboarding: 'exam' })}>Change exam and chapters</a>
+        <button type="button" onClick={out.go} disabled={out.busy}>
+          Sign out
+        </button>
+      </details>
       {out.failure === null ? null : <span role="alert"> {out.failure}</span>}
     </nav>
   );

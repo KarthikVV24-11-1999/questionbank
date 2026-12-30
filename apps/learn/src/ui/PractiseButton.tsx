@@ -33,6 +33,8 @@ interface Asked {
  */
 export function PractiseButton({
   conceptIdentityId,
+  also = [],
+  accessibleName,
   topicName,
   label,
   source,
@@ -47,11 +49,15 @@ export function PractiseButton({
   onOpen,
 }: {
   readonly conceptIdentityId: string;
+  /** The other topics of the run, where it is about a chapter and not one topic. */
+  readonly also?: readonly string[];
+  /** What the button is called where many on one screen read the same. */
+  readonly accessibleName?: string;
   /** What the topic is called, for the sentences about it. */
   readonly topicName?: string;
   readonly label: string;
-  /** Why the learner is being offered this: the report's finding (`remediation`), or the home screen's next action (`recommendation`). */
-  readonly source: 'remediation' | 'recommendation';
+  /** Why the run is being made: the report's finding (`remediation`), the home screen's next action (`recommendation`), or the learner's own choice from the map (`self`). */
+  readonly source: 'remediation' | 'recommendation' | 'self';
   /** Set where the tap is on a report's finding: its rank, and when the score it is a finding of was computed. */
   readonly finding?: { readonly rank: number; readonly resultAt: string | null };
   /** The one button of its screen that is filled: where this is what the screen is for. Other buttons are outlined. */
@@ -69,10 +75,13 @@ export function PractiseButton({
 }): JSX.Element {
   const called = topicName ?? 'this topic';
 
+  /** What a run on this topic is about: a chapter is about all of its topics, and another topic offered in its place about itself. */
+  const topicsOf = (topic: string): readonly string[] => (topic === conceptIdentityId ? [topic, ...also] : [topic]);
+
   const open = (run: AttemptDto, topic: string): Told => {
     context.analytics.emit(
       'practice.session_started',
-      { selection_strategy: 'filtered', source, concept_ids: [topic], item_count: run.slotCount },
+      { selection_strategy: 'filtered', source, concept_ids: [...topicsOf(topic)], item_count: run.slotCount },
       { attempt_id: run.attemptId, concept_identity_id: topic },
     );
     onOpen(screenHref({ practice: run.attemptId }));
@@ -89,12 +98,12 @@ export function PractiseButton({
 
   const action = useAsk(async ({ topic, again = false, agreed = false }: Asked): Promise<Told> => {
     // asked first, so that nothing is started on a topic with nothing to give; if it cannot be asked, the start itself says
-    const found = agreed || again ? null : await assessment.getPracticeAvailability([topic]).catch(() => null);
-    const here = found?.topics.find((entry) => entry.conceptIdentityId === topic);
-    if (here !== undefined && here.ready === 0) return spent(topic, here.published);
-    if (here !== undefined && here.ready < PRACTICE_RUN_SIZE && ready == null) return { kind: 'short', ready: here.ready };
+    // the server takes a hundred topics in one question; a chapter larger than that is judged by its first hundred
+    const here = agreed || again ? null : await assessment.getPracticeAvailability(topicsOf(topic).slice(0, 100)).catch(() => null);
+    if (here !== null && here.ready === 0) return spent(topic, here.published);
+    if (here !== null && here.ready < PRACTICE_RUN_SIZE && ready == null) return { kind: 'short', ready: here.ready };
     try {
-      return open(await startPracticeOn(assessment, { examProfileVersionId: (exam as ExamPins).examProfileVersionId, conceptIdentityId: topic, idempotencyKey: `${context.pageKey}:${topic}`, again }), topic);
+      return open(await startPracticeOn(assessment, { examProfileVersionId: (exam as ExamPins).examProfileVersionId, conceptIdentityId: topic, also: topicsOf(topic).slice(1), idempotencyKey: `${context.pageKey}:${topic}`, again }), topic);
     } catch (error) {
       if (!(error instanceof NothingToGive)) throw error;
       return spent(topic, here?.published ?? null);
@@ -122,7 +131,7 @@ export function PractiseButton({
   return (
     <>
       {told?.kind === 'spent' || told?.kind === 'short' ? null : (
-        <button type="button" {...(main ? { className: 'qb-button--main' } : {})} onClick={tap} disabled={action.busy || opening}>
+        <button type="button" {...(main ? { className: 'qb-button--main' } : {})} {...(accessibleName === undefined ? {} : { 'aria-label': accessibleName })} onClick={tap} disabled={action.busy || opening}>
           {action.busy || opening ? 'Starting…' : label}
         </button>
       )}

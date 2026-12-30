@@ -17,7 +17,7 @@ function seededNodes(): ScopeNodeView[] {
   if (!parsed.ok) throw new Error('the dataset does not parse');
   const nodes: ScopeNodeView[] = [];
   const walk = (concept: TaxonomyFileConcept, parent: string | null, depth: number): void => {
-    nodes.push({ nodeId: concept.key, parentNodeId: parent, displayName: concept.displayName, depth });
+    nodes.push({ nodeId: concept.key, conceptIdentityId: concept.key, parentNodeId: parent, displayName: concept.displayName, depth });
     for (const child of concept.children ?? []) walk(child, concept.key, depth + 1);
   };
   for (const subject of parsed.file.subjects) walk(subject.root, null, 0);

@@ -10,8 +10,8 @@ import type { LearningApi } from '../api/learning-api.js';
  * the last sitting, if there is one. A concept whose escalation was resolved is not in the plan (D85), so it is not here.
  *
  * **A learner who has answered nothing is offered the diagnostic** (M8-32, FR-STU-03, DEC-M8-19 in docs/IMPLEMENTATION-DECISIONS.md): after those three, which all come from evidence and so are empty for such a learner, and before the report of a sitting. They are offered
- * it when they have declared what they have studied and the map of their exam's syllabus holds no answer yet; with no scope declared there is nothing to take a short run across, and with any answer on the map
- * they have already begun. The decision is made here and nowhere else: the server knows a breadth strategy and not a diagnostic. If the map cannot be read the invitation is left out, because it must never be why home does not open.
+ * it when the map of their exam's syllabus holds no answer yet, across the chapters they declared or, where they declared none, the whole syllabus; with any answer on the map
+ * they have already begun (DEC-M8-51). The decision is made here and nowhere else: the server knows a breadth strategy and not a diagnostic. If the map cannot be read the invitation is left out, because it must never be why home does not open.
  *
  * **Only a topic that can be practised now is recommended** (DEC-M8-50): a topic with no question ready is passed over for the next, and the first one passed over is named as waiting for more, so
  * that a learner is not left to think it was forgotten.
@@ -49,8 +49,6 @@ export interface NextActionSources {
   readonly availability: (conceptIdentityIds: readonly string[]) => Promise<PracticeAvailabilityDto>;
   /** Which taxonomy to ask the remediation route about; absent, "weakest" cannot be asked and is skipped. */
   readonly taxonomyVersionId: string | null;
-  /** Whether the learner has declared what they have studied: without it a diagnostic has nothing to be taken across. */
-  readonly declaredScope?: boolean;
   /** The attempt this device last sat, whose report is looked for last. */
   readonly lastAttemptId: string | null;
 }
@@ -103,7 +101,8 @@ export async function chooseNextAction(sources: NextActionSources): Promise<Next
     if (fromWeakest !== null) return fromWeakest;
   }
 
-  if (sources.declaredScope === true && sources.taxonomyVersionId !== null) {
+  if (sources.taxonomyVersionId !== null) {
+    // across what the learner has studied where they have said, and across the whole syllabus where they have not
     const map = await sources.learning.getConceptMap().catch(() => null);
     if (map !== null && map.assessedCount === 0) return told({ kind: 'diagnostic' });
   }
