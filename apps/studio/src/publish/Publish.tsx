@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type JSX } from 'react';
+import { useEffect, useId, useState, type JSX } from 'react';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { reasonsFor } from '@questionbank/contracts/review-taxonomy';
 import { About, Answer, AsAStudentSees, useTopics } from '../questions/QuestionView.js';
@@ -6,10 +6,12 @@ import type { Topic } from '../write/write-api.js';
 import { wordsOf } from '../questions/words-of.js';
 import { reasonWords } from '../write/review-words.js';
 import { PasswordNeeded } from '../session/staff-api.js';
+import { PasswordCheck } from './PasswordCheck.js';
+import { Published } from './Published.js';
 import type { PublishApi, ShortTopic } from './publish-api.js';
 
 /**
- * Publish: what is approved and waiting, oldest first. A question opens as a student will see it, with its answer and solution beside it, and Publish makes it live for students. When
+ * Publish: what is approved and waiting, oldest first, and, on its second tab, what is already live. A question opens as a student will see it, with its answer and solution beside it, and Publish makes it live for students. When
  * the password is needed it is asked for, and then the same question is published; nothing has to be found again.
  */
 export interface PublishProps {
@@ -36,13 +38,12 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
   const [done, setDone] = useState<string | null>(null);
   const [needing, setNeeding] = useState<AuthoringItem | 'ticked' | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [password, setPassword] = useState('');
+  const [tab, setTab] = useState<'waiting' | 'published'>('waiting');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
   const [short, setShort] = useState<readonly ShortTopic[] | 'unread'>([]);
-  const passwordId = useId();
   const shortId = useId();
 
   const load = (): void => {
@@ -141,39 +142,29 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
     setBusy(false);
   };
 
-  const check = (event: FormEvent): void => {
-    event.preventDefault();
-    if (needing === null || busy) return;
-    const item = needing;
-    setBusy(true);
-    stepUp(password).then(
-      () => {
-        setPassword('');
-        setBusy(false);
-        void (item === 'ticked' ? publishTicked() : publish(item));
-      },
-      (error: unknown) => {
-        setBusy(false);
-        setProblem(error instanceof Error ? error.message : 'That password could not be checked.');
-      },
-    );
-  };
-
   return (
     <section aria-label="Publish" className="qb-studio-stack">
+      <div role="group" aria-label="Which questions" className="qb-inline">
+        <button type="button" aria-pressed={tab === 'waiting'} onClick={() => setTab('waiting')}>
+          Waiting
+        </button>
+        <button type="button" aria-pressed={tab === 'published'} onClick={() => setTab('published')}>
+          Published
+        </button>
+      </div>
+      {tab === 'published' ? (
+        <Published api={api} stepUp={stepUp} topics={topics} />
+      ) : (
+        <>
       {problem === null ? null : <p role="alert">{problem}</p>}
       {done === null ? null : <p role="status">{done}</p>}
       {needing === null ? null : (
-        <form onSubmit={check} aria-label="Password check" className="qb-card">
-          <p>{needing === 'ticked' ? 'To publish these questions, type your password once.' : 'To publish this question, type your password again.'}</p>
-          <label htmlFor={passwordId} className="qb-field">
-            Your password
-            <input id={passwordId} type="password" autoComplete="current-password" required autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
-          </label>
-          <button type="submit" className="qb-button--main" disabled={busy}>
-            Go on
-          </button>
-        </form>
+        <PasswordCheck
+          saying={needing === 'ticked' ? 'To publish these questions, type your password once.' : 'To publish this question, type your password again.'}
+          stepUp={stepUp}
+          onDone={() => void (needing === 'ticked' ? publishTicked() : publish(needing))}
+          onProblem={setProblem}
+        />
       )}
       {failed !== null ? <p role="alert">{failed}</p> : null}
       {list === null && failed === null ? <p role="status">Loading the approved questions…</p> : null}
@@ -274,6 +265,8 @@ export function Publish({ api, stepUp, topics: loadTopics }: PublishProps): JSX.
             ))}
           </ul>
         </section>
+      )}
+        </>
       )}
     </section>
   );

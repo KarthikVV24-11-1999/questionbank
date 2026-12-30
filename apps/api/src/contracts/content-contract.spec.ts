@@ -9,6 +9,7 @@ import { HandlerRegistry, type Handler } from '../contexts/content/application/h
 import {
   CREATE_ITEM_DRAFT_POLICY,
   DELETE_ITEM_DRAFT_POLICY,
+  REMOVE_FROM_MY_LIST_POLICY,
   DERIVE_DRAFT_FROM_VERSION_POLICY,
   UPDATE_ITEM_DRAFT_POLICY,
 } from '../contexts/content/application/handlers/authoring-handlers.js';
@@ -42,6 +43,7 @@ import {
   SUBMIT_SOLUTION_FOR_REVIEW_POLICY,
   SUBMIT_STIMULUS_FOR_REVIEW_POLICY,
   SUSPEND_ITEM_POLICY,
+  REINSTATE_ITEM_POLICY,
   WITHDRAW_ITEM_FROM_REVIEW_POLICY,
 } from '../contexts/content/application/handlers/lifecycle-handlers.js';
 import { IMPORT_ITEM_BATCH_POLICY } from '../contexts/content/application/handlers/import-handlers.js';
@@ -120,6 +122,7 @@ const HANDLER_POLICIES = {
   UpdateItemDraft: UPDATE_ITEM_DRAFT_POLICY,
   DeriveDraftFromVersion: DERIVE_DRAFT_FROM_VERSION_POLICY,
   DeleteItemDraft: DELETE_ITEM_DRAFT_POLICY,
+  RemoveFromMyList: REMOVE_FROM_MY_LIST_POLICY,
   GetItemDraft: GET_ITEM_DRAFT_POLICY,
   GetItemVersionForAuthoring: GET_ITEM_VERSION_FOR_AUTHORING_POLICY,
   GetValidationFindings: GET_VALIDATION_FINDINGS_POLICY,
@@ -138,6 +141,7 @@ const HANDLER_POLICIES = {
   RecordItemReviewDecision: RECORD_ITEM_REVIEW_DECISION_POLICY,
   PublishItemVersion: PUBLISH_ITEM_VERSION_POLICY,
   SuspendItem: SUSPEND_ITEM_POLICY,
+  ReinstateItem: REINSTATE_ITEM_POLICY,
   RetireItem: RETIRE_ITEM_POLICY,
   SubmitStimulusForReview: SUBMIT_STIMULUS_FOR_REVIEW_POLICY,
   RecordStimulusReviewDecision: RECORD_STIMULUS_REVIEW_DECISION_POLICY,
@@ -164,13 +168,14 @@ const HANDLER_POLICIES = {
   GetSolutionForQuestion: GET_SOLUTION_FOR_QUESTION_POLICY,
   ListMyQuestions: LIST_MY_QUESTIONS_POLICY,
   ListApprovedForPublication: LIST_APPROVED_FOR_PUBLICATION_POLICY,
+  ListLiveQuestions: LIST_LIVE_QUESTIONS_POLICY,
   GetDuplicateCandidates: GET_DUPLICATE_CANDIDATES_POLICY,
   GetQueueHealth: GET_QUEUE_HEALTH_POLICY,
   GetReviewerThroughput: GET_REVIEWER_THROUGHPUT_POLICY,
 } as const;
 
 import { DECIDE_ON_QUESTION_POLICY, PUBLISH_QUESTION_POLICY, SUBMIT_QUESTION_FOR_REVIEW_POLICY } from '../contexts/content/application/handlers/question-handlers.js';
-import { GET_SOLUTION_FOR_QUESTION_POLICY, LIST_APPROVED_FOR_PUBLICATION_POLICY, LIST_MY_QUESTIONS_POLICY } from '../contexts/content/application/queries/question-queries.js';
+import { GET_SOLUTION_FOR_QUESTION_POLICY, LIST_APPROVED_FOR_PUBLICATION_POLICY, LIST_LIVE_QUESTIONS_POLICY, LIST_MY_QUESTIONS_POLICY } from '../contexts/content/application/queries/question-queries.js';
 
 describe('F15 — every endpoint reconciles with a real handler', () => {
   it('names a handler and an operationId on every operation', () => {

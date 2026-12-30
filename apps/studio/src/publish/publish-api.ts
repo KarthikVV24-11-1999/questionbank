@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
-import { AuthoringApprovedQuestionsPageSchema, AuthoringItemSchema, AuthoringSolutionForQuestionSchema, type AuthoringItem, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
+import { AuthoringApprovedQuestionsPageSchema, AuthoringItemSchema, AuthoringLiveQuestionsPageSchema, AuthoringSolutionForQuestionSchema, type AuthoringItem, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { PasswordNeeded } from '../session/staff-api.js';
 
 const ShortTopicsSchema = z.object({
@@ -18,8 +18,20 @@ export interface PublishApi {
   solution(itemId: string, itemVersionId: string): Promise<AuthoringSolutionForQuestion | null>;
   /** Throws `PasswordNeeded` when the password must be given again first. */
   publish(itemId: string, itemVersionId: string): Promise<void>;
+  /** The questions students are given and those stopped, whose words hold `text`, a page at a time. */
+  live(text: string, offset: number): Promise<LiveQuestions>;
+  /** Stops showing a question to students, shows a stopped one again, or retires it for good. Each may throw `PasswordNeeded`. */
+  stop(itemId: string, reason: string): Promise<void>;
+  showAgain(itemId: string, reason: string): Promise<void>;
+  retire(itemId: string, reason: string): Promise<void>;
   /** Sends an approved question back to its author, with a reason and a comment: the way out for one that cannot be published as it is. */
   sendBack(itemId: string, itemVersionId: string, reasonCode: string, comment: string): Promise<void>;
+}
+
+export interface LiveQuestions {
+  readonly questions: readonly AuthoringItem[];
+  readonly total: number;
+  readonly offset: number;
 }
 
 const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
@@ -45,8 +57,26 @@ export function said(error: unknown): Error {
   return new Error('The Studio could not reach the service. Check your connection and try again.');
 }
 
+/** The refusals of acting on a live question, which are not those of publishing one. */
+function saidOfLive(error: unknown): Error {
+  if (error instanceof ApiProblemError && [400, 412, 422].includes(error.problem.status) && error.problem.reason !== 'STEP_UP_REQUIRED') return new Error('That could not be done with this question as it stands. Reload the list.');
+  return said(error);
+}
+
 export function createPublishApi(client: ApiClient): PublishApi {
+  const act = (path: string, body: Readonly<Record<string, string>>): Promise<void> =>
+    client.request({ path, method: 'POST', body, responseSchema: AuthoringItemSchema }).then(
+      () => undefined,
+      (error: unknown) => Promise.reject(saidOfLive(error)),
+    );
   return {
+    live: (text, offset) =>
+      client
+        .request({ path: '/v1/authoring/questions/live', query: { ...(text === '' ? {} : { q: text }), offset: String(offset) }, responseSchema: AuthoringLiveQuestionsPageSchema })
+        .catch((error: unknown) => Promise.reject(saidOfLive(error))),
+    stop: (itemId, reason) => act(`/v1/authoring/items/${itemId}/suspension`, { justification: reason }),
+    showAgain: (itemId, reason) => act(`/v1/authoring/items/${itemId}/reinstatement`, { justification: reason }),
+    retire: (itemId, reason) => act(`/v1/authoring/items/${itemId}/retirement`, { retirementReason: reason }),
     shortTopics: () => client.request({ path: '/v1/learning/topics-short-of-questions', responseSchema: ShortTopicsSchema }).then((page) => page.topics, (error: unknown) => Promise.reject(said(error))),
     approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => page.questions, (error: unknown) => Promise.reject(said(error))),
     solution: (itemId, itemVersionId) =>

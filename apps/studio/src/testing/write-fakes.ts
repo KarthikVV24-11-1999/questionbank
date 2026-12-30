@@ -53,7 +53,19 @@ export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: 
       const entry = mine.find((one) => one.question.itemId === itemId);
       if (entry === undefined) throw new Error('That question could not be found.');
     },
-    mine: async () => (calls.push('mine'), mine),
+    remove: async (itemId) => {
+      calls.push(`delete ${itemId}`);
+      const at = mine.findIndex((one) => one.question.itemId === itemId);
+      if (at < 0 || mine[at]?.question.lifecycleState !== 'draft') throw new Error('That question could not be found.');
+      mine.splice(at, 1);
+    },
+    removeFromList: async (itemId) => {
+      calls.push(`remove ${itemId}`);
+      const at = mine.findIndex((one) => one.question.itemId === itemId);
+      if (at < 0) throw new Error('That question could not be found.');
+      mine.splice(at, 1);
+    },
+    mine: async () => (calls.push('mine'), [...mine]),
   };
   return { api, calls, kept, mine };
 }

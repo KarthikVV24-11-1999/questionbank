@@ -152,3 +152,41 @@ describe('the list of a teacher\'s own questions', () => {
     });
   });
 });
+
+describe('getting rid of a question', () => {
+  it('deletes a draft only after a second press, and keeps it when the first answer is taken', async () => {
+    const user = userEvent.setup();
+    const fake = show({ items: [myQuestion('draft', undefined, 'q1', 'A draft')] });
+    await user.click(await screen.findByRole('button', { name: 'Delete: A draft' }));
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(fake.calls).not.toContain('delete q1');
+    await user.click(screen.getByRole('button', { name: 'Delete: A draft' }));
+    await user.click(screen.getByRole('button', { name: 'Delete it' }));
+    expect(await screen.findByText('Deleted.')).toBeInTheDocument();
+    expect(fake.calls).toContain('delete q1');
+    expect(await screen.findByText('You have not written a question yet.')).toBeInTheDocument();
+  });
+
+  it('removes a question that was not accepted or was sent back from the list, and offers it for neither a draft nor one in review', async () => {
+    const user = userEvent.setup();
+    const fake = show({ items: [myQuestion('rejected', undefined, 'q1', 'Turned down'), myQuestion('changes_requested', REVIEWER_SAID, 'q2', 'Sent back'), myQuestion('draft', undefined, 'q3', 'A draft'), myQuestion('in_review', undefined, 'q4', 'Waiting one')] });
+    expect(await screen.findAllByRole('button', { name: /^Remove from my list/u })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Delete:/u })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Remove from my list: Turned down' }));
+    await user.click(screen.getByRole('button', { name: 'Remove it' }));
+    expect(await screen.findByText('Removed from your list.')).toBeInTheDocument();
+    expect(fake.calls).toContain('remove q1');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Turned down' })).toBeNull());
+  });
+
+  it('deletes every draft of one upload at once, and nothing that has been sent', async () => {
+    const user = userEvent.setup();
+    const from = (entry: ReturnType<typeof myQuestion>) => ({ ...entry, question: { ...entry.question, versions: entry.question.versions.map((version) => ({ ...version, provenance: { ...version.provenance, importBatchId: 'batch-1' } })) } });
+    const fake = show({ items: [from(myQuestion('draft', undefined, 'q1', 'First')), from(myQuestion('draft', undefined, 'q2', 'Second')), from(myQuestion('in_review', undefined, 'q3', 'Sent')), myQuestion('draft', undefined, 'q4', 'Written here')] }, { upload: 'batch-1' });
+    await user.click(await screen.findByRole('button', { name: 'Delete all from this upload (2)' }));
+    await user.click(screen.getByRole('button', { name: 'Delete them' }));
+    expect(await screen.findByText('2 deleted.')).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.startsWith('delete'))).toEqual(['delete q1', 'delete q2']);
+  });
+});

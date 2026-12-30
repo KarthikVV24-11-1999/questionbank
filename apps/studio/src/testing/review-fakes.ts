@@ -43,7 +43,8 @@ export function approvedQuestion(itemId: string, stem: string): AuthoringItem {
 }
 
 /** A `PublishApi` over a list in memory; the first attempt can ask for the password. */
-export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?: boolean; refuseWith?: Error; short?: readonly ShortTopic[] | Error } = {}) {
+export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?: boolean; refuseWith?: Error; short?: readonly ShortTopic[] | Error; live?: AuthoringItem[] } = {}) {
+  let live = [...(options.live ?? [])];
   const calls: string[] = [];
   let items = [...(options.items ?? [])];
   let needPassword = options.needPassword === true;
@@ -58,6 +59,14 @@ export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?:
       calls.push(`sendBack ${itemId} ${reason} ${comment}`);
       items = items.filter((one) => one.itemId !== itemId);
     },
+    live: async (text, offset) => {
+      calls.push(`live ${text}|${offset}`);
+      const found = live.filter((one) => JSON.stringify(one.versions.at(-1)?.stem).includes(text));
+      return { questions: found.slice(offset, offset + 20), total: found.length, offset };
+    },
+    stop: async (itemId, reason) => act(`stop ${itemId} ${reason}`, itemId, 'suspended'),
+    showAgain: async (itemId, reason) => act(`showAgain ${itemId} ${reason}`, itemId, 'published'),
+    retire: async (itemId, reason) => act(`retire ${itemId} ${reason}`, itemId, 'retired'),
     publish: async (itemId) => {
       calls.push(`publish ${itemId}`);
       if (needPassword) throw new PasswordNeeded();
@@ -65,6 +74,12 @@ export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?:
       items = items.filter((one) => one.itemId !== itemId);
     },
   };
+  function act(call: string, itemId: string, state: 'published' | 'suspended' | 'retired'): void {
+    calls.push(call);
+    if (needPassword) throw new PasswordNeeded();
+    if (options.refuseWith !== undefined) throw options.refuseWith;
+    live = live.flatMap((one) => (one.itemId !== itemId ? [one] : state === 'retired' ? [] : [{ ...one, lifecycleState: state }]));
+  }
   const stepUp = async (password: string): Promise<void> => {
     calls.push(`stepUp ${password}`);
     if (password !== 'right') throw new Error('That password is not right.');

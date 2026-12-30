@@ -52,6 +52,11 @@ export interface PublishItemVersion {
   readonly itemVersionId: string;
 }
 
+export interface ReinstateItem {
+  readonly itemId: string;
+  readonly justification: string;
+}
+
 export interface SuspendItem {
   readonly itemId: string;
   readonly justification: string;

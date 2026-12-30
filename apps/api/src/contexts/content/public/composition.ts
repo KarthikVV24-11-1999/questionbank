@@ -3,7 +3,7 @@ import { ROLES } from '../../../platform/auth/roles.js';
 import type { DynamicModule } from '@nestjs/common';
 import type { Handler } from '../application/handler-registry.js';
 import { DecideOnQuestionHandler, PublishQuestionHandler, SubmitQuestionForReviewHandler } from '../application/handlers/question-handlers.js';
-import { GetSolutionForQuestionHandler, ListApprovedForPublicationHandler, ListMyQuestionsHandler } from '../application/queries/question-queries.js';
+import { GetSolutionForQuestionHandler, ListApprovedForPublicationHandler, ListLiveQuestionsHandler, ListMyQuestionsHandler } from '../application/queries/question-queries.js';
 import {
   InMemoryEntitlements,
   type AuditRecorder,
@@ -29,6 +29,7 @@ import { createReviewPolicy, type ReviewPolicy } from '../domain/review/review-p
 import {
   CreateItemDraftHandler,
   DeleteItemDraftHandler,
+  RemoveFromMyListHandler,
   DeriveDraftFromVersionHandler,
   UpdateItemDraftHandler,
 } from '../application/handlers/authoring-handlers.js';
@@ -59,6 +60,7 @@ import {
   SubmitMediaAssetForReviewHandler,
   SubmitSolutionForReviewHandler,
   SubmitStimulusForReviewHandler,
+  ReinstateItemHandler,
   SuspendItemHandler,
   WithdrawItemFromReviewHandler,
 } from '../application/handlers/lifecycle-handlers.js';
@@ -280,6 +282,7 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new UpdateItemDraftHandler(bag),
     new DeriveDraftFromVersionHandler(bag),
     new DeleteItemDraftHandler(bag),
+    new RemoveFromMyListHandler(bag),
     new CreateStimulusDraftHandler(bag),
     new UpdateStimulusDraftHandler(bag),
     new AttachStimulusToItemHandler(bag),
@@ -295,6 +298,7 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new RecordItemReviewDecisionHandler(bag),
     new PublishItemVersionHandler(bag),
     new SuspendItemHandler(bag),
+    new ReinstateItemHandler(bag),
     new RetireItemHandler(bag),
     new SubmitStimulusForReviewHandler(bag),
     new RecordStimulusReviewDecisionHandler(bag),
@@ -328,6 +332,7 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new GetSolutionForQuestionHandler(bag),
     new ListMyQuestionsHandler(bag),
     new ListApprovedForPublicationHandler(bag),
+    new ListLiveQuestionsHandler(bag),
     // Delivery queries
     new GetPublishedItemHandler(bag),
     new GetPublishedStimulusHandler(bag),

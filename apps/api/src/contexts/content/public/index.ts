@@ -23,6 +23,7 @@ export type {
   AuthoredItemContent,
   CreateItemDraft,
   DeleteItemDraft,
+  RemoveFromMyList,
   DeriveDraftFromVersion,
   UpdateItemDraft,
 } from '../application/commands/authoring-commands.js';
@@ -58,6 +59,7 @@ export type {
   SubmitItemForReview,
   SubmitSolutionForReview,
   SubmitStimulusForReview,
+  ReinstateItem,
   SuspendItem,
   WithdrawItemFromReview,
 } from '../application/commands/lifecycle-commands.js';

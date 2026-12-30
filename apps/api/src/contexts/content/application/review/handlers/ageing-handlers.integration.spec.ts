@@ -216,6 +216,8 @@ describe('SweepReviewAgeingHandler (M4-31, FR-ADM-05, DEC-M4-1, DEC-M4-15)', () 
       deleteDraft: (...args) => items.deleteDraft(...args),
       findDraftsByAuthor: (...args) => items.findDraftsByAuthor(...args),
       findByAuthor: (...args) => items.findByAuthor(...args),
+      removeFromAuthorsList: async () => ok(true as const),
+      findLive: async () => ok({ items: [], total: 0 }),
       findByState: (...args) => items.findByState(...args),
       findPublishedVersion: (...args) => items.findPublishedVersion(...args),
       countPublishedItemsUsingStimulusVersion: (...args) => items.countPublishedItemsUsingStimulusVersion(...args),

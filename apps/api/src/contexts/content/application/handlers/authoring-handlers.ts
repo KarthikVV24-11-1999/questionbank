@@ -33,6 +33,7 @@ import type {
   AuthoredItemContent,
   CreateItemDraft,
   DeleteItemDraft,
+  RemoveFromMyList,
   DeriveDraftFromVersion,
   UpdateItemDraft,
 } from '../commands/authoring-commands.js';
@@ -64,6 +65,7 @@ export const CREATE_ITEM_DRAFT_POLICY = policy('CreateItemDraft', [ROLES.author,
 export const UPDATE_ITEM_DRAFT_POLICY = policy('UpdateItemDraft', [ROLES.author, ROLES.contentOps]);
 export const DERIVE_DRAFT_FROM_VERSION_POLICY = policy('DeriveDraftFromVersion', [ROLES.author, ROLES.contentOps]);
 export const DELETE_ITEM_DRAFT_POLICY = policy('DeleteItemDraft', [ROLES.author, ROLES.contentOps]);
+export const REMOVE_FROM_MY_LIST_POLICY = policy('RemoveFromMyList', [ROLES.author, ROLES.contentOps]);
 
 export interface ItemAuthoringDependencies {
   readonly items: ItemRepository;
@@ -301,6 +303,37 @@ export class DeriveDraftFromVersionHandler implements Handler<DeriveDraftFromVer
     });
 
     return ok(saved.value);
+  }
+}
+
+/**
+ * A question sent back or not accepted leaves its author's list when they ask. It is not a deletion, which only a draft may have: a review is attached to it, and it stays, hidden from its author alone.
+ */
+export class RemoveFromMyListHandler implements Handler<RemoveFromMyList, true> {
+  readonly name = 'RemoveFromMyList';
+  readonly policy = REMOVE_FROM_MY_LIST_POLICY;
+
+  constructor(private readonly deps: ItemAuthoringDependencies) {}
+
+  async handle(command: RemoveFromMyList, context: ApplicationContext): Promise<Result<true, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+
+    const found = await this.deps.items.findById(command.itemId);
+    if (!found.ok) return err(fromContent(found.error));
+    const item = found.value;
+
+    const owns = authorizeDraftAccess(latestVersionOf(item).authoredBy.id, context);
+    if (!owns.ok) return err(owns.error);
+    if (item.lifecycleState !== 'rejected' && item.lifecycleState !== 'changes_requested') {
+      return err(applicationError('PreconditionFailed', 'NOT_SENT_BACK', 'only a question that was sent back or not accepted is removed from a list', 'lifecycleState'));
+    }
+
+    const removed = await this.deps.items.removeFromAuthorsList(item.itemId);
+    if (!removed.ok) return err(fromContent(removed.error));
+
+    await this.deps.audit.record({ principal: context.principal, action: this.name, targetContext: 'content', targetType: 'Item', targetId: item.itemId, correlationId: context.correlationId, occurredAt: this.deps.clock.now() });
+    return ok(true);
   }
 }
 

@@ -21,7 +21,22 @@ export const LIST_MY_QUESTIONS_POLICY = policy('ListMyQuestions', AUTHORING_ROLE
 /** Content Ops publishes, so Content Ops is who is told what is waiting to be published. */
 export const LIST_APPROVED_FOR_PUBLICATION_POLICY = policy('ListApprovedForPublication', [ROLES.contentOps]);
 
+export const LIST_LIVE_QUESTIONS_POLICY = policy('ListLiveQuestions', [ROLES.contentOps]);
+
 const WAITING_LIMIT = 200;
+export const LIVE_PAGE = 20;
+
+export interface ListLiveQuestions {
+  /** Words the question holds; empty for all. */
+  readonly q?: string;
+  readonly offset?: number;
+}
+
+export interface LiveQuestionsPage {
+  readonly questions: readonly AuthoringItemView[];
+  readonly total: number;
+  readonly offset: number;
+}
 
 export interface GetSolutionForQuestion {
   readonly itemId: string;
@@ -181,5 +196,22 @@ export class ListApprovedForPublicationHandler implements Handler<ListApprovedFo
     const found = await this.deps.items.findByState('approved', WAITING_LIMIT);
     if (!found.ok) return err(fromContent(found.error));
     return ok({ questions: Object.freeze(found.value.map(toAuthoringItemView)) });
+  }
+}
+
+/** The questions students are given, and those that have been stopped, so that one can be found and stopped or shown again. A page at a time: there will be thousands. */
+export class ListLiveQuestionsHandler implements Handler<ListLiveQuestions, LiveQuestionsPage> {
+  readonly name = 'ListLiveQuestions';
+  readonly policy = LIST_LIVE_QUESTIONS_POLICY;
+
+  constructor(private readonly deps: QuestionQueryDependencies) {}
+
+  async handle(query: ListLiveQuestions, context: ApplicationContext): Promise<Result<LiveQuestionsPage, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    const offset = query.offset ?? 0;
+    const found = await this.deps.items.findLive({ text: (query.q ?? '').trim(), limit: LIVE_PAGE, offset });
+    if (!found.ok) return err(fromContent(found.error));
+    return ok({ questions: Object.freeze(found.value.items.map(toAuthoringItemView)), total: found.value.total, offset });
   }
 }

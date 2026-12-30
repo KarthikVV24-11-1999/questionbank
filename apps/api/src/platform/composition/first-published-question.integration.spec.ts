@@ -516,3 +516,68 @@ describe('what the server sends of a question is what the contract says it sends
     expect(released.status, JSON.stringify(released.body)).toBe(200);
   });
 });
+
+describe('getting rid of a question', () => {
+  const comment = (itemVersionId: string, outcome: 'request_changes' | 'reject') => ({ itemVersionId, outcome, reasonCode: outcome === 'reject' ? 'OUT_OF_SYLLABUS' : 'AMBIGUOUS_STEM', justification: 'Not as it is.', candidatesShownIds: [] });
+  const listed = async (staff: Staff) => ((await http().get(`/v1/authoring/questions?authorId=${staff.author.userId}`).set(authOf(staff.author))).body.questions as Array<{ question: { itemId: string } }>).map((entry) => entry.question.itemId);
+
+  it('deletes a draft, and one in review only once it has been taken back', async () => {
+    const staff = await staffed();
+    const { itemId } = await writeAndSend(staff);
+    const remove = () => http().delete(`/v1/authoring/items/${itemId}`).set(authOf(staff.author)).send({ justification: 'The author deleted it.' });
+    expect((await remove()).status).toBe(422);
+    expect((await http().delete(`/v1/authoring/items/${itemId}/review-submission`).set(authOf(staff.author)).send()).status).toBe(200);
+    expect((await remove()).status).toBe(204);
+    expect(await listed(staff)).not.toContain(itemId);
+    expect((await http().get(`/v1/authoring/items/${itemId}`).set(authOf(staff.author))).status).toBe(404);
+  });
+
+  it('takes a question that was not accepted off its author’s list without erasing it, and only for its author', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+    const removal = (who: Person) => http().post(`/v1/authoring/questions/${itemId}/removal`).set(authOf(who)).send();
+    expect((await removal(staff.author)).status).toBe(412);
+    expect((await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(staff.reviewer)).send(comment(itemVersionId, 'reject'))).status).toBe(200);
+    expect(await listed(staff)).toContain(itemId);
+    expect((await removal(staff.student)).status).toBe(403);
+    expect((await removal(staff.author)).status).toBe(204);
+    expect(await listed(staff)).not.toContain(itemId);
+    // hidden, not erased
+    expect((await http().get(`/v1/authoring/items/${itemId}`).set(authOf(staff.author))).body.lifecycleState).toBe('rejected');
+    const kept = await database.pool.query('SELECT deleted_at, author_removed_at IS NOT NULL AS removed FROM content.item WHERE item_id = $1', [itemId]);
+    expect(kept.rows[0]).toEqual({ deleted_at: null, removed: true });
+  });
+
+  it('lets a publisher find a live question, stop it, show it again and retire it, typing the password each time it is asked', async () => {
+    const staff = await staffed();
+    const { itemId, itemVersionId } = await writeAndSend(staff);
+    expect((await http().post(`/v1/authoring/questions/${itemId}/review-decisions`).set(authOf(staff.reviewer)).send({ itemVersionId, outcome: 'approve', candidatesShownIds: [] })).status).toBe(200);
+    await typeThePasswordAgain(staff.operator);
+    expect((await http().post(`/v1/authoring/questions/${itemId}/publication`).set(authOf(staff.operator)).send({ itemVersionId })).status).toBe(200);
+
+    const live = (query: string, who: Person = staff.operator) => http().get(`/v1/authoring/questions/live${query}`).set(authOf(who));
+    const found = await live('?q=frictionless%20ramp');
+    expect(found.status, JSON.stringify(found.body)).toBe(200);
+    expect(found.body.questions.map((question: { itemId: string }) => question.itemId)).toContain(itemId);
+    expect(found.body.total).toBeGreaterThan(0);
+    // what is typed is looked for as it stands: a percent sign is not "anything"
+    expect((await live('?q=%25')).body).toMatchObject({ questions: [], total: 0 });
+    expect((await live(`?offset=${found.body.total}`)).body.questions).toEqual([]);
+    expect((await live('', staff.author)).status).toBe(403);
+
+    const fresh = await http().post('/v1/identity/login').send({ email: staff.operator.email, password: PASSWORD });
+    const stop = (auth: string) => http().post(`/v1/authoring/items/${itemId}/suspension`).set({ Authorization: auth }).send({ justification: 'The key is wrong.' });
+    const unconfirmed = await stop(`Bearer ${fresh.body.sessionToken as string}`);
+    expect([unconfirmed.status, unconfirmed.body.detail]).toEqual([403, expect.stringContaining('requires step-up authorization')]);
+    expect((await stop(staff.author.auth)).status).toBe(403);
+    expect((await stop(staff.operator.auth)).body.lifecycleState).toBe('suspended');
+    const stopped = (await live('?q=frictionless')).body.questions.find((question: { itemId: string }) => question.itemId === itemId);
+    expect(stopped.lifecycleState).toBe('suspended');
+
+    const again = await http().post(`/v1/authoring/items/${itemId}/reinstatement`).set(authOf(staff.operator)).send({ justification: 'The report was mistaken.' });
+    expect([again.status, again.body.lifecycleState]).toEqual([200, 'published']);
+    const retired = await http().post(`/v1/authoring/items/${itemId}/retirement`).set(authOf(staff.operator)).send({ retirementReason: 'Replaced.' });
+    expect([retired.status, retired.body.lifecycleState]).toEqual([200, 'retired']);
+    expect((await live('?q=frictionless')).body.questions.map((question: { itemId: string }) => question.itemId)).not.toContain(itemId);
+  });
+});

@@ -68,6 +68,7 @@ import type {
   SubmitItemForReview,
   SubmitSolutionForReview,
   SubmitStimulusForReview,
+  ReinstateItem,
   SuspendItem,
   WithdrawItemFromReview,
 } from '../commands/lifecycle-commands.js';
@@ -99,7 +100,9 @@ export const WITHDRAW_ITEM_FROM_REVIEW_POLICY = policy('WithdrawItemFromReview',
 export const RECORD_ITEM_REVIEW_DECISION_POLICY = policy('RecordItemReviewDecision', [ROLES.reviewer, ROLES.contentOps]);
 /** SECURITY-ARCHITECTURE §4: only Content Ops publishes, and it is step-up. */
 export const PUBLISH_ITEM_VERSION_POLICY = policy('PublishItemVersion', [ROLES.contentOps], true);
-export const SUSPEND_ITEM_POLICY = policy('SuspendItem', [ROLES.contentOps]);
+// stopping a question, and showing it again, change what every student is given: the password is typed for each
+export const SUSPEND_ITEM_POLICY = policy('SuspendItem', [ROLES.contentOps], true);
+export const REINSTATE_ITEM_POLICY = policy('ReinstateItem', [ROLES.contentOps], true);
 export const RETIRE_ITEM_POLICY = policy('RetireItem', [ROLES.contentOps], true);
 
 export const SUBMIT_STIMULUS_FOR_REVIEW_POLICY = policy('SubmitStimulusForReview', [ROLES.author, ROLES.contentOps]);
@@ -580,6 +583,29 @@ export class SuspendItemHandler extends AuditedHandler implements Handler<Suspen
     };
 
     const saved = await this.deps.items.save(suspended.value, [event]);
+    if (!saved.ok) return err(fromContent(saved.error));
+
+    await this.writeAudit(context, this.name, 'Item', command.itemId, command.justification);
+    return ok(saved.value);
+  }
+}
+
+/** A stopped question is shown to students again: the report that stopped it turned out to be wrong, or the trouble was mended elsewhere (FR-QM-01 rule 4). */
+export class ReinstateItemHandler extends AuditedHandler implements Handler<ReinstateItem, Item> {
+  readonly name = 'ReinstateItem';
+  readonly policy = REINSTATE_ITEM_POLICY;
+
+  async handle(command: ReinstateItem, context: ApplicationContext): Promise<Result<Item, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+
+    const found = await this.deps.items.findById(command.itemId);
+    if (!found.ok) return err(fromContent(found.error));
+
+    const reinstated = transitionItem(found.value, { transition: 'reinstate' });
+    if (!reinstated.ok) return err(fromContent(reinstated.error));
+
+    const saved = await this.deps.items.save(reinstated.value, []);
     if (!saved.ok) return err(fromContent(saved.error));
 
     await this.writeAudit(context, this.name, 'Item', command.itemId, command.justification);

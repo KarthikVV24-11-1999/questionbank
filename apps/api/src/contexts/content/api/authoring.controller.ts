@@ -34,6 +34,8 @@ import {
   recordStimulusDecisionSchema,
   registerMediaSchema,
   retireItemSchema,
+  reinstateItemSchema,
+  liveQuestionsSchema,
   retireMediaSchema,
   retireStimulusSchema,
   solutionIdSchema,
@@ -187,6 +189,16 @@ export class AuthoringController {
     await runOperation(this.deps, response, headers, 'ListApprovedForPublication', 200, emptySchema, {});
   }
 
+  @Get('/v1/authoring/questions/live')
+  async listLiveQuestions(@Query('q') q: string | undefined, @Query('offset') offset: string | undefined, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ListLiveQuestions', 200, liveQuestionsSchema, { ...(q === undefined ? {} : { q }), ...(offset === undefined ? {} : { offset }) });
+  }
+
+  @Post('/v1/authoring/questions/:itemId/removal')
+  async removeFromMyList(@Param('itemId') itemId: string, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'RemoveFromMyList', 204, itemIdSchema, { itemId });
+  }
+
   @Post('/v1/authoring/questions/:itemId/review-submission')
   async submitQuestionForReview(@Param('itemId') itemId: string, @Headers() headers: Record<string, string>, @Res() response: Response) {
     await runOperation(this.deps, response, headers, 'SubmitQuestionForReview', 200, itemIdSchema, { itemId });
@@ -256,6 +268,11 @@ export class AuthoringController {
     @Res() response: Response,
   ) {
     await runOperation(this.deps, response, headers, 'SuspendItem', 200, suspendItemSchema, { ...body, itemId });
+  }
+
+  @Post('/v1/authoring/items/:itemId/reinstatement')
+  async reinstateItem(@Param('itemId') itemId: string, @Body() body: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ReinstateItem', 200, reinstateItemSchema, { ...body, itemId });
   }
 
   @Post('/v1/authoring/items/:itemId/retirement')

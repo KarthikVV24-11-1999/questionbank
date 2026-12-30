@@ -69,6 +69,8 @@ export const recordItemDecisionSchema = withParam('itemId', AuthoringReviewDecis
 export const publishItemVersionSchema = withParam('itemId', AuthoringPublishVersionRequestSchema);
 export const suspendItemSchema = withParam('itemId', AuthoringJustificationRequestSchema);
 export const retireItemSchema = withParam('itemId', AuthoringRetireItemRequestSchema);
+export const reinstateItemSchema = withParam('itemId', AuthoringJustificationRequestSchema);
+export const liveQuestionsSchema = z.object({ q: z.string().max(200).optional(), offset: z.coerce.number().int().min(0).optional() }).strict();
 
 export const createStimulusSchema = AuthoringCreateStimulusRequestSchema;
 export const updateStimulusSchema = withParam('stimulusId', AuthoringUpdateStimulusRequestSchema);

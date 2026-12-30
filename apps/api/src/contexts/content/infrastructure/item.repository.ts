@@ -631,6 +631,7 @@ export class PostgresItemRepository implements ItemRepository {
            ON v.item_id = i.item_id
           AND v.version_no = (SELECT max(v2.version_no) FROM content.item_version v2 WHERE v2.item_id = i.item_id)
         WHERE i.deleted_at IS NULL
+          AND i.author_removed_at IS NULL
           AND v.authored_by_id = $1
         ORDER BY i.state_entered_at DESC, i.item_id`,
       [authorId],
@@ -649,6 +650,33 @@ export class PostgresItemRepository implements ItemRepository {
       [state, limit],
     );
     return this.#hydrateAll(items.rows);
+  }
+
+  async removeFromAuthorsList(itemId: string): Promise<Result<true, RepositoryError>> {
+    try {
+      const updated = await this.#pool.query(`UPDATE content.item SET author_removed_at = now() WHERE item_id = $1 AND deleted_at IS NULL AND author_removed_at IS NULL`, [itemId]);
+      return updated.rowCount === 0 ? err(notFoundError('NOT_FOUND', `no item ${itemId} on the list`, 'itemId')) : ok(true);
+    } catch (error) {
+      return err(persistenceRejected((error as Error).message));
+    }
+  }
+
+  async findLive(criteria: { readonly text: string; readonly limit: number; readonly offset: number }): Promise<Result<{ readonly items: readonly Item[]; readonly total: number }, RepositoryError>> {
+    // what is typed is looked for as it is: a % or _ in it is that character, not a wildcard
+    const like = `%${criteria.text.replace(/[\\%_]/gu, '\\$&')}%`;
+    const from = `FROM content.item i JOIN content.item_version v ON v.item_version_id = i.current_published_version_id
+                  WHERE i.deleted_at IS NULL AND i.lifecycle_state IN ('published', 'suspended') AND v.stem_plain_text ILIKE $1`;
+    const counted = await this.#pool.query<{ total: string }>(`SELECT count(*) AS total ${from}`, [like]);
+    const items = await this.#pool.query<ItemRow>(
+      `SELECT i.item_id, i.item_type, i.lifecycle_state, i.current_published_version_id,
+              i.retirement_reason, i.replaced_by_item_id, i.aggregate_version, i.state_entered_at, i.authoring_subject
+         ${from}
+        ORDER BY i.state_entered_at DESC, i.item_id
+        LIMIT $2 OFFSET $3`,
+      [like, criteria.limit, criteria.offset],
+    );
+    const hydrated = await this.#hydrateAll(items.rows);
+    return hydrated.ok ? ok({ items: hydrated.value, total: Number(counted.rows[0]?.total ?? 0) }) : hydrated;
   }
 
   async #hydrateAll(rows: readonly ItemRow[]): Promise<Result<readonly Item[], RepositoryError>> {

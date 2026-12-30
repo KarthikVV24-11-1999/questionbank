@@ -62,6 +62,11 @@ export interface DeriveDraftFromVersion {
   readonly fromVersionId: string;
 }
 
+/** A question sent back or not accepted, taken off its author's own list; nothing is deleted. */
+export interface RemoveFromMyList {
+  readonly itemId: string;
+}
+
 /** Permanent, and audited because it is permanent (FR-TCH-06 rule 3). */
 export interface DeleteItemDraft {
   readonly itemId: string;

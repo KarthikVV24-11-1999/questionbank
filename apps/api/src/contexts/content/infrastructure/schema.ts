@@ -72,6 +72,7 @@ export const item = content.table(
     retirementReason: text('retirement_reason'),
     replacedByItemId: uuid('replaced_by_item_id'),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    authorRemovedAt: timestamp('author_removed_at', { withTimezone: true }),
     aggregateVersion: integer('aggregate_version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

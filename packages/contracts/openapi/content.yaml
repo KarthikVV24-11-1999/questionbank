@@ -36,11 +36,14 @@ x-authoring-routes:
   - /v1/authoring/items/{itemId}/review-decisions
   - /v1/authoring/items/{itemId}/publication
   - /v1/authoring/items/{itemId}/suspension
+  - /v1/authoring/items/{itemId}/reinstatement
   - /v1/authoring/items/{itemId}/retirement
   - /v1/authoring/drafts
   - /v1/authoring/items/{itemId}/versions/{itemVersionId}/solution
   - /v1/authoring/questions
   - /v1/authoring/questions/approved
+  - /v1/authoring/questions/live
+  - /v1/authoring/questions/{itemId}/removal
   - /v1/authoring/questions/{itemId}/review-submission
   - /v1/authoring/questions/{itemId}/review-decisions
   - /v1/authoring/questions/{itemId}/publication
@@ -335,6 +338,28 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
 
+  /v1/authoring/items/{itemId}/reinstatement:
+    post:
+      operationId: reinstateItem
+      x-handler: ReinstateItem
+      summary: Show a stopped question to students again
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/ItemId' }, { $ref: '#/components/parameters/CorrelationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthoringJustificationRequest' }
+      responses:
+        '200':
+          description: The item is published again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringItem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+
   /v1/authoring/items/{itemId}/retirement:
     post:
       operationId: retireItem
@@ -426,6 +451,39 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuthoringApprovedQuestionsPage' }
         '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/live:
+    get:
+      operationId: listLiveQuestions
+      x-handler: ListLiveQuestions
+      summary: Questions students are given, and those that have been stopped, a page at a time
+      tags: [lifecycle]
+      parameters:
+        - { $ref: '#/components/parameters/CorrelationId' }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: One page, newest change first, with how many there are.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringLiveQuestionsPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/questions/{itemId}/removal:
+    post:
+      operationId: removeFromMyList
+      x-handler: RemoveFromMyList
+      summary: Take a question that was sent back or not accepted off its author's list
+      description: Nothing is deleted.
+      tags: [lifecycle]
+      parameters: [{ $ref: '#/components/parameters/ItemId' }, { $ref: '#/components/parameters/CorrelationId' }]
+      responses:
+        '204':
+          description: The question is no longer on its author's list.
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
 
   /v1/authoring/questions/{itemId}/review-submission:
     post:
@@ -1495,6 +1553,15 @@ components:
       required: [questions]
       properties:
         questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
+
+    AuthoringLiveQuestionsPage:
+      type: object
+      additionalProperties: false
+      required: [questions, total, offset]
+      properties:
+        questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
 
     AuthoringItemPage:
       type: object

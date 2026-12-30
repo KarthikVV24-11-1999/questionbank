@@ -39,6 +39,10 @@ export interface WriteApi {
   keep(draft: WriteDraft): Promise<Kept>;
   send(itemId: string): Promise<void>;
   withdraw(itemId: string): Promise<void>;
+  /** Deletes a draft for good; the server refuses anything past a draft. */
+  remove(itemId: string): Promise<void>;
+  /** Takes a question that was sent back or not accepted off this list; nothing is deleted. */
+  removeFromList(itemId: string): Promise<void>;
   mine(userId: string): Promise<readonly AuthoringMyQuestion[]>;
 }
 
@@ -64,6 +68,7 @@ const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
   NOT_THE_OWNER: 'This question is another teacher\'s.',
   ITEM_NOT_FOUND: 'That question could not be found.',
   REVIEW_ALREADY_BEGUN: 'A reviewer has already started on it, so it cannot be taken back now.',
+  NOT_SENT_BACK: 'It has changed since this list was read, so it was not removed.',
 });
 
 /** Where the server found a broken equation, as the page names the place. */
@@ -192,6 +197,14 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
 
     async withdraw(itemId) {
       await call({ method: 'DELETE', path: `/v1/authoring/items/${itemId}/review-submission`, responseSchema: z.object({}).passthrough() });
+    },
+
+    async remove(itemId) {
+      await call({ method: 'DELETE', path: `/v1/authoring/items/${itemId}`, body: { justification: 'Deleted by its author from My questions.' }, responseSchema: z.unknown() });
+    },
+
+    async removeFromList(itemId) {
+      await call({ method: 'POST', path: `/v1/authoring/questions/${itemId}/removal`, responseSchema: z.unknown() });
     },
 
     async mine(userId) {

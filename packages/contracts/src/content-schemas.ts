@@ -267,6 +267,14 @@ export const AuthoringApprovedQuestionsPageSchema = z.object({
 
 export type AuthoringApprovedQuestionsPage = z.infer<typeof AuthoringApprovedQuestionsPageSchema>;
 
+export const AuthoringLiveQuestionsPageSchema = z.object({
+  "questions": z.array(AuthoringItemSchema),
+  "total": z.number().int(),
+  "offset": z.number().int(),
+}).strict();
+
+export type AuthoringLiveQuestionsPage = z.infer<typeof AuthoringLiveQuestionsPageSchema>;
+
 export const AuthoringItemPageSchema = z.object({
   "items": z.array(AuthoringItemSchema),
 }).strict();

@@ -110,6 +110,12 @@ class ItemsReturning implements ItemRepository {
   async findByAuthor(): Promise<Result<readonly Item[], RepositoryError>> {
     return ok([]);
   }
+  async removeFromAuthorsList() {
+    return ok(true as const);
+  }
+  async findLive() {
+    return ok({ items: [] as readonly Item[], total: 0 });
+  }
   async findByState(): Promise<Result<readonly Item[], RepositoryError>> {
     return ok([]);
   }

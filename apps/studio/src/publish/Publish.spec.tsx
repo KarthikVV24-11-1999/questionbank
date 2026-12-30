@@ -188,3 +188,54 @@ describe('Publish', () => {
     expect(calls.filter((one) => one.startsWith('publish'))).toEqual([]);
   });
 });
+
+describe('what is already live', () => {
+  const live = [{ ...approvedQuestion('a', 'A ball is thrown up.'), lifecycleState: 'published' as const }, { ...approvedQuestion('b', 'A gas is heated.'), lifecycleState: 'published' as const }];
+  const openTab = async (fake: ReturnType<typeof memoryPublish>) => {
+    const user = userEvent.setup();
+    render(<Publish api={fake.api} stepUp={fake.stepUp} />);
+    await user.click(await screen.findByRole('button', { name: 'Published' }));
+    await screen.findByText('2 questions');
+    return user;
+  };
+
+  it('finds a live question by its words', async () => {
+    const fake = memoryPublish({ live });
+    const user = await openTab(fake);
+    await user.type(screen.getByRole('searchbox', { name: 'Find by words in the question' }), 'gas{Enter}');
+    expect(await screen.findByText('1 question')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((one) => one.textContent)).toEqual(['A gas is heated.']);
+    await user.clear(screen.getByRole('searchbox'));
+    await user.type(screen.getByRole('searchbox'), 'nothing like it{Enter}');
+    expect(await screen.findByText('No published question holds those words.')).toBeInTheDocument();
+  });
+
+  it('stops one only with a reason and the password, and then offers to show it again', async () => {
+    const fake = memoryPublish({ live, needPassword: true });
+    const user = await openTab(fake);
+    await user.click(screen.getByRole('button', { name: 'Stop showing to students: A ball is thrown up.' }));
+    const form = screen.getByRole('form', { name: 'Stop showing to students: A ball is thrown up.' });
+    await user.click(within(form).getByRole('button', { name: 'Stop showing it' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Write the reason first.');
+    expect(fake.calls.filter((call) => call.startsWith('stop'))).toEqual([]);
+    await user.type(within(form).getByRole('textbox'), 'The key is wrong.');
+    await user.click(within(form).getByRole('button', { name: 'Stop showing it' }));
+    const check = await screen.findByRole('form', { name: 'Password check' });
+    await user.type(within(check).getByLabelText('Your password'), 'right{Enter}');
+    expect(await screen.findByText('Students are no longer shown it: A ball is thrown up.')).toBeInTheDocument();
+    expect(fake.calls).toContain('stop a The key is wrong.');
+    expect(await screen.findByRole('button', { name: 'Show to students again: A ball is thrown up.' })).toBeInTheDocument();
+    expect(screen.getByText('Stopped: students are not shown it')).toBeInTheDocument();
+  });
+
+  it('retires one, which then leaves the list', async () => {
+    const fake = memoryPublish({ live });
+    const user = await openTab(fake);
+    await user.click(screen.getByRole('button', { name: 'Retire: A gas is heated.' }));
+    await user.type(screen.getByRole('textbox'), 'Replaced.');
+    await user.click(screen.getByRole('button', { name: 'Retire it' }));
+    expect(await screen.findByText('Retired: A gas is heated.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'A gas is heated.' })).toBeNull());
+    expect(await accessibilityViolations(document.body)).toEqual([]);
+  });
+});
