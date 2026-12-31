@@ -8,6 +8,7 @@ export const unlimited: RateLimiter = { hit: () => Promise.resolve({ allowed: tr
 
 /** The abuse-related dependencies identity's composition asks for, with the defaults and no limiting. */
 export const identityAbuseDeps = {
+  auditAddressKey: 'address-key-'.repeat(4),
   limiter: unlimited,
   limits: {
     login: DEFAULT_ABUSE_LIMITS.rateLimitLogin,

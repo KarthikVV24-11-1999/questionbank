@@ -17,6 +17,8 @@ export const ChangesSchema = z.object({ changes: z.array(AccountChangeSchema) })
 
 /** An invitation: whether its message went. */
 export const InvitedSchema = z.object({ sent: z.boolean() });
+/** A change to a whole account, made. */
+export const DoneSchema = z.object({ done: z.boolean() });
 /** Whose invitation was taken up, so that the page can sign them in. */
 export const AcceptedSchema = z.object({ email: z.string() });
 

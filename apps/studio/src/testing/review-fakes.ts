@@ -63,7 +63,7 @@ export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?:
       if (options.short instanceof Error) throw options.short;
       return options.short ?? [];
     },
-    approved: async () => (calls.push('approved'), { questions: items, approvals: items.map((item) => ({ itemId: item.itemId, at: new Date(Date.now() - 2 * 3_600_000).toISOString(), by: 'ravi@school.test' })) }),
+    approved: async () => (calls.push('approved'), { questions: items, authors: items.map((item) => ({ itemId: item.itemId, by: 'priya@school.test' })), approvals: items.map((item) => ({ itemId: item.itemId, at: new Date(Date.now() - 2 * 3_600_000).toISOString(), by: 'ravi@school.test' })) }),
     solution: async (itemId) => (calls.push(`solution ${itemId}`), serverSolution()),
     sendBack: async (itemId, _version, reason, comment) => {
       calls.push(`sendBack ${itemId} ${reason} ${comment}`);

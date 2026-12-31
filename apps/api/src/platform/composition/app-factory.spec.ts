@@ -36,6 +36,7 @@ const CONFIG: AppConfig = {
   nodeEnv: 'test',
   authSigningKey: 'a'.repeat(32),
   auditAnchorKey: 'b'.repeat(32),
+  auditAddressKey: 'address-key-'.repeat(4),
   reviewWarnAfterHours: 48,
   reviewEscalateAfterHours: 72,
   reviewLeaseHours: 4,

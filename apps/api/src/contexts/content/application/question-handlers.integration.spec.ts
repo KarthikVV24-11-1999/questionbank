@@ -512,4 +512,14 @@ describe('the reads a teacher\'s screens stand on', () => {
     expectValue(await publish(item));
     expect(expectValue(await list(operator)).questions.map((question) => question.itemId)).not.toContain(item.itemId);
   });
+
+  it('names who wrote and who approved, and calls someone who has no account any longer a former staff member', async () => {
+    const item = await approvedQuestion();
+    const named = async (names: ReadonlyMap<string, string>) => {
+      const page = expectValue(await new ListApprovedForPublicationHandler({ ...queries(), staffNames: async () => names }).handle({}, as(operator)));
+      return { author: page.authors.find((one) => one.itemId === item.itemId)!.by, approver: page.approvals.find((one) => one.itemId === item.itemId)!.by };
+    };
+    expect(await named(new Map([[author.id, 'author@example.org'], [physicsReviewer.id, 'checker@example.org']]))).toEqual({ author: 'author@example.org', approver: 'checker@example.org' });
+    expect(await named(new Map())).toEqual({ author: 'a former staff member', approver: 'a former staff member' });
+  });
 });

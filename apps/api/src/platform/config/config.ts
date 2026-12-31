@@ -34,6 +34,7 @@ export const CONFIG_KEYS = [
   'nodeEnv',
   'authSigningKey',
   'auditAnchorKey',
+  'auditAddressKey',
   'authIssuer',
   'authTokenTtlSeconds',
   'mediaStorageRoot',
@@ -86,6 +87,8 @@ export interface AppConfig {
    * value for both silently gives away.
    */
   readonly auditAnchorKey: string;
+  /** The secret the audit log hashes an email address under, so that the log never holds one. Its own key: whoever reads it can ask of an address "did it sign in?", and nothing else. */
+  readonly auditAddressKey: string;
   readonly authIssuer: string;
   readonly authTokenTtlSeconds: number;
   readonly mediaStorageRoot: string;
@@ -293,6 +296,7 @@ export const ENV_VAR_NAMES: Record<ConfigKey, string> = {
   nodeEnv: 'NODE_ENV',
   authSigningKey: 'AUTH_SIGNING_KEY',
   auditAnchorKey: 'AUDIT_ANCHOR_KEY',
+  auditAddressKey: 'AUDIT_ADDRESS_KEY',
   authIssuer: 'AUTH_ISSUER',
   authTokenTtlSeconds: 'AUTH_TOKEN_TTL_SECONDS',
   mediaStorageRoot: 'MEDIA_STORAGE_ROOT',
@@ -408,6 +412,14 @@ function parseAuditAnchorKey(
   if (required.value === authSigningKey) {
     return fail('auditAnchorKey', 'AUDIT_ANCHOR_KEY must not equal AUTH_SIGNING_KEY (ADR-0020)');
   }
+  return required;
+}
+
+function parseAuditAddressKey(env: Readonly<Record<string, string | undefined>>, authSigningKey: string, auditAnchorKey: string): ConfigResult<string> {
+  const required = requireValue(env, 'auditAddressKey');
+  if (!required.ok) return required;
+  if (Buffer.byteLength(required.value, 'utf8') < MIN_SIGNING_KEY_BYTES) return fail('auditAddressKey', `AUDIT_ADDRESS_KEY must be at least ${MIN_SIGNING_KEY_BYTES} bytes`);
+  if (required.value === authSigningKey || required.value === auditAnchorKey) return fail('auditAddressKey', 'AUDIT_ADDRESS_KEY must not equal AUTH_SIGNING_KEY or AUDIT_ANCHOR_KEY');
   return required;
 }
 
@@ -644,6 +656,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   const auditAnchorKey = parseAuditAnchorKey(env, authSigningKey.value);
   if (!auditAnchorKey.ok) return auditAnchorKey;
+  const auditAddressKey = parseAuditAddressKey(env, authSigningKey.value, auditAnchorKey.value);
+  if (!auditAddressKey.ok) return auditAddressKey;
 
   const authIssuer = parseAuthIssuer(env);
   if (!authIssuer.ok) return authIssuer;
@@ -731,6 +745,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
       nodeEnv: nodeEnv.value,
       authSigningKey: authSigningKey.value,
       auditAnchorKey: auditAnchorKey.value,
+      auditAddressKey: auditAddressKey.value,
       authIssuer: authIssuer.value,
       authTokenTtlSeconds: authTokenTtlSeconds.value,
       mediaStorageRoot: mediaStorageRoot.value,

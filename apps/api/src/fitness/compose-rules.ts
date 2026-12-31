@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 export const REQUIRED_SERVICES = ['postgres', 'api', 'learn', 'studio', 'proxy'] as const;
 
 /** The secrets the API reads: each is named in the file and its value is the runner's to supply, so each must be a `${NAME}` reference. */
-export const SECRET_ENV = ['AUTH_SIGNING_KEY', 'AUDIT_ANCHOR_KEY', 'FORM_PACKAGE_SIGNING_KEY'] as const;
+export const SECRET_ENV = ['AUTH_SIGNING_KEY', 'AUDIT_ANCHOR_KEY', 'AUDIT_ADDRESS_KEY', 'FORM_PACKAGE_SIGNING_KEY'] as const;
 
 const HEALTHCHECK_KEYS = ['test', 'interval', 'timeout', 'retries', 'start_period'] as const;
 const KEY_SHAPED_ENV_PATTERN = /_?(API_?KEY|SECRET|TOKEN)$/iu;

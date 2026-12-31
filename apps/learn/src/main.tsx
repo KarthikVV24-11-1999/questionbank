@@ -69,7 +69,7 @@ const messageLink = messageLinkOf(window.location.hash);
 if (messageLink !== null) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
 const authParam = params.get('auth');
 const authScreen: AuthScreen | null = authParam === 'signin' || authParam === 'register' || authParam === 'recover' || authParam === 'sent' ? authParam : null;
-const authFlags: AuthFlags = { changed: params.get('changed') === '1', again: params.get('again') === '1', asked: params.get('asked') === '1' };
+const authFlags: AuthFlags = { changed: params.get('changed') === '1', again: params.get('again') === '1', asked: params.get('asked') === '1', deleted: params.get('deleted') === '1' };
 const api = createAssessmentApi(client);
 const learning = createLearningApi(client);
 const profiles = createProfileApi(client, pause);

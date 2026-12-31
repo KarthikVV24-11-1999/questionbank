@@ -117,6 +117,7 @@ Verified on macOS with Node 22 and PostgreSQL 16, no Docker. Node 23 is refused 
    export PORT=3000 NODE_ENV=development AUTH_ISSUER=questionbank AUTH_TOKEN_TTL_SECONDS=3600 MEDIA_STORAGE_ROOT=./var/media
    export AUTH_SIGNING_KEY="$(openssl rand -base64 32)"
    export AUDIT_ANCHOR_KEY="$(openssl rand -base64 32)"
+   export AUDIT_ADDRESS_KEY="$(openssl rand -base64 32)"
    export FORM_PACKAGE_SIGNING_KEY="$(openssl rand -base64 32)"   # without it the signed papers answer as unavailable
    export PUBLIC_URL=http://127.0.0.1:8080                         # where the learner app is, for the links in emails
    export STUDIO_URL=http://127.0.0.1:8081                         # where the Studio is, so the session cookie is accepted from it too

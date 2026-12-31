@@ -354,6 +354,7 @@ describe('auditAnchorKey is a configuration key with no default (M4-24)', () => 
     DATABASE_URL: 'postgres://postgres@127.0.0.1:5433/questionbank',
     AUTH_SIGNING_KEY: 'an-auth-signing-key-of-at-least-32-bytes',
     AUDIT_ANCHOR_KEY: 'an-audit-anchor-key-of-at-least-32-bytes',
+  AUDIT_ADDRESS_KEY: 'an-audit-address-key-of-at-least-32-bytes',
   };
 
   it('loads when set', () => {

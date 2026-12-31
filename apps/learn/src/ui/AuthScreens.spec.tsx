@@ -332,3 +332,10 @@ describe('a wait is said to be a wait (M8-57, D129)', () => {
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalled());
   });
 });
+
+describe('after an account is deleted', () => {
+  it('says so on the sign-in screen', () => {
+    render(<SignInScreen identity={new FakeIdentityApi()} returnTo="?" changed={false} deleted waitFor={() => () => undefined} onOpen={() => undefined} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Your account has been deleted.');
+  });
+});

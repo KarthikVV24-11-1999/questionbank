@@ -28,7 +28,7 @@ import { AnalyticsEdge } from '../analytics/edge.js';
 import { ServerEmitter } from '../analytics/server-emitter.js';
 import { LocalDirectorySink, MemorySink, type AnalyticsSink } from '../analytics/sink.js';
 import { createLogger } from '../observability/logger.js';
-import { defaultMail, identityPrincipals, register as registerIdentity, sessionCookies, staffEmails, type BreachedPasswords, type MailPort, type PasswordHasher } from '../../contexts/identity/public/composition.js';
+import { defaultMail, identityPrincipals, register as registerIdentity, unconfirmedAccountsJob, sessionCookies, staffEmails, type BreachedPasswords, type MailPort, type PasswordHasher } from '../../contexts/identity/public/composition.js';
 import { createJsonTelemetry, type Telemetry } from '../observability/telemetry.js';
 import { instrumentPool } from '../observability/instrumented-pool.js';
 import { TelemetryInterceptor } from '../observability/telemetry.interceptor.js';
@@ -282,6 +282,7 @@ export async function createApplication(
     { name: 'rate-counters.reap', everyMs: 600_000, run: async (now) => void (await rateCounters.reapExpired(now)) },
     ...assessmentJobs(assessmentDeps),
     ...contentJobs(contentDeps),
+    unconfirmedAccountsJob({ pool, clock, identifiers, audit: identityAudit, auditAddressKey: config.auditAddressKey }),
   ]);
   const background: Background = { relay, scheduler };
 
@@ -290,6 +291,7 @@ export async function createApplication(
     clock,
     identifiers,
     audit: identityAudit,
+    auditAddressKey: config.auditAddressKey,
     principals,
     maxSessionsPerUser: config.maxSessionsPerUser,
     limiter: overrides.limiter ?? rateCounters,

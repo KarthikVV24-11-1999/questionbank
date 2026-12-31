@@ -33,6 +33,7 @@ export const COMPOSED_CONFIG: AppConfig = {
   nodeEnv: 'test',
   authSigningKey: 'a'.repeat(32),
   auditAnchorKey: 'b'.repeat(32),
+  auditAddressKey: 'd'.repeat(32),
   authIssuer: 'questionbank',
   authTokenTtlSeconds: 3600,
   mediaStorageRoot: './var/media-test',

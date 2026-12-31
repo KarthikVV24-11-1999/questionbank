@@ -21,6 +21,16 @@ function sentence(change: AccountChange): string {
       return `${by} removed the subject ${subjectName(value)} from ${person}`;
     case 'FirstAdminGranted':
       return `${by} made ${person} the first administrator`;
+    case 'AccountBlocked':
+      return `${by} blocked ${person}`;
+    case 'AccountUnblocked':
+      return `${by} unblocked ${person}`;
+    case 'SignedOutByAdministrator':
+      return `${by} signed ${person} out everywhere`;
+    case 'PasswordResetSent':
+      return `${by} sent ${person} a password reset`;
+    case 'AccountDeleted':
+      return `${by} deleted an account`;
     default:
       return `${by} changed ${person}`;
   }

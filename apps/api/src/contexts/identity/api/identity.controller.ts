@@ -156,6 +156,38 @@ export class IdentityController {
     await this.run(response, headers, this.handlers.listRecentChanges, {}, 200, 'session', null, ip);
   }
 
+  /** Admin only, each with the password typed again: what is done to a whole account. */
+  @Post('/v1/identity/people/block')
+  async block(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.blockPerson, { userId: field(body, 'userId') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/people/unblock')
+  async unblock(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.unblockPerson, { userId: field(body, 'userId') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/people/sign-out')
+  async signOutPerson(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.signOutPerson, { userId: field(body, 'userId') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/people/password-reset')
+  async sendPasswordReset(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.sendPasswordReset, { userId: field(body, 'userId') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/people/delete')
+  async deletePerson(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.deletePerson, { userId: field(body, 'userId'), email: field(body, 'email') }, 200, 'session', null, ip);
+  }
+
+  /** A student deletes their own account, with their password. Limited like a password change: each try costs a derive. */
+  @Post('/v1/identity/account/delete')
+  async deleteOwnAccount(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.deleteOwnAccount, { password: field(body, 'password') }, 200, 'session', { route: 'passwordChange', action: 'account-delete', subject: 'principal' }, ip);
+  }
+
   @Post('/v1/identity/roles/assign')
   async assignRole(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
     await this.run(response, headers, this.handlers.assignRole, { email: field(body, 'email'), role: field(body, 'role') }, 200, 'session', null, ip);
@@ -221,7 +253,7 @@ export class IdentityController {
     if (handler.name === 'Login' || handler.name === 'RotateSession') {
       const issued = result.value as { readonly sessionToken: string; readonly expiresAt: string };
       setSessionCookies(response, issued.sessionToken, issued.expiresAt);
-    } else if (handler.name === 'Logout' || handler.name === 'LogoutAll') {
+    } else if (handler.name === 'Logout' || handler.name === 'LogoutAll' || handler.name === 'DeleteOwnAccount') {
       clearSessionCookies(response);
     }
     response.status(success).json(result.value);

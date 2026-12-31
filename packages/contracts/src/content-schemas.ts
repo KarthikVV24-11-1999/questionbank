@@ -292,9 +292,17 @@ export const AuthoringApprovalSchema = z.object({
 
 export type AuthoringApproval = z.infer<typeof AuthoringApprovalSchema>;
 
+export const AuthoringAuthorSchema = z.object({
+  "itemId": z.string(),
+  "by": z.string(),
+}).strict();
+
+export type AuthoringAuthor = z.infer<typeof AuthoringAuthorSchema>;
+
 export const AuthoringApprovedQuestionsPageSchema = z.object({
   "questions": z.array(AuthoringItemSchema),
   "approvals": z.array(AuthoringApprovalSchema).optional(),
+  "authors": z.array(AuthoringAuthorSchema).optional(),
 }).strict();
 
 export type AuthoringApprovedQuestionsPage = z.infer<typeof AuthoringApprovedQuestionsPageSchema>;
@@ -303,6 +311,7 @@ export const AuthoringLiveQuestionsPageSchema = z.object({
   "questions": z.array(AuthoringItemSchema),
   "total": z.number().int(),
   "offset": z.number().int(),
+  "authors": z.array(AuthoringAuthorSchema).optional(),
 }).strict();
 
 export type AuthoringLiveQuestionsPage = z.infer<typeof AuthoringLiveQuestionsPageSchema>;

@@ -49,9 +49,12 @@ export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishP
   const [comment, setComment] = useState('');
   const [approvals, setApprovals] = useState<ReadonlyMap<string, Approval>>(new Map());
 
+  const [authors, setAuthors] = useState<ReadonlyMap<string, string>>(new Map());
+
   const load = (): void => {
     api.approved().then(
-      ({ questions, approvals: decided }) => {
+      ({ questions, approvals: decided, authors: wrote }) => {
+        setAuthors(new Map((wrote ?? []).map((one) => [one.itemId, one.by])));
         setList(questions);
         setApprovals(new Map(decided.map((one) => [one.itemId, one])));
         onWaiting?.(questions.length);
@@ -217,6 +220,7 @@ export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishP
                       </td>
                       <th scope="row">
                         <QuestionLine stem={version?.stem} />
+                        {authors.has(item.itemId) ? <span className="qb-written-by">Written by {authors.get(item.itemId)}</span> : null}
                       </th>
                       <td>{topic === undefined ? '' : `${topic.exam}: ${topic.path}`}</td>
                       <td className="qb-address">{approval?.by ?? ''}</td>

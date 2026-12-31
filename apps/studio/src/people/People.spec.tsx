@@ -190,3 +190,82 @@ describe('adding a person', () => {
     expect(calls.filter((one) => one === 'stepUp')).toHaveLength(1);
   });
 });
+
+describe('what is done to a whole account', () => {
+  const more = async (user: User, email: string) => {
+    await user.click(screen.getByLabelText(`More for ${email}`));
+    return within(screen.getByLabelText(`More for ${email}`).closest('details')!).getAllByRole('button').map((one) => one.textContent);
+  };
+  const press = async (user: User, email: string, name: string) => {
+    await more(user, email);
+    await user.click(screen.getByRole('button', { name }));
+  };
+
+  it('offers what fits the person, with Delete last and in the colour of a warning', async () => {
+    const { user } = await open();
+    expect(await more(user, 'priya@example.com')).toEqual(['Block', 'Sign out everywhere', 'Send password reset', 'Delete']);
+    expect(await more(user, 'new@example.com')).toEqual(['Send the invitation again', 'Block', 'Delete']);
+    expect(await more(user, 'ravi@example.com')).toEqual(['Unblock', 'Delete']);
+    expect(screen.getByRole('button', { name: 'Delete ravi@example.com' })).toHaveClass('qb-grave');
+  });
+
+  it('blocks and unblocks, asking the password first, and says what happened', async () => {
+    const { user, calls } = await open({ needsStepUp: true });
+    await press(user, 'priya@example.com', 'Block priya@example.com');
+    await typePassword(user);
+    expect(await screen.findByText('priya@example.com is blocked and has been signed out.')).toBeInTheDocument();
+    expect(cells(/priya@example.com/u)[2]).toBe('Blocked');
+    await press(user, 'priya@example.com', 'Unblock priya@example.com');
+    expect(await screen.findByText('priya@example.com can sign in again.')).toBeInTheDocument();
+    expect(cells(/priya@example.com/u)[2]).toBe('Active');
+    expect(calls.filter((one) => /block|stepUp/u.test(one))).toEqual(['block u-priya@example.com', 'stepUp', 'block u-priya@example.com', 'unblock u-priya@example.com']);
+  });
+
+  it('signs a person out everywhere, and sends a password reset, saying when the message did not go', async () => {
+    const { user, calls } = await open({ mailDown: true });
+    await press(user, 'priya@example.com', 'Sign priya@example.com out everywhere');
+    expect(await screen.findByText('priya@example.com has been signed out everywhere.')).toBeInTheDocument();
+    await press(user, 'priya@example.com', 'Send priya@example.com a password reset');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The message could not be sent.');
+    expect(calls).toContain('signOutPerson u-priya@example.com');
+    expect(calls).toContain('sendPasswordReset u-priya@example.com');
+  });
+
+  it('deletes only once the address is typed, having said what goes and what stays', async () => {
+    const { user, calls } = await open();
+    await press(user, 'priya@example.com', 'Delete priya@example.com');
+    const dialog = screen.getByRole('dialog', { name: 'Delete priya@example.com' });
+    expect(dialog).toHaveTextContent('This cannot be undone.');
+    expect(dialog).toHaveTextContent('stay, shown as by a former staff member');
+    const confirm = within(dialog).getByRole('button', { name: 'Delete the account' });
+    const field = within(dialog).getByLabelText('Type priya@example.com to confirm');
+    await user.type(field, 'priya@example.co');
+    expect(confirm).toBeDisabled();
+    await user.type(field, 'm');
+    expect(await accessibilityViolations(document.body)).toEqual([]);
+    await user.click(confirm);
+    expect(await screen.findByText('priya@example.com has been deleted.')).toBeInTheDocument();
+    expect(calls).toContain('deletePerson u-priya@example.com priya@example.com');
+    expect(screen.queryByRole('row', { name: /priya@example.com/u })).toBeNull();
+  });
+
+  it('says of a student that the counts stay, and of a change to an account who made it', async () => {
+    const at = '2026-12-30T08:00:00.000Z';
+    const change = (action: string) => ({ at, action, value: null, by: 'boss@example.com', bySystem: false, person: action === 'AccountDeleted' ? null : 'priya@example.com' });
+    const { user } = await open({ changes: ['AccountBlocked', 'AccountUnblocked', 'SignedOutByAdministrator', 'PasswordResetSent', 'AccountDeleted'].map(change) });
+    const list = within(screen.getByRole('region', { name: 'Recent changes' })).getAllByRole('listitem').map((one) => one.textContent!.replace(/ \d{1,2} \w{3} \d{4}.*$/u, ''));
+    expect(list).toEqual([
+      'boss@example.com blocked priya@example.com',
+      'boss@example.com unblocked priya@example.com',
+      'boss@example.com signed priya@example.com out everywhere',
+      'boss@example.com sent priya@example.com a password reset',
+      'boss@example.com deleted an account',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Students' }));
+    await press(user, 'asha@example.com', 'Delete asha@example.com');
+    const dialog = screen.getByRole('dialog', { name: 'Delete asha@example.com' });
+    expect(dialog).toHaveTextContent('How often each question has been shown is still counted');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

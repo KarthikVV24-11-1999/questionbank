@@ -53,4 +53,8 @@ export class FakeIdentityApi implements IdentityApi {
   async reset(code: string, newPassword: string): Promise<void> {
     this.record('reset', code, newPassword);
   }
+  async deleteAccount(password: string): Promise<void> {
+    this.record('deleteAccount', password);
+    this.session = false;
+  }
 }

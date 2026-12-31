@@ -4,6 +4,7 @@ import { PasswordCheck } from '../publish/PasswordCheck.js';
 import { PasswordNeeded, type StaffApi } from '../session/staff-api.js';
 import { Menu, type MenuItem } from '../shell/Menu.js';
 import { AddPerson } from './AddPerson.js';
+import { DeletePerson } from './DeletePerson.js';
 import { EditPerson } from './EditPerson.js';
 import { roleName, subjectName } from './names.js';
 import { RecentChanges, when } from './RecentChanges.js';
@@ -37,6 +38,7 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Person | null>(null);
+  const [deleting, setDeleting] = useState<Person | null>(null);
   const [needing, setNeeding] = useState<Act | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -62,23 +64,29 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
     load();
   };
 
+  /** What is under "More" on a row, in the order of how often and how much: what cannot be taken back is last. */
   const menuFor = (person: Person): readonly MenuItem[] => {
+    const { userId, email } = person;
+    const item = (label: string, name: string, act: Act): MenuItem => ({ label, name, run: () => void perform(act) });
+    const sentOr = async (sending: Promise<{ readonly sent: boolean }>): Promise<void> => {
+      if (!(await sending).sent) throw new Error('The message could not be sent. Try again in a moment.');
+    };
     const items: MenuItem[] = [];
-    if (person.invited && !person.disabled) {
-      items.push({
-        label: 'Send the invitation again',
-        name: `Send the invitation again to ${person.email}`,
-        run: () =>
-          void perform({
-            saying: `To send ${person.email} the invitation again, type your password.`,
-            done: `The invitation has been sent to ${person.email} again.`,
-            run: () =>
-              api.inviteAgain(person.userId).then(({ sent }) => {
-                if (!sent) throw new Error('The message could not be sent. Try again in a moment.');
-              }),
-          }),
-      });
+    if (person.disabled) {
+      items.push(item('Unblock', `Unblock ${email}`, { saying: `To let ${email} sign in again, type your password.`, done: `${email} can sign in again.`, run: () => api.unblock(userId) }));
+    } else {
+      if (person.invited) {
+        items.push(item('Send the invitation again', `Send the invitation again to ${email}`, { saying: `To send ${email} the invitation again, type your password.`, done: `The invitation has been sent to ${email} again.`, run: () => sentOr(api.inviteAgain(userId)) }));
+      }
+      items.push(item('Block', `Block ${email}`, { saying: `To block ${email}, type your password.`, done: `${email} is blocked and has been signed out.`, run: () => api.block(userId) }));
+      if (!person.invited) {
+        items.push(
+          item('Sign out everywhere', `Sign ${email} out everywhere`, { saying: `To sign ${email} out everywhere, type your password.`, done: `${email} has been signed out everywhere.`, run: () => api.signOutPerson(userId) }),
+          item('Send password reset', `Send ${email} a password reset`, { saying: `To send ${email} a password reset, type your password.`, done: `A link to choose a new password has been sent to ${email}.`, run: () => sentOr(api.sendPasswordReset(userId)) }),
+        );
+      }
     }
+    items.push({ label: 'Delete', name: `Delete ${email}`, grave: true, run: () => setDeleting(person) });
     return items;
   };
 
@@ -152,7 +160,7 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
                             <button type="button" aria-label={`Edit ${person.email}`} onClick={() => setEditing(person)}>
                               Edit
                             </button>
-                            {menu.length === 0 ? null : <Menu name={`More for ${person.email}`} items={menu} />}
+                            <Menu name={`More for ${person.email}`} items={menu} />
                           </div>
                         )}
                       </td>
@@ -177,6 +185,17 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
             setDone(failed === null ? said : null);
             setProblem(failed);
             load();
+          }}
+        />
+      )}
+      {deleting === null ? null : (
+        <DeletePerson
+          person={deleting}
+          onClose={() => setDeleting(null)}
+          onDelete={(typed) => {
+            const { userId, email } = deleting;
+            setDeleting(null);
+            void perform({ saying: `To delete ${email}, type your password.`, done: `${email} has been deleted.`, run: () => api.deletePerson(userId, typed) });
           }}
         />
       )}

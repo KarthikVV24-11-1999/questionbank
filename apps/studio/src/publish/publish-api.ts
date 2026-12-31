@@ -15,8 +15,14 @@ export interface Approval {
   readonly at: string;
   readonly by?: string | undefined;
 }
+/** Who wrote a question. */
+export interface Author {
+  readonly itemId: string;
+  readonly by: string;
+}
 export interface Approved {
   readonly questions: readonly AuthoringItem[];
+  readonly authors?: readonly Author[] | undefined;
   readonly approvals: readonly Approval[];
 }
 
@@ -48,6 +54,7 @@ export interface LiveQuestions {
   readonly questions: readonly AuthoringItem[];
   readonly total: number;
   readonly offset: number;
+  readonly authors?: readonly Author[] | undefined;
 }
 
 const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
@@ -94,7 +101,7 @@ export function createPublishApi(client: ApiClient): PublishApi {
     showAgain: (itemId, reason) => act(`/v1/authoring/items/${itemId}/reinstatement`, { justification: reason }),
     retire: (itemId, reason) => act(`/v1/authoring/items/${itemId}/retirement`, { retirementReason: reason }),
     shortTopics: () => client.request({ path: '/v1/learning/topics-short-of-questions', responseSchema: ShortTopicsSchema }).then((page) => page.topics, (error: unknown) => Promise.reject(said(error))),
-    approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => ({ questions: page.questions, approvals: page.approvals ?? [] }), (error: unknown) => Promise.reject(said(error))),
+    approved: () => client.request({ path: '/v1/authoring/questions/approved', responseSchema: AuthoringApprovedQuestionsPageSchema }).then((page) => ({ questions: page.questions, authors: page.authors ?? [], approvals: page.approvals ?? [] }), (error: unknown) => Promise.reject(said(error))),
     solution: (itemId, itemVersionId) =>
       client
         .request({ path: `/v1/authoring/items/${itemId}/versions/${itemVersionId}/solution`, responseSchema: AuthoringSolutionForQuestionSchema })

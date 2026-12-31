@@ -1653,6 +1653,15 @@ components:
       properties:
         questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
         approvals: { type: array, items: { $ref: '#/components/schemas/AuthoringApproval' } }
+        authors: { type: array, items: { $ref: '#/components/schemas/AuthoringAuthor' } }
+
+    AuthoringAuthor:
+      type: object
+      additionalProperties: false
+      required: [itemId, by]
+      properties:
+        itemId: { type: string }
+        by: { type: string, description: 'The address of who wrote it, or words for someone who can no longer be named.' }
 
     AuthoringApproval:
       type: object
@@ -1671,6 +1680,7 @@ components:
         questions: { type: array, items: { $ref: '#/components/schemas/AuthoringItem' } }
         total: { type: integer, minimum: 0 }
         offset: { type: integer, minimum: 0 }
+        authors: { type: array, items: { $ref: '#/components/schemas/AuthoringAuthor' } }
 
     AuthoringItemPage:
       type: object

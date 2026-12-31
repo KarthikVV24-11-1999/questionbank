@@ -63,7 +63,7 @@ const sent = (go: (entry: Entry) => void) => (event: FormEvent<HTMLFormElement>)
   go({ form: new FormData(event.currentTarget) });
 };
 
-export function SignInScreen({ identity, returnTo, changed, ended = false, waitFor, onOpen }: { readonly identity: IdentityApi; readonly returnTo: string; readonly changed: boolean; readonly ended?: boolean; readonly waitFor: WaitFor; readonly onOpen: (href: string) => void }): JSX.Element {
+export function SignInScreen({ identity, returnTo, changed, deleted = false, ended = false, waitFor, onOpen }: { readonly identity: IdentityApi; readonly returnTo: string; readonly changed: boolean; readonly deleted?: boolean; readonly ended?: boolean; readonly waitFor: WaitFor; readonly onOpen: (href: string) => void }): JSX.Element {
   const signIn = useSubmit(({ form }: Entry) => identity.login(text(form, 'email'), text(form, 'password')), () => onOpen(returnTo));
   return (
     <main aria-label="Sign in" className="qb-page qb-page--narrow">
@@ -71,6 +71,7 @@ export function SignInScreen({ identity, returnTo, changed, ended = false, waitF
       <p className="qb-quiet">{TAGLINE}</p>
       <h1>Sign in</h1>
       {changed ? <p role="status">Your password is changed. Sign in with the new one.</p> : null}
+      {deleted ? <p role="status">Your account has been deleted.</p> : null}
       {ended ? <p role="status">You were signed out because your account was signed in on another device. Sign in again to carry on here.</p> : null}
       <form aria-label="Sign in" onSubmit={sent(signIn.go)}>
         <Email autoComplete="username" />

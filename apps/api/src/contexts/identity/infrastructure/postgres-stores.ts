@@ -3,7 +3,7 @@ import type { StoredCredential } from '../domain/password-hash.js';
 import type { OneTimeTokenPurpose } from '../domain/session-policy.js';
 import type { User } from '../domain/user.js';
 import { ROLES } from '../../../platform/auth/roles.js';
-import type { AccountChange, InvitationStore, AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
+import type { AccountOutcome, AccountStore, AccountChange, InvitationStore, AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
 
 /**
  * Identity's tables (M8-01). Every write that has to move together does so in one transaction: a credential that changes takes the user's sessions with it, a rotated
@@ -150,13 +150,17 @@ const insertSession = (client: PoolClient, session: NewSession) =>
   );
 
 export class PostgresSessionStore implements SessionStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly audit?: TransactionalAudit,
+  ) {}
 
-  async insertWithinLimit(session: NewSession, maxLive: number): Promise<{ readonly revokedForLimit: number }> {
+  async insertWithinLimit(session: NewSession, maxLive: number, audit?: AuditRecord): Promise<{ readonly revokedForLimit: number }> {
     return inTransaction(this.pool, async (client) => {
       // one login at a time per user, so two logins cannot both see room
       await client.query('SELECT 1 FROM identity.app_user WHERE user_id = $1 FOR UPDATE', [session.userId]);
       await insertSession(client, session);
+      if (audit !== undefined) await this.audit!.recordWithin(client, audit);
       const revoked = await client.query(
         `WITH live AS (
            SELECT session_id, row_number() OVER (ORDER BY created_at DESC, session_id DESC) AS newest
@@ -291,7 +295,70 @@ export class PostgresCredentialStore implements CredentialStore {
 }
 
 /** What an administrator is shown as a change to an account. A sign-in or a password is the person's own, and is not. */
-const LISTED_CHANGES: readonly string[] = ['PersonInvited', 'RoleAssigned', 'RoleRemoved', 'SubjectAssigned', 'SubjectRemoved', 'FirstAdminGranted'];
+const LISTED_CHANGES: readonly string[] = ['PersonInvited', 'RoleAssigned', 'RoleRemoved', 'SubjectAssigned', 'SubjectRemoved', 'FirstAdminGranted', 'AccountBlocked', 'AccountUnblocked', 'SignedOutByAdministrator', 'PasswordResetSent', 'AccountDeleted'];
+
+const anotherAdmin = async (client: PoolClient, userId: string): Promise<boolean> =>
+  (await client.query(`SELECT 1 FROM identity.app_user u JOIN identity.credential c USING (user_id) WHERE $1 = ANY(u.roles) AND u.disabled_at IS NULL AND u.user_id <> $2 LIMIT 1`, [ROLES.admin, userId])).rowCount !== 0;
+
+export class PostgresAccountStore implements AccountStore {
+  constructor(
+    private readonly pool: Pool,
+    private readonly audit: TransactionalAudit,
+  ) {}
+
+  /** Locks the administrators, in one order, then the person: two changes that would between them leave none run one after the other. */
+  private async target(client: PoolClient, userId: string): Promise<{ readonly roles: readonly string[]; readonly disabled_at: Date | null } | undefined> {
+    await client.query('SELECT user_id FROM identity.app_user WHERE $1 = ANY(roles) ORDER BY user_id FOR UPDATE', [ROLES.admin]);
+    const { rows } = await client.query<{ roles: string[]; disabled_at: Date | null }>('SELECT roles, disabled_at FROM identity.app_user WHERE user_id = $1 FOR UPDATE', [userId]);
+    return rows[0];
+  }
+
+  async block(change: { readonly actorId: string; readonly userId: string; readonly at: Date; readonly audit: AuditRecord }): Promise<AccountOutcome> {
+    return inTransaction(this.pool, async (client) => {
+      const target = await this.target(client, change.userId);
+      if (target === undefined) return 'not_found';
+      if (change.userId === change.actorId) return 'self';
+      if (target.disabled_at !== null) return 'unchanged';
+      if (target.roles.includes(ROLES.admin) && !(await anotherAdmin(client, change.userId))) return 'last_admin';
+      await client.query('UPDATE identity.app_user SET disabled_at = $2 WHERE user_id = $1', [change.userId, change.at]);
+      await revokeSessions(client, change.userId, change.at, 'disabled', null);
+      await client.query('UPDATE identity.one_time_token SET superseded_at = $2 WHERE user_id = $1 AND used_at IS NULL AND superseded_at IS NULL', [change.userId, change.at]);
+      await this.audit.recordWithin(client, change.audit);
+      return 'done';
+    });
+  }
+
+  async unblock(change: { readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome> {
+    return inTransaction(this.pool, async (client) => {
+      const target = await this.target(client, change.userId);
+      if (target === undefined) return 'not_found';
+      if (target.disabled_at === null) return 'unchanged';
+      await client.query('UPDATE identity.app_user SET disabled_at = NULL WHERE user_id = $1', [change.userId]);
+      await this.audit.recordWithin(client, change.audit);
+      return 'done';
+    });
+  }
+
+  async erase(change: { readonly actorId: string | null; readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome> {
+    return inTransaction(this.pool, async (client) => {
+      const target = await this.target(client, change.userId);
+      if (target === undefined) return 'not_found';
+      if (change.userId === change.actorId) return 'self';
+      if (target.roles.includes(ROLES.admin) && !(await anotherAdmin(client, change.userId))) return 'last_admin';
+      await this.audit.recordWithin(client, change.audit);
+      await client.query('SELECT platform.erase_person($1)', [change.userId]);
+      return 'done';
+    });
+  }
+
+  async unconfirmed(before: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>> {
+    const { rows } = await this.pool.query<{ user_id: string; email_normalized: string }>(
+      `SELECT user_id, email_normalized FROM identity.app_user WHERE email_verified_at IS NULL AND created_at < $1 AND roles = ARRAY[$2]::text[] ORDER BY created_at LIMIT 500`,
+      [before, ROLES.learner],
+    );
+    return rows.map((row) => ({ userId: row.user_id, email: row.email_normalized }));
+  }
+}
 
 /** Held across the check for an administrator and the grant, so two operators running the bootstrap at once cannot both find none. */
 const FIRST_ADMIN_LOCK = 8_100_001;
@@ -315,6 +382,8 @@ export class PostgresRoleStore implements RoleStore {
          LEFT JOIN identity.app_user actor ON actor.user_id::text = a.principal_id
          LEFT JOIN identity.app_user person ON person.user_id::text = split_part(a.target_id, ':', 1)
         WHERE a.target_context = 'identity' AND a.action = ANY($1::text[])
+          -- a student who deleted their own account changed nobody else's
+          AND NOT (a.action = 'AccountDeleted' AND a.principal_id = a.target_id)
         ORDER BY a.occurred_at DESC, a.audit_record_id DESC LIMIT $2`,
       [[...LISTED_CHANGES], limit],
     );

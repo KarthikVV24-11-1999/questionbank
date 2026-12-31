@@ -8,7 +8,7 @@ export interface ApplicationContext extends AuthorizationContext {
   readonly correlationId: string;
 }
 
-/** One row per consequential command (DATA-ARCHITECTURE P3). A login is not one: it is frequent and says nothing a session row does not. */
+/** One row per consequential command (DATA-ARCHITECTURE P3), and one per sign-in: a session row goes with the account it belongs to, and the log is what can still say that an address signed in. */
 export interface AuditRecord {
   readonly principal: PrincipalRef;
   readonly action: string;
@@ -17,7 +17,11 @@ export interface AuditRecord {
   readonly targetId: string;
   readonly correlationId: string;
   readonly occurredAt: Date;
+  /** Where a row is about an address, the keyed hash of it. No row holds an address. */
+  readonly justification?: string;
 }
+
+export type AddressHash = (address: string) => string;
 
 /**
  * How an audit row is written (M8-14): with the change it records, in the same transaction, by the store that makes the change. A store method that audits takes the record (or, where
@@ -115,7 +119,7 @@ export interface NewSession {
 
 export interface SessionStore {
   /** Stores the session, and revokes the user's oldest live ones until no more than `maxLive` are left (the new one counts), in one transaction. */
-  insertWithinLimit(session: NewSession, maxLive: number): Promise<{ readonly revokedForLimit: number }>;
+  insertWithinLimit(session: NewSession, maxLive: number, audit?: AuditRecord): Promise<{ readonly revokedForLimit: number }>;
   findByTokenHash(tokenHash: Uint8Array): Promise<SessionRecord | null>;
   touch(sessionId: string, at: Date): Promise<void>;
   /** Records that the person typed their password again on this session, at `at`. `false` if the session is not live. */
@@ -207,6 +211,19 @@ export interface RoleStore {
   list(): Promise<readonly PersonRow[]>;
   /** The latest changes made to accounts, newest first. */
   recentChanges(limit: number): Promise<readonly AccountChange[]>;
+}
+
+export type AccountOutcome = 'done' | 'unchanged' | 'not_found' | 'self' | 'last_admin';
+
+/** What is done to a whole account. Each change and its audit row are one transaction. */
+export interface AccountStore {
+  /** Blocks the account, ends its sessions and makes its codes worthless. */
+  block(change: { readonly actorId: string; readonly userId: string; readonly at: Date; readonly audit: AuditRecord }): Promise<AccountOutcome>;
+  unblock(change: { readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome>;
+  /** Removes the account and what the person practised. `actorId` is `null` where a person removes their own, or the system does. */
+  erase(change: { readonly actorId: string | null; readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome>;
+  /** Accounts made before `before` whose address was never confirmed, other than those an administrator made. */
+  unconfirmed(before: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>>;
 }
 
 export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered' | 'invitation';

@@ -54,6 +54,30 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
       calls.push(`acceptInvitation ${code} ${password}`);
       return { email: 'new@school.test' };
     },
+    block: async (userId) => {
+      calls.push(`block ${userId}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      state.people = state.people.map((person) => (person.userId === userId ? { ...person, disabled: true } : person));
+    },
+    unblock: async (userId) => {
+      calls.push(`unblock ${userId}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      state.people = state.people.map((person) => (person.userId === userId ? { ...person, disabled: false } : person));
+    },
+    signOutPerson: async (userId) => {
+      calls.push(`signOutPerson ${userId}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+    },
+    sendPasswordReset: async (userId) => {
+      calls.push(`sendPasswordReset ${userId}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      return { sent: options.mailDown !== true };
+    },
+    deletePerson: async (userId, email) => {
+      calls.push(`deletePerson ${userId} ${email}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      state.people = state.people.filter((person) => person.userId !== userId);
+    },
     stepUp: async (password) => {
       calls.push('stepUp');
       if (password !== (options.password ?? 'right')) throw new Error('That password is not right.');

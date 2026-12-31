@@ -12,6 +12,8 @@ export interface AuthFlags {
   readonly again?: boolean;
   /** A recovery message was just asked for. */
   readonly asked?: boolean;
+  /** The account was just deleted, so the sign-in screen says so. */
+  readonly deleted?: boolean;
 }
 
 export function authHref(screen: AuthScreen, flags: AuthFlags = {}): string {
@@ -19,6 +21,7 @@ export function authHref(screen: AuthScreen, flags: AuthFlags = {}): string {
   if (flags.changed === true) params.set('changed', '1');
   if (flags.again === true) params.set('again', '1');
   if (flags.asked === true) params.set('asked', '1');
+  if (flags.deleted === true) params.set('deleted', '1');
   return `?${params.toString()}`;
 }
 
@@ -34,7 +37,7 @@ export function messageLinkOf(hash: string): MessageLink | null {
 /** The address a person returns to after signing in: the one they came to, without the parameters that belong to the way in. */
 export function returnAddress(search: string): string {
   const params = new URLSearchParams(search);
-  for (const name of ['auth', 'changed', 'again', 'asked']) params.delete(name);
+  for (const name of ['auth', 'changed', 'again', 'asked', 'deleted']) params.delete(name);
   const rest = params.toString();
   return rest === '' ? '?' : `?${rest}`;
 }

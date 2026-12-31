@@ -2,6 +2,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IdentityApi } from '../api/identity-api.js';
 import { ago } from './ago.js';
+import userEvent from '@testing-library/user-event';
+import { FakeIdentityApi } from '../testing/identity-fakes.js';
 import { AppHeader } from './AppHeader.js';
 import { inPaperOrder } from './subjects.js';
 
@@ -27,6 +29,42 @@ describe('the top of every page', () => {
     expect(at('?topic=t').current).toEqual(['Where you stand']);
     cleanup();
     expect(at('?onboarding=exam').current).toEqual([]);
+  });
+});
+
+describe('a student deleting their own account', () => {
+  const open = async () => {
+    const identity = new FakeIdentityApi();
+    identity.session = true;
+    const opened: string[] = [];
+    const user = userEvent.setup();
+    render(<AppHeader identity={identity} address="?" onOpen={(href) => opened.push(href)} />);
+    await user.click(screen.getByText('Account'));
+    await user.click(screen.getByText('Delete my account'));
+    const panel = screen.getByRole('region', { name: 'Delete your account' });
+    return { identity, opened, user, form: within(panel), panel };
+  };
+
+  it('says what goes, asks for the password, and then leaves for the sign-in screen', async () => {
+    const { identity, opened, user, form, panel } = await open();
+    expect(panel).toHaveTextContent('This cannot be undone.');
+    expect(identity.calls).toEqual([]);
+    await user.type(form.getByLabelText('Your password'), 'my long password');
+    await user.click(form.getByRole('button', { name: 'Delete it for good' }));
+    expect(identity.calls).toEqual(['deleteAccount my long password']);
+    expect(opened).toEqual(['?auth=signin&deleted=1']);
+  });
+
+  it('says why when it is refused, and can be put away with nothing done', async () => {
+    const { identity, opened, user, form } = await open();
+    identity.refuse.deleteAccount = new Error('That password is not right.');
+    await user.type(form.getByLabelText('Your password'), 'not it');
+    await user.click(form.getByRole('button', { name: 'Delete it for good' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That password is not right.');
+    expect(opened).toEqual([]);
+    await user.click(form.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByText('Delete my account').closest('details')!.open).toBe(false);
+    expect(form.getByLabelText('Your password')).toHaveValue('');
   });
 });
 

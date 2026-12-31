@@ -19,6 +19,8 @@ export interface IdentityApi {
   verify(code: string): Promise<void>;
   requestRecovery(email: string): Promise<void>;
   reset(code: string, newPassword: string): Promise<void>;
+  /** Deletes the signed-in student's own account. It cannot be undone, so it takes the password again. */
+  deleteAccount(password: string): Promise<void>;
 }
 
 const answered = z.object({}).passthrough();
@@ -54,6 +56,19 @@ async function whileBusy<T>(run: () => Promise<T>, pause: (ms: number) => Promis
   }
 }
 
+const NOT_DELETED: Readonly<Record<string, string>> = Object.freeze({
+  PASSWORD_WRONG: 'That password is not right.',
+  STAFF_ACCOUNT: 'This account is also a member of staff’s. Ask an administrator to delete it.',
+});
+const whyNotDeleted = (error: unknown): never => {
+  if (error instanceof ApiProblemError) {
+    const { status, reason } = error.problem;
+    if (reason !== undefined && reason in NOT_DELETED) throw new Error(NOT_DELETED[reason]);
+    if (status === 429) throw new Error('Too many tries. Wait a minute, then try again.');
+  }
+  throw new Error('Your account has not been deleted. Check your connection and try again.');
+};
+
 /** `pause` is the host's timer: this file has none, and it is required, because a retry with no wait is a herd. */
 export function createIdentityApi(client: ApiClient, pause: (ms: number) => Promise<void>, random: () => number = Math.random): IdentityApi {
   const post = (path: string, body: object = {}): Promise<void> => client.request({ method: 'POST', path: `/v1/identity${path}`, body, responseSchema: answered }).then(() => undefined);
@@ -74,5 +89,6 @@ export function createIdentityApi(client: ApiClient, pause: (ms: number) => Prom
     },
     requestRecovery: (email) => post('/password/recovery', { email }),
     reset: (code, newPassword) => whileBusy(() => post('/password/reset', { token: code, newPassword }), pause, random),
+    deleteAccount: (password) => whileBusy(() => post('/account/delete', { password }), pause, random).catch(whyNotDeleted),
   };
 }

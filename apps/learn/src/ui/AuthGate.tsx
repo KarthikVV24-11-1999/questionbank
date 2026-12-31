@@ -45,7 +45,7 @@ function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, chil
   if (signedIn.status === 'loaded' && !signedIn.value.signedIn) {
     if (auth.screen === 'register') return <RegisterScreen identity={identity} waitFor={waitFor} onOpen={onOpen} />;
     if (auth.screen === 'recover') return <RecoverScreen identity={identity} asked={auth.flags.asked === true} onOpen={onOpen} />;
-    return <SignInScreen identity={identity} returnTo={returnTo} changed={auth.flags.changed === true} ended={signedIn.value.endedBy === 'another_sign_in'} waitFor={waitFor} onOpen={onOpen} />;
+    return <SignInScreen identity={identity} returnTo={returnTo} changed={auth.flags.changed === true} deleted={auth.flags.deleted === true} ended={signedIn.value.endedBy === 'another_sign_in'} waitFor={waitFor} onOpen={onOpen} />;
   }
   // a member of staff's account is not a student's: it is never asked a student's questions, and none of a student's screens would open for it
   if (signedIn.status === 'loaded' && signedIn.value.staffOnly) return <StaffAccount identity={identity} onOpen={onOpen} />;

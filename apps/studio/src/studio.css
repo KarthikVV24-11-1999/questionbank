@@ -229,6 +229,11 @@ body {
 .qb-more li + li {
   margin-top: var(--qb-space-050);
 }
+.qb-written-by {
+  display: block;
+  color: var(--qb-color-text-muted);
+  font-weight: normal;
+}
 .qb-grave {
   color: var(--qb-color-feedback-error);
 }
@@ -557,6 +562,7 @@ input[type='checkbox'] {
 }
 .qb-filters [aria-pressed='true'] {
   border-color: var(--qb-color-accent);
-  color: var(--qb-color-accent);
+  background: var(--qb-color-accent);
+  color: var(--qb-color-on-accent);
   font-weight: 600;
 }

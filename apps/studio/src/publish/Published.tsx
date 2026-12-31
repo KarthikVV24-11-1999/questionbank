@@ -164,6 +164,7 @@ export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element 
                   <tr aria-label={label}>
                     <th scope="row">
                       <QuestionLine stem={version?.stem} />
+                      {page.authors?.filter((one) => one.itemId === item.itemId).map((one) => <span key={one.itemId} className="qb-written-by">Written by {one.by}</span>)}
                     </th>
                     <td>{topic === undefined ? '' : whereOf(topic)}</td>
                     <td>{stopped ? 'Stopped: students are not shown it' : 'Live for students'}</td>

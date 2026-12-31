@@ -1,7 +1,7 @@
 import { err, ok, type Result } from '../../domain/result.js';
 import type { ContentError } from '../../domain/content-error.js';
 import type { ItemRepository, ReviewDecisionRepository, SolutionRepository } from '../../domain/repository-ports.js';
-import { latestVersionOf } from '../../domain/item.js';
+import { latestVersionOf, type Item } from '../../domain/item.js';
 import type { LifecycleState } from '../../domain/item-lifecycle.js';
 import type { AlternateApproach, DistractorAnalysis, FinalAnswerAssertion, SolutionStep } from '../../domain/solution.js';
 import { applicationError, authorize, authorizeDraftAccess, authorizeQuestionAccess, policy, type ApplicationError } from '../authorization.js';
@@ -39,7 +39,17 @@ export interface LiveQuestionsPage {
   readonly questions: readonly AuthoringItemView[];
   readonly total: number;
   readonly offset: number;
+  /** Who wrote each. */
+  readonly authors: readonly QuestionAuthor[];
 }
+
+export interface QuestionAuthor {
+  readonly itemId: string;
+  readonly by: string;
+}
+
+/** What is said of somebody whose account has been deleted: what they wrote and checked stays. */
+export const FORMER_STAFF = 'a former staff member';
 
 export interface GetSolutionForQuestion {
   readonly itemId: string;
@@ -87,6 +97,8 @@ export interface MyQuestionsPage {
 
 export interface ApprovedQuestionsPage {
   readonly questions: readonly AuthoringItemView[];
+  /** Who wrote each. */
+  readonly authors: readonly QuestionAuthor[];
   /** Who approved each, and when, for those with a decision to read. */
   readonly approvals: readonly { readonly itemId: string; readonly at: string; readonly by?: string }[];
 }
@@ -101,6 +113,13 @@ export interface QuestionQueryDependencies {
   readonly reviews: ReviewDecisionRepository;
   /** Who a member of staff is, for the lists that say who did something. Absent, nobody is named. */
   readonly staffNames?: (userIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+}
+
+/** Who wrote each question. Where staff cannot be named nobody is; somebody who can no longer be found is a former member of staff. */
+async function authorsOf(deps: QuestionQueryDependencies, items: readonly Item[]): Promise<readonly QuestionAuthor[]> {
+  if (deps.staffNames === undefined) return Object.freeze([]);
+  const names = await deps.staffNames([...new Set(items.map((item) => latestVersionOf(item).authoredBy.id))]);
+  return Object.freeze(items.map((item) => Object.freeze({ itemId: item.itemId, by: names.get(latestVersionOf(item).authoredBy.id) ?? FORMER_STAFF })));
 }
 
 /**
@@ -210,10 +229,9 @@ export class ListApprovedForPublicationHandler implements Handler<ListApprovedFo
     }
     const names = (await this.deps.staffNames?.([...new Set(decided.map((one) => one.reviewerId))])) ?? new Map<string, string>();
     const approvals = decided.map((one) => {
-      const by = names.get(one.reviewerId);
-      return Object.freeze({ itemId: one.itemId, at: one.at, ...(by === undefined ? {} : { by }) });
+      return Object.freeze({ itemId: one.itemId, at: one.at, ...(this.deps.staffNames === undefined ? {} : { by: names.get(one.reviewerId) ?? FORMER_STAFF }) });
     });
-    return ok({ questions: Object.freeze(found.value.map(toAuthoringItemView)), approvals: Object.freeze(approvals) });
+    return ok({ questions: Object.freeze(found.value.map(toAuthoringItemView)), authors: await authorsOf(this.deps, found.value), approvals: Object.freeze(approvals) });
   }
 }
 
@@ -230,6 +248,6 @@ export class ListLiveQuestionsHandler implements Handler<ListLiveQuestions, Live
     const offset = query.offset ?? 0;
     const found = await this.deps.items.findLive({ text: (query.q ?? '').trim(), limit: LIVE_PAGE, offset, ...(query.subject === undefined ? {} : { subject: query.subject }), ...(query.topics === undefined ? {} : { topics: query.topics }) });
     if (!found.ok) return err(fromContent(found.error));
-    return ok({ questions: Object.freeze(found.value.items.map(toAuthoringItemView)), total: found.value.total, offset });
+    return ok({ questions: Object.freeze(found.value.items.map(toAuthoringItemView)), total: found.value.total, offset, authors: await authorsOf(this.deps, found.value.items) });
   }
 }

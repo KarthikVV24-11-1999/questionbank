@@ -654,3 +654,15 @@ h2 {
 .qb-page--wide {
   max-width: 72rem;
 }
+
+/* ---- removing an account: under the account menu, shut until asked for ---- */
+.qb-delete {
+  max-width: 28rem;
+  margin-left: auto;
+}
+.qb-delete form button {
+  margin-left: var(--qb-space-100);
+}
+.qb-delete .qb-grave {
+  color: var(--qb-color-feedback-error);
+}

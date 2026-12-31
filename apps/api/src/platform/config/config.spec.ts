@@ -4,6 +4,7 @@ import { DEFAULT_ABUSE_LIMITS, DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS, loadConfig,
 const VALID_KEY = 'a'.repeat(32);
 /** Distinct from VALID_KEY on purpose: config refuses the two being equal (M4-24, ADR-0020). */
 const VALID_ANCHOR_KEY = 'an-audit-anchor-key-of-32-plus-bytes';
+const VALID_ADDRESS_KEY = 'e'.repeat(32);
 
 function validEnv(overrides: Record<string, string | undefined> = {}): Record<string, string | undefined> {
   return {
@@ -12,6 +13,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}): Record<st
     NODE_ENV: 'development',
     AUTH_SIGNING_KEY: VALID_KEY,
     AUDIT_ANCHOR_KEY: VALID_ANCHOR_KEY,
+    AUDIT_ADDRESS_KEY: VALID_ADDRESS_KEY,
     AUTH_ISSUER: 'questionbank',
     AUTH_TOKEN_TTL_SECONDS: '3600',
     MEDIA_STORAGE_ROOT: './var/media',
@@ -31,6 +33,7 @@ describe('loadConfig — every key loads', () => {
         nodeEnv: 'development',
         authSigningKey: VALID_KEY,
         auditAnchorKey: VALID_ANCHOR_KEY,
+        auditAddressKey: VALID_ADDRESS_KEY,
         authIssuer: 'questionbank',
         authTokenTtlSeconds: 3600,
         mediaStorageRoot: './var/media',
@@ -54,6 +57,7 @@ describe('loadConfig — every key loads', () => {
       DATABASE_URL: validEnv().DATABASE_URL,
       AUTH_SIGNING_KEY: VALID_KEY,
       AUDIT_ANCHOR_KEY: VALID_ANCHOR_KEY,
+      AUDIT_ADDRESS_KEY: VALID_ADDRESS_KEY,
     });
     expect(result).toEqual({
       ok: true,
@@ -63,6 +67,7 @@ describe('loadConfig — every key loads', () => {
         nodeEnv: 'development',
         authSigningKey: VALID_KEY,
         auditAnchorKey: VALID_ANCHOR_KEY,
+        auditAddressKey: VALID_ADDRESS_KEY,
         authIssuer: 'questionbank',
         authTokenTtlSeconds: 3600,
         mediaStorageRoot: './var/media',
@@ -406,6 +411,19 @@ describe('loadConfig — the form package signing key (M6-26)', () => {
       error: { key: 'formPackageSigningKey', message: 'FORM_PACKAGE_SIGNING_KEY must not equal AUTH_SIGNING_KEY or AUDIT_ANCHOR_KEY' },
     });
     expect(loadConfig(validEnv({ AUDIT_ANCHOR_KEY: seedAsAuth, FORM_PACKAGE_SIGNING_KEY: seedAsAuth })).ok).toBe(false);
+  });
+});
+
+describe('loadConfig — the key email addresses are hashed with in the audit log', () => {
+  const refusal = (message: string) => ({ ok: false, error: { key: 'auditAddressKey', message } });
+
+  it('has no default, and refuses one that is short without echoing it', () => {
+    expect(loadConfig(validEnv({ AUDIT_ADDRESS_KEY: undefined }))).toMatchObject({ ok: false, error: { key: 'auditAddressKey' } });
+    expect(loadConfig(validEnv({ AUDIT_ADDRESS_KEY: 'e'.repeat(31) }))).toEqual(refusal('AUDIT_ADDRESS_KEY must be at least 32 bytes'));
+  });
+
+  it('refuses the auth key or the anchor key under this name', () => {
+    for (const taken of [VALID_KEY, VALID_ANCHOR_KEY]) expect(loadConfig(validEnv({ AUDIT_ADDRESS_KEY: taken }))).toEqual(refusal('AUDIT_ADDRESS_KEY must not equal AUTH_SIGNING_KEY or AUDIT_ANCHOR_KEY'));
   });
 });
 

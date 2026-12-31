@@ -104,7 +104,7 @@ describe('adding a member of staff', () => {
     expect((await http().get('/v1/learning/profile').set('Authorization', teacher)).status).toBe(403);
     expect(await listed(auth, email)).toMatchObject({ invited: false });
     const audit = await database.pool.query<{ action: string }>(`SELECT action FROM platform.audit_record WHERE target_id LIKE $1 ORDER BY action`, [`${(await listed(auth, email))!.userId}%`]);
-    expect(audit.rows.map((row) => row.action)).toEqual(['InvitationAccepted', 'PersonInvited', 'RoleAssigned', 'SubjectAssigned']);
+    expect(audit.rows.map((row) => row.action)).toEqual(['InvitationAccepted', 'PersonInvited', 'RoleAssigned', 'SignedIn', 'SubjectAssigned']);
   });
 
   it('tells the administrator that an address already has an account, and makes no second one', async () => {

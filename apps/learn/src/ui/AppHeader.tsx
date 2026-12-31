@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import type { IdentityApi } from '../api/identity-api.js';
 import { authHref } from './auth-links.js';
+import { DeleteAccount } from './DeleteAccount.js';
 import { PRODUCT_NAME } from './product.js';
 import { screenHref } from './screen-context.js';
 import { useAction } from './use-remote.js';
@@ -38,6 +39,7 @@ export function AppHeader({ identity, address, onOpen }: { readonly identity: Id
             <button type="button" onClick={out.go} disabled={out.busy}>
               Sign out
             </button>
+            <DeleteAccount identity={identity} onOpen={onOpen} />
           </div>
         </details>
       </nav>

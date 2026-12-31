@@ -155,3 +155,20 @@ describe('whose account it is', () => {
     expect(await holding([])).toBe(false);
   });
 });
+
+describe('deleting an account', () => {
+  const refusing = (status: number, reason?: string) => createIdentityApi({ request: async () => Promise.reject(new ApiProblemError({ type: 't', title: 'x', status, code: 'Authentication', retryable: false, correlationId: 'c', ...(reason === undefined ? {} : { reason }) } as never)) } as unknown as ApiClient, async () => undefined);
+
+  it('sends the password to its own route', async () => {
+    const asked: RequestOptions<unknown>[] = [];
+    await createIdentityApi({ request: async (options: RequestOptions<unknown>) => (asked.push(options), {}) } as unknown as ApiClient, async () => undefined).deleteAccount('mine');
+    expect(asked.map((one) => [one.method, one.path, one.body])).toEqual([['POST', '/v1/identity/account/delete', { password: 'mine' }]]);
+  });
+
+  it('says why it was not deleted, in words', async () => {
+    await expect(refusing(401, 'PASSWORD_WRONG').deleteAccount('x')).rejects.toThrow('That password is not right.');
+    await expect(refusing(422, 'STAFF_ACCOUNT').deleteAccount('x')).rejects.toThrow('Ask an administrator');
+    await expect(refusing(429).deleteAccount('x')).rejects.toThrow('Too many tries.');
+    await expect(refusing(500).deleteAccount('x')).rejects.toThrow('has not been deleted');
+  });
+});

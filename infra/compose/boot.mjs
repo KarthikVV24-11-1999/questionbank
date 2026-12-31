@@ -37,6 +37,7 @@ const env = {
   ...process.env,
   AUTH_SIGNING_KEY: process.env.AUTH_SIGNING_KEY ?? randomBytes(32).toString('base64'),
   AUDIT_ANCHOR_KEY: process.env.AUDIT_ANCHOR_KEY ?? randomBytes(32).toString('base64'),
+  AUDIT_ADDRESS_KEY: process.env.AUDIT_ADDRESS_KEY ?? randomBytes(32).toString('base64'),
   FORM_PACKAGE_SIGNING_KEY: process.env.FORM_PACKAGE_SIGNING_KEY ?? randomBytes(32).toString('base64'),
   // hex, so it is safe in a URL
   QB_DB_PASSWORD: process.env.QB_DB_PASSWORD ?? randomBytes(18).toString('hex'),

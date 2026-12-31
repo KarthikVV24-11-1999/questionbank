@@ -6,7 +6,7 @@ import { isSubject } from '../../domain/subjects.js';
 import type { User } from '../../domain/user.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
 import { describeRefusal, type PasswordScreen } from '../password-screen.js';
-import type { ApplicationContext, AuditRecord, Clock, IdentifierFactory, InvitationStore, MailPort, OneTimeTokenStore, PasswordHasher, TokenFactory, UserStore } from '../ports.js';
+import type { AddressHash, ApplicationContext, AuditRecord, Clock, IdentifierFactory, InvitationStore, MailPort, OneTimeTokenStore, PasswordHasher, TokenFactory, UserStore } from '../ports.js';
 import { TOKEN_INVALID, type MailFailureReport } from './credential-handlers.js';
 import { ASSIGNABLE_ROLES } from './role-handlers.js';
 
@@ -52,7 +52,7 @@ export class InvitePersonHandler {
   readonly name = 'InvitePerson';
   readonly policy = INVITE_PERSON_POLICY;
 
-  constructor(private readonly deps: Sending & { readonly invitations: InvitationStore; readonly clock: Clock }) {}
+  constructor(private readonly deps: Sending & { readonly invitations: InvitationStore; readonly clock: Clock; readonly addressHash: AddressHash }) {}
 
   async handle(command: { readonly email: unknown; readonly roles: unknown; readonly subjects: unknown }, context: ApplicationContext): Promise<Result<{ readonly userId: string; readonly sent: boolean }, ApplicationError>> {
     const permitted = authorize(this.policy, context);
@@ -68,7 +68,7 @@ export class InvitePersonHandler {
     const user: User = Object.freeze({ userId: this.deps.identifiers.next(), email: email.value, emailNormalized: email.value, emailVerifiedAt: null, roles, subjects, disabledAt: null, createdAt: now });
     const audit = (action: string, targetType: string, targetId: string): AuditRecord => ({ principal: context.principal, action, targetContext: 'identity', targetType, targetId, correlationId: context.correlationId, occurredAt: now });
     const invited = await this.deps.invitations.invite(user, [
-      audit('PersonInvited', 'User', user.userId),
+      { ...audit('PersonInvited', 'User', user.userId), justification: this.deps.addressHash(user.emailNormalized) },
       ...roles.map((role) => audit('RoleAssigned', 'UserRole', `${user.userId}:${role}`)),
       ...subjects.map((subject) => audit('SubjectAssigned', 'UserSubject', `${user.userId}:${subject}`)),
     ]);

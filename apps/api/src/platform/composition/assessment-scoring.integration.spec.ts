@@ -537,6 +537,30 @@ describe('the learner\'s reading routes are the learner\'s own (M7-52)', () => {
   });
 });
 
+describe('erasing a student who has practised (the deletion of an account)', () => {
+  it('removes what they answered, were scored and were told, keeps the count of what was handed out, and leaves the guards on for everyone else', async () => {
+    const { who, attemptId } = await sat();
+    expect((await submit(who, attemptId)).status).toBe(200);
+    await drain();
+    await drain(new Date(Date.parse(now) + 60_000).toISOString());
+    const mine = async (table: string) => count(`SELECT count(*)::int AS n FROM ${table} WHERE learner_ref = $1`, [who.id]);
+    const answered = async () => count('SELECT count(*)::int AS n FROM assessment.response_event WHERE attempt_id = $1', [attemptId]);
+    const exposed = async () => count('SELECT count(*)::int AS n FROM assessment.exposure_ledger_entry', []);
+    const before = { exposed: await exposed(), evidence: await mine('learning.mastery_evidence'), notebook: await mine('learning.error_entry') };
+    expect([await answered() > 0, await scoreRecords(attemptId), before.evidence > 0, before.notebook > 0]).toEqual([true, 1, true, true]);
+
+    // the guards are what they were: nothing but the erasure may take a row away
+    await expect(database.pool.query('DELETE FROM assessment.response_event WHERE attempt_id = $1', [attemptId])).rejects.toThrow();
+    await database.pool.query('SELECT platform.erase_person($1)', [who.id]);
+
+    for (const table of ['learning.mastery_evidence', 'learning.mastery_transition', 'learning.concept_state', 'learning.error_entry', 'learning.diagnostic_report', 'learning.review_schedule', 'learning.study_session', 'learning.learner_profile']) {
+      expect(await mine(table), table).toBe(0);
+    }
+    expect([await answered(), await scoreRecords(attemptId), await exposed()]).toEqual([0, 0, before.exposed]);
+    expect(await count('SELECT count(*)::int AS n FROM assessment.attempt WHERE student_id = $1', [who.id])).toBe(0);
+  });
+});
+
 describe('a practice run has routes (M7-53, D78)', () => {
   const practice = (who: Student, key: string, body: Record<string, unknown> = {}) =>
     http().post('/v1/assessment/practice-attempts').set('Authorization', who.auth).set('Idempotency-Key', key).send({ examProfileVersionId: profile.profileVersionId, selectionStrategy: 'filtered', scopeFilter: { itemTypes: ['SINGLE_CORRECT_MCQ'] }, count: 2, ...body });
@@ -689,9 +713,9 @@ describe('from a finding to a started practice run, in one action (M7-58)', () =
 
 describe('the scheduler in the composed application (M6-42, D36)', () => {
   it('is built, not started: creating the application scheduled nothing, and a tick with the moment supplied runs every job', async () => {
-    expect(background.scheduler.names).toEqual(['outbox.drain', 'rate-counters.reap', 'assessment.sweep-windows', 'assessment.submit-expired', 'content.review-ageing']);
+    expect(background.scheduler.names).toEqual(['outbox.drain', 'rate-counters.reap', 'assessment.sweep-windows', 'assessment.submit-expired', 'content.review-ageing', 'identity.unconfirmed-accounts.remove']);
     const report = await background.scheduler.tick(new Date('2027-01-01T00:00:00.000Z'));
-    expect(report.jobs.map((job) => job.outcome)).toEqual(['ran', 'ran', 'ran', 'ran', 'ran']);
+    expect(report.jobs.map((job) => job.outcome)).toEqual(['ran', 'ran', 'ran', 'ran', 'ran', 'ran']);
   });
 
   it('abandons a created attempt whose window closed, and closes the window, by the sweep', async () => {

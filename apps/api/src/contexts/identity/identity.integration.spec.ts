@@ -551,7 +551,7 @@ describe('the audit trail', () => {
     await post('/password/change', { currentPassword: PASSWORD, newPassword: OTHER_PASSWORD }, token);
     await post('/logout-all', {}, token);
     const rows = (await database.pool.query(`SELECT action, target_id FROM platform.audit_record WHERE target_context = 'identity' AND target_id = $1 ORDER BY audit_record_id`, [userId])).rows.map((row) => row.action);
-    expect(rows).toEqual(['UserRegistered', 'PasswordChanged', 'AllSessionsRevoked']);
+    expect(rows).toEqual(['UserRegistered', 'SignedIn', 'PasswordChanged', 'AllSessionsRevoked']);
   });
 
   it('is written to the database in the transaction even when the application is given another recorder for the other contexts', async () => {
@@ -593,12 +593,13 @@ describe('the audit trail', () => {
       'UserRegistered User user',
       'EmailVerified User user',
       'PasswordReset User user',
+      'SignedIn User user',
       'RoleAssigned UserRole :author',
       'RoleRemoved UserRole :author',
     ]);
-    // who did it: nobody yet signed in for the three public routes (the row names the person it was about), the administrator for the roles
+    // who did it: nobody yet signed in for the three public routes (the row names the person it was about), the person themself for signing in, the administrator for the roles
     const anonymous = '00000000-0000-4000-8000-000000000000';
-    expect(rows.map((row) => (row.principal_id === anonymous ? 'anonymous' : row.principal_id === bossId ? 'the administrator' : 'someone else'))).toEqual(['anonymous', 'anonymous', 'anonymous', 'the administrator', 'the administrator']);
+    expect(rows.map((row) => (row.principal_id === anonymous ? 'anonymous' : row.principal_id === bossId ? 'the administrator' : row.principal_id === userId ? 'themself' : 'someone else'))).toEqual(['anonymous', 'anonymous', 'anonymous', 'themself', 'the administrator', 'the administrator']);
   });
 });
 

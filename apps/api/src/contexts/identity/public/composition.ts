@@ -7,6 +7,8 @@ import type { PrincipalResolver } from '../api/identity.controller.js';
 import { ChangePasswordHandler, LoginHandler, RegisterHandler, type MailFailureReport, RequestPasswordRecoveryHandler, ResetPasswordHandler } from '../application/handlers/credential-handlers.js';
 import { AssignRoleHandler, AssignSubjectHandler, BootstrapFirstAdminHandler, ListPeopleHandler, ListRecentChangesHandler, RemoveRoleHandler, RemoveSubjectHandler } from '../application/handlers/role-handlers.js';
 import { AcceptInvitationHandler, InvitePersonHandler, SendInvitationAgainHandler } from '../application/handlers/invitation-handlers.js';
+import { BlockPersonHandler, DeleteOwnAccountHandler, DeletePersonHandler, RemoveUnconfirmedAccountsHandler, SendPasswordResetHandler, SignOutPersonHandler, UnblockPersonHandler } from '../application/handlers/account-handlers.js';
+import { keyedAddressHash } from '../infrastructure/address-hash.js';
 import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler, StepUpHandler, WhoAmIHandler } from '../application/handlers/session-handlers.js';
 import { RequestEmailVerificationHandler, VerifyEmailHandler } from '../application/handlers/verification-handlers.js';
 import type { TransactionalAudit, BoundedRunner, BreachedPasswords, Clock, IdentifierFactory, MailPort, PasswordHasher, RateLimiter } from '../application/ports.js';
@@ -20,7 +22,7 @@ export { sessionCookies } from '../api/session-cookies.js';
 import { BundledPasswordList } from '../infrastructure/bundled-password-list.js';
 import { BoundedPasswordHasher } from '../infrastructure/bounded-password-hasher.js';
 import { ScryptPasswordHasher } from '../infrastructure/scrypt-password-hasher.js';
-import { PostgresCredentialStore, PostgresInvitationStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
+import { PostgresAccountStore, PostgresCredentialStore, PostgresInvitationStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
 import { PostgresPrincipalResolver, SessionResolutions, sessionAuthentication, type AuthLogger } from '../infrastructure/session-principals.js';
 import { CryptoTokenFactory } from '../infrastructure/token-factory.js';
 
@@ -95,6 +97,8 @@ export interface IdentityCompositionDeps {
   /** What takes turns at the derives (M8-08), applied to whatever hasher is in use, so no route escapes it. */
   readonly hashBound: BoundedRunner;
   readonly refusals?: RefusalLog;
+  /** The secret an address is hashed under before the audit log keeps it (`AUDIT_ADDRESS_KEY`). */
+  readonly auditAddressKey: string;
   /** Where a password is looked up before it is accepted (M8-11). Absent: the list that ships with the code. A test passes one that fails. */
   readonly breached?: BreachedPasswords;
   /** The learner app's origin, for the link in a message (M8-41). Absent: a message carries the code alone. */
@@ -123,18 +127,24 @@ export interface IdentityHandlers {
   readonly removeRole: RemoveRoleHandler;
   readonly assignSubject: AssignSubjectHandler;
   readonly removeSubject: RemoveSubjectHandler;
+  readonly blockPerson: BlockPersonHandler;
+  readonly unblockPerson: UnblockPersonHandler;
+  readonly signOutPerson: SignOutPersonHandler;
+  readonly sendPasswordReset: SendPasswordResetHandler;
+  readonly deletePerson: DeletePersonHandler;
+  readonly deleteOwnAccount: DeleteOwnAccountHandler;
   readonly invitePerson: InvitePersonHandler;
   readonly sendInvitationAgain: SendInvitationAgainHandler;
   readonly acceptInvitation: AcceptInvitationHandler;
 }
 
 export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandlers {
-  for (const key of ['pool', 'clock', 'identifiers', 'audit', 'mail', 'maxSessionsPerUser', 'limiter', 'limits', 'hashBound'] as const) {
+  for (const key of ['pool', 'clock', 'identifiers', 'audit', 'mail', 'maxSessionsPerUser', 'limiter', 'limits', 'hashBound', 'auditAddressKey'] as const) {
     if (deps[key] === undefined) throw new Error(`identity composition is missing required dependency: ${key}`);
   }
   if (!Number.isInteger(deps.maxSessionsPerUser) || deps.maxSessionsPerUser < 1) throw new Error('identity composition: maxSessionsPerUser must be a positive integer');
   const users = new PostgresUserStore(deps.pool, deps.audit);
-  const sessions = new PostgresSessionStore(deps.pool);
+  const sessions = new PostgresSessionStore(deps.pool, deps.audit);
   const oneTime = new PostgresOneTimeTokenStore(deps.pool, deps.audit);
   const credentials = new PostgresCredentialStore(deps.pool, deps.audit);
   const screen = new PasswordScreen({
@@ -144,14 +154,22 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
         deps.refusals?.log({ level: 'warn', message: 'password not checked against known passwords', correlationId, context: 'identity.password', attributes: { errorCode: 'BREACH_CHECK_UNAVAILABLE', reason, route: action } }),
     },
   });
-  const common = { users, hasher: new BoundedPasswordHasher(deps.hasher ?? new ScryptPasswordHasher(), deps.hashBound), tokens: new CryptoTokenFactory(), clock: deps.clock, identifiers: deps.identifiers, screen };
+  const common = { users, hasher: new BoundedPasswordHasher(deps.hasher ?? new ScryptPasswordHasher(), deps.hashBound), tokens: new CryptoTokenFactory(), clock: deps.clock, identifiers: deps.identifiers, screen, addressHash: keyedAddressHash(deps.auditAddressKey) };
   // a send that did not go leaves one warning with the purpose and the correlation id: no address, no body, no code
   const mailFailed: MailFailureReport = ({ purpose, correlationId, reason }) =>
     deps.refusals?.log({ level: 'warn', message: 'a message was not sent', correlationId, context: 'identity.mail', attributes: { errorCode: 'MAIL_SEND_FAILED', reason: `${purpose}: ${reason}`, route: purpose } });
   const invitations = new PostgresInvitationStore(deps.pool, deps.audit);
   const sending = { oneTime, tokens: common.tokens, identifiers: deps.identifiers, mail: deps.mail, mailFailed, studioUrl: deps.studioUrl ?? deps.publicUrl };
+  const accounts = new PostgresAccountStore(deps.pool, deps.audit);
+  const person = { users, clock: deps.clock };
   return {
-    invitePerson: new InvitePersonHandler({ ...sending, invitations, clock: deps.clock }),
+    blockPerson: new BlockPersonHandler({ ...person, accounts }),
+    unblockPerson: new UnblockPersonHandler({ ...person, accounts }),
+    signOutPerson: new SignOutPersonHandler({ ...person, credentials }),
+    sendPasswordReset: new SendPasswordResetHandler({ ...person, ...sending, credentials, publicUrl: deps.publicUrl, studioUrl: deps.studioUrl, audit: (entry) => deps.audit.recordWithin(deps.pool, entry) }),
+    deletePerson: new DeletePersonHandler({ ...person, accounts, addressHash: common.addressHash }),
+    deleteOwnAccount: new DeleteOwnAccountHandler({ ...person, accounts, addressHash: common.addressHash, hasher: common.hasher }),
+    invitePerson: new InvitePersonHandler({ ...sending, invitations, clock: deps.clock, addressHash: common.addressHash }),
     sendInvitationAgain: new SendInvitationAgainHandler({ ...sending, users, clock: deps.clock }),
     acceptInvitation: new AcceptInvitationHandler({ ...common, invitations }),
     register: new RegisterHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, mailFailed }),
@@ -191,4 +209,19 @@ export const staffEmails = (pool: Pool) => (userIds: readonly string[]): Promise
 
 export async function bootstrapFirstAdmin(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit'>, email: string, correlationId: string) {
   return new BootstrapFirstAdminHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }).handle({ email }, { principal: BOOTSTRAP_PRINCIPAL, correlationId });
+}
+
+/** The system, as it acts when nobody asked: the same nobody's id the first-administrator command uses, under its own role. */
+const HOUSEKEEPING_PRINCIPAL = Object.freeze({ kind: 'system' as const, id: '00000000-0000-4000-8000-0000000000b2', roleContext: Object.freeze([ROLES.system]) });
+
+/** Removes accounts whose address was never confirmed, once an hour: what handles sign-up spam. */
+export function unconfirmedAccountsJob(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit' | 'identifiers' | 'auditAddressKey'>) {
+  const handler = new RemoveUnconfirmedAccountsHandler({ accounts: new PostgresAccountStore(deps.pool, deps.audit), addressHash: keyedAddressHash(deps.auditAddressKey), clock: deps.clock });
+  return {
+    name: 'identity.unconfirmed-accounts.remove',
+    everyMs: 3_600_000,
+    run: async (): Promise<void> => {
+      await handler.handle({}, { principal: HOUSEKEEPING_PRINCIPAL, correlationId: deps.identifiers.next() });
+    },
+  };
 }

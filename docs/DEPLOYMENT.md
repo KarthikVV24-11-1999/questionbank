@@ -54,7 +54,7 @@ sudo corepack enable
 git clone <the repository> questionbank && cd questionbank
 ```
 
-**3. Make the settings file, outside the repository.** The first block makes the four secrets, here, and nobody sees them. The second adds your names and your bucket. Put your own values in the second block before you run it.
+**3. Make the settings file, outside the repository.** The first block makes the five secrets, here, and nobody sees them. The second adds your names and your bucket. Put your own values in the second block before you run it.
 
 ```bash
 sudo install -d -m 700 /etc/questionbank
@@ -62,6 +62,7 @@ umask 077
 {
   echo "AUTH_SIGNING_KEY=$(openssl rand -base64 32)"
   echo "AUDIT_ANCHOR_KEY=$(openssl rand -base64 32)"
+  echo "AUDIT_ADDRESS_KEY=$(openssl rand -base64 32)"
   echo "FORM_PACKAGE_SIGNING_KEY=$(openssl rand -base64 32)"
   echo "QB_DB_PASSWORD=$(openssl rand -hex 18)"
 } | sudo tee /etc/questionbank/stack.env >/dev/null
@@ -80,7 +81,7 @@ QB_BACKUP_REGION=put-the-region-here
 EOF
 ```
 
-**Save a copy of this file now, in your password manager or another place that is not this machine.** It holds the only copy of the four keys the backup cannot be read or used without (the signing keys and the database password): if Oracle reclaims an idle machine, the backup is in the bucket and the keys that go with it are gone. Do it again whenever you change a value.
+**Save a copy of this file now, in your password manager or another place that is not this machine.** It holds the only copy of the five keys the backup cannot be read or used without (the signing keys, the audit address key and the database password): if Oracle reclaims an idle machine, the backup is in the bucket and the keys that go with it are gone. Do it again whenever you change a value.
 
 Check the file with `sudo cat /etc/questionbank/stack.env` and fix a value with `sudo nano /etc/questionbank/stack.env`. Do not leave `put-...-here` in it. Every line from now on starts with `docker compose --env-file /etc/questionbank/stack.env -f infra/compose/docker-compose.yml`; the page calls that `$COMPOSE` from here on, so set it once in each session:
 
@@ -145,6 +146,18 @@ DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank cor
 
 It prints that you are now an administrator, and refuses once one exists. Sign in at `https://studio.example.org/`. From there you give other people their roles (author, reviewer, publisher) and their subjects; asking for your password again before a change is how it protects you.
 
+From People you add everyone else by invitation, and there you block, unblock or delete an account, end its sessions or send it a password reset.
+
+**Asking the audit log about an address.** The log keeps no address, only `address:` and an HMAC of it under `AUDIT_ADDRESS_KEY`, on the rows for registering, being added, signing in and being deleted. To find them, make the same line and look for it (the address in lower case):
+
+```bash
+set -a && . <(sudo cat /etc/questionbank/stack.env) && set +a
+printf '%s' someone@example.org | openssl dgst -sha256 -hmac "$AUDIT_ADDRESS_KEY"
+$COMPOSE exec postgres psql -U postgres -d questionbank -c "select occurred_at, action, target_id from platform.audit_record where justification = 'address:<the hex above>' order by occurred_at"
+```
+
+Accounts whose address is never confirmed are removed after 7 days, except those an administrator added.
+
 ## 5. The nightly backup, and how to restore
 
 **What is backed up:** the database and the media files on the volume `qb-media`. **Where:** your bucket, every night at 03:17, kept 14 days (older copies are deleted by the date in their names, and only after the new one is in the bucket and the right size). **Who can read it:** whoever has the bucket's key, so make that key for this bucket alone. A backup holds every student's address, password hash and answers; the bucket must be private, and both providers encrypt what they store.
@@ -200,6 +213,7 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 | `QB_BACKUP_ENDPOINT`, `QB_BACKUP_BUCKET`, `QB_BACKUP_ACCESS_KEY_ID`, `QB_BACKUP_SECRET_ACCESS_KEY`, `QB_BACKUP_REGION`, `QB_BACKUP_PREFIX`, `QB_BACKUP_KEEP_DAYS`, `QB_BACKUP_PING_URL` (optional: one GET after each checked copy, for a service that emails when a night is missed; its address is a secret to keep out of logs) | Read by `infra/compose/offsite.sh` and `backup-offsite.sh`, not by the API. The key and secret are **secret**. | key, secret: **yes** | prefix `questionbank-backups`, keep 14 days |
 | `AUTH_SIGNING_KEY` | The key the application's tokens are signed with. At least 32 bytes. | **yes** | none: the process will not start without it |
 | `AUDIT_ANCHOR_KEY` | The audit trail's anchor. Must differ from the one above. | **yes** | none |
+| `AUDIT_ADDRESS_KEY` | What the audit log hashes an email address under; the log holds no address. Keep it: with a new one, older rows can no longer be searched by address. Must differ from the two above. | **yes** | none: the process will not start without it |
 | `FORM_PACKAGE_SIGNING_KEY` | Signs the question packages a device verifies. 32 random bytes, base64. | **yes** | none: without it the package routes answer as unavailable |
 | `PUBLIC_URL` | Where the learner app is reached: an origin, no path. The link in a message and the origin the API allows a browser's writes from. | no | Compose: `https://` and `QB_LEARN_HOST`; leave it unless the address is not that |
 | `STUDIO_URL` | Where the Studio is reached: an origin, no path. A browser's writes from it are allowed beside the learner app's, since the two share the session cookie (a cookie has no port). | no | Compose: `https://` and `QB_STUDIO_HOST`. |

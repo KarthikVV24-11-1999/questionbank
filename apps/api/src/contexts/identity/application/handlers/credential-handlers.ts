@@ -8,6 +8,7 @@ import { applicationError, authorize, policy, type ApplicationError } from '../a
 import { describeRefusal, type PasswordScreen } from '../password-screen.js';
 import type {
   ApplicationContext,
+  AddressHash,
   AuditRecord,
   Clock,
   CredentialStore,
@@ -52,6 +53,7 @@ interface Common {
   readonly tokens: TokenFactory;
   readonly clock: Clock;
   readonly identifiers: IdentifierFactory;
+  readonly addressHash: AddressHash;
   /** Whether a password may be set: asked by every path that sets one, before it hashes or reads anything (M8-11). */
   readonly screen: PasswordScreen;
 }
@@ -85,7 +87,7 @@ export class RegisterHandler {
       createdAt: now,
     });
     // the audit row goes into the store with the user: written with it, or neither is
-    const registered: AuditRecord = { principal: context.principal, action: 'UserRegistered', targetContext: 'identity', targetType: 'User', targetId: user.userId, correlationId: context.correlationId, occurredAt: now };
+    const registered: AuditRecord = { principal: context.principal, action: 'UserRegistered', targetContext: 'identity', targetType: 'User', targetId: user.userId, correlationId: context.correlationId, occurredAt: now, justification: this.deps.addressHash(email.value) };
     const created = existing === null && (await this.deps.users.create(user, credential, registered));
     if (created) {
       await issueAndMail(this.deps, user, 'email_verification', now, { report: this.deps.mailFailed, correlationId: context.correlationId });
@@ -135,9 +137,12 @@ export class LoginHandler {
     const sessionToken = this.deps.tokens.newToken();
     const sessionId = this.deps.identifiers.next();
     const expiresAt = new Date(now.getTime() + SESSION_LIFETIME_MS);
+    // a sign-in is recorded under the keyed hash of its address, so that "did this address sign in?" can be asked of the log
+    const signedIn: AuditRecord = { principal: { ...context.principal, id: user.userId }, action: 'SignedIn', targetContext: 'identity', targetType: 'User', targetId: user.userId, correlationId: context.correlationId, occurredAt: now, justification: this.deps.addressHash(user.emailNormalized) };
     const { revokedForLimit } = await this.deps.sessions.insertWithinLimit(
       { sessionId, userId: user.userId, tokenHash: this.deps.tokens.hashToken(sessionToken), createdAt: now, expiresAt, rotatedFrom: null },
       this.deps.maxSessionsPerUser,
+      signedIn,
     );
     return ok({ sessionToken, sessionId, expiresAt: expiresAt.toISOString(), userId: user.userId, emailVerified: user.emailVerifiedAt !== null, sessionsEnded: revokedForLimit });
   }

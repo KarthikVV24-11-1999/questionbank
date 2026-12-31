@@ -39,6 +39,7 @@ beforeAll(async () => {
     nodeEnv: 'test',
     authSigningKey: SIGNING_KEY,
     auditAnchorKey: `anchor-${SIGNING_KEY}`,
+    auditAddressKey: 'address-key-'.repeat(4),
     reviewWarnAfterHours: 48,
     reviewEscalateAfterHours: 72,
     reviewLeaseHours: 4,

@@ -1,5 +1,5 @@
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
-import { AcceptedSchema, AnsweredSchema, ChangesSchema, InvitedSchema, MeSchema, PeopleSchema, type AccountChange, type Me, type Person } from '@questionbank/contracts/staff-identity';
+import { AcceptedSchema, AnsweredSchema, ChangesSchema, DoneSchema, InvitedSchema, MeSchema, PeopleSchema, type AccountChange, type Me, type Person } from '@questionbank/contracts/staff-identity';
 
 /**
  * What the Studio does with the session. It signs in through the routes the learner app signs in through, and the session is the same cookie: this code never sees a
@@ -27,6 +27,12 @@ export interface StaffApi {
   assign(email: string, role: string): Promise<void>;
   remove(email: string, role: string): Promise<void>;
   /** A subject a person writes or reviews in, given or taken away, behind the same password step as a role. */
+  block(userId: string): Promise<void>;
+  unblock(userId: string): Promise<void>;
+  signOutPerson(userId: string): Promise<void>;
+  sendPasswordReset(userId: string): Promise<{ readonly sent: boolean }>;
+  /** `email` is what the administrator typed to confirm, and the server holds them to it. */
+  deletePerson(userId: string, email: string): Promise<void>;
   assignSubject(email: string, subject: string): Promise<void>;
   removeSubject(email: string, subject: string): Promise<void>;
 }
@@ -53,6 +59,9 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   ACCOUNT_EXISTS: 'That address already has an account. Change their roles on their row instead.',
   INVITATION_TAKEN: 'That person has already chosen a password.',
   ACCOUNT_BLOCKED: 'That account is blocked.',
+  OWN_ACCOUNT: 'Another administrator does that to your account.',
+  EMAIL_DOES_NOT_MATCH: 'That is not the address of this account.',
+  INVITATION_OPEN: 'That person has not chosen a password yet. Send the invitation again instead.',
 });
 
 function said(error: unknown): Error {
@@ -72,7 +81,14 @@ function said(error: unknown): Error {
 export function createStaffApi(client: ApiClient): StaffApi {
   const post = (path: string, body: object = {}): Promise<void> => client.request({ method: 'POST', path: `/v1/identity${path}`, body, responseSchema: AnsweredSchema }).then(() => undefined, (error: unknown) => Promise.reject(said(error)));
   const invitations = <T>(path: string, body: object, responseSchema: { parse(value: unknown): T }): Promise<T> => client.request({ method: 'POST', path: `/v1/identity/invitations${path}`, body, responseSchema: responseSchema as never }).then((answer) => answer as T, (error: unknown) => Promise.reject(said(error)));
+  const account = <T>(action: string, body: object, responseSchema: { parse(value: unknown): T }): Promise<T> => client.request({ method: 'POST', path: `/v1/identity/people/${action}`, body, responseSchema: responseSchema as never }).then((answer) => answer as T, (error: unknown) => Promise.reject(said(error)));
+  const done = (action: string, body: object): Promise<void> => account(action, body, DoneSchema).then(() => undefined);
   return {
+    block: (userId) => done('block', { userId }),
+    unblock: (userId) => done('unblock', { userId }),
+    signOutPerson: (userId) => done('sign-out', { userId }),
+    sendPasswordReset: (userId) => account('password-reset', { userId }, InvitedSchema),
+    deletePerson: (userId, email) => done('delete', { userId, email }),
     invite: (email, roles, subjects) => invitations('', { email, roles, subjects }, InvitedSchema),
     inviteAgain: (userId) => invitations('/again', { userId }, InvitedSchema),
     acceptInvitation: (token, newPassword) => invitations('/accept', { token, newPassword }, AcceptedSchema),

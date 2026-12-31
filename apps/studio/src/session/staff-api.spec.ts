@@ -86,4 +86,21 @@ describe('the calls an invitation makes', () => {
     const refusing = createStaffApi(clientAnswering(() => Promise.reject(problem(409, 'ACCOUNT_EXISTS'))).client);
     await expect(refusing.invite('a@b.test', ['author'], [])).rejects.toThrow('That address already has an account.');
   });
+
+  it('sends what is done to a whole account to its own route', async () => {
+    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/password-reset') ? { sent: false } : { done: true }));
+    const api = createStaffApi(client);
+    await api.block('u-1');
+    await api.unblock('u-1');
+    await api.signOutPerson('u-1');
+    expect(await api.sendPasswordReset('u-1')).toEqual({ sent: false });
+    await api.deletePerson('u-1', 'a@b.test');
+    expect(asked.map((one) => [one.method, one.path, one.body])).toEqual([
+      ['POST', '/v1/identity/people/block', { userId: 'u-1' }],
+      ['POST', '/v1/identity/people/unblock', { userId: 'u-1' }],
+      ['POST', '/v1/identity/people/sign-out', { userId: 'u-1' }],
+      ['POST', '/v1/identity/people/password-reset', { userId: 'u-1' }],
+      ['POST', '/v1/identity/people/delete', { userId: 'u-1', email: 'a@b.test' }],
+    ]);
+  });
 });
