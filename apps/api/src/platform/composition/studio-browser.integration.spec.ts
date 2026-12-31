@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { run as bootstrapAdmin } from '../../bootstrap-admin.js';
@@ -244,11 +244,40 @@ const sendFromWrite = async (page: Page): Promise<void> => {
   await page.getByText(/waiting for a reviewer/u).waitFor();
 };
 
+/** There is one first administrator in a database, so the journeys in this file share one. */
+let firstAdmin: Promise<Person> | undefined;
+const administrator = (): Promise<Person> =>
+  (firstAdmin ??= (async () => {
+    const admin = await signUp('admin');
+    expect(await bootstrapAdmin([admin.email], () => ({ ok: true as const, value: { databaseUrl: DATABASE_URL } }), () => undefined)).toBe(0);
+    return admin;
+  })());
+
+/** Waits for what a change says, typing the password first where the change asks for it. */
+async function confirmed(page: Page, said: Locator): Promise<void> {
+  const check = page.getByRole('form', { name: 'Password check' });
+  await said.or(check).first().waitFor({ timeout: 15_000 });
+  if (await check.isVisible()) {
+    await page.getByLabel('Your password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Go on' }).click();
+  }
+  await said.waitFor({ timeout: 15_000 });
+}
+
+/** A picture for the report of what is on the screen, at the width asked for. */
+async function picture(page: Page, name: string, width = 1280): Promise<void> {
+  if (SHOTS === undefined) return;
+  await page.setViewportSize({ width, height: 900 });
+  // two frames, so that the page is drawn at its new size before it is taken
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
 describe('the whole path of a question, in a browser, through both apps as they are built', () => {
   it('goes from three roles given, to a question written, reviewed, mended, approved and published, to a student reading its solution', async () => {
-    const [admin, author, reviewer, operator, student, classmate] = (await Promise.all(['admin', 'author', 'reviewer', 'operator', 'student', 'classmate'].map(signUp))) as [Person, Person, Person, Person, Person, Person];
-    const lines: string[] = [];
-    expect(await bootstrapAdmin([admin.email], () => ({ ok: true as const, value: { databaseUrl: DATABASE_URL } }), (line) => void lines.push(line))).toBe(0);
+    const [author, reviewer, operator, student, classmate] = (await Promise.all(['author', 'reviewer', 'operator', 'student', 'classmate'].map(signUp))) as [Person, Person, Person, Person, Person];
+    const admin = await administrator();
     const asAuthor = authOf(author);
 
     // ---- the administrator gives three people their roles, on the People page ----
@@ -540,4 +569,131 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await scan(page, 'sign-in');
     await teacher.context.close();
   }, 420_000);
+
+  it('invites a teacher who writes a question without ever seeing the student questions, blocks and unblocks them, deletes them and keeps what they wrote, and leaves the last administrator be', async () => {
+    const admin = await administrator();
+    const [checker, publisher] = (await Promise.all(['checker', 'publisher'].map(signUp))) as [Person, Person];
+    const teacher = `teacher-${randomUUID().slice(0, 8)}@example.com`;
+    const stem = 'A stone thrown by a teacher who has since left: how fast is it going after 2 seconds, taking g as 9.8?';
+
+    // ---- an administrator adds a teacher by their address ----
+    const boss = await newPerson();
+    await signIn(boss.page, admin);
+    const people = boss.page.getByRole('region', { name: 'People', exact: true });
+    await people.getByRole('button', { name: 'Add a person' }).click();
+    const form = boss.page.getByRole('form', { name: 'Add a person' });
+    await form.getByLabel('Their email address').fill(teacher);
+    await form.getByRole('checkbox', { name: 'Author' }).check();
+    await form.getByRole('checkbox', { name: 'Physics' }).check();
+    await form.getByRole('button', { name: 'Send the invitation' }).click();
+    await confirmed(boss.page, form.getByText(`${teacher} is added and has been sent a link`, { exact: false }));
+    await people.getByRole('button', { name: 'Add a person' }).click();
+    const invitations = mail.sent.filter((message) => message.to === teacher);
+    expect(invitations).toHaveLength(1);
+    const link = /https?:\/\/\S+#invite=\S+/u.exec(invitations[0]!.body)![0];
+    const letter = await newPerson();
+    await letter.page.setContent(`<body style="font: 16px/1.5 system-ui; padding: 24px; max-width: 640px"><p><strong>To:</strong> ${teacher}<br><strong>Subject:</strong> ${invitations[0]!.subject}</p><pre style="white-space: pre-wrap; font: inherit">${invitations[0]!.body}</pre></body>`);
+    await picture(letter.page, 'invitation-email', 720);
+    await letter.context.close();
+
+    // ---- the teacher chooses a password, lands in Studio, and is shown nothing of the student app ----
+    const theirs = await newPerson();
+    await theirs.page.goto(link);
+    await theirs.page.getByRole('heading', { name: 'Welcome to the Studio' }).waitFor();
+    await scan(theirs.page, 'welcome');
+    await theirs.page.getByLabel('Password, at least 12 characters').fill(PASSWORD);
+    await theirs.page.locator('form button[type="submit"]').click();
+    await theirs.page.getByRole('form', { name: 'Write a question' }).waitFor();
+    expect(new URL(theirs.page.url()).pathname).toBe('/write');
+    const asStudent = await newPerson();
+    await asStudent.page.goto(learnOrigin);
+    await asStudent.page.getByLabel('Email address').fill(teacher);
+    await asStudent.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await asStudent.page.getByRole('button', { name: 'Sign in' }).click();
+    await asStudent.page.getByRole('heading', { name: 'This account is for Studio' }).waitFor();
+    expect(await asStudent.page.getByRole('link', { name: 'Choose your exam' }).count()).toBe(0);
+    await asStudent.context.close();
+    await writeNumber(theirs.page);
+    await theirs.page.getByLabel('Question', { exact: true }).fill(stem);
+    await sendFromWrite(theirs.page);
+
+    // it is checked, so that it is listed where its writer is named
+    const asBoss = authOf(admin);
+    expect((await http().post('/v1/identity/step-up').set(asBoss).send({ password: PASSWORD })).status).toBe(200);
+    for (const [who, role] of [[checker, 'reviewer'], [publisher, 'content_ops']] as const) {
+      expect((await http().post('/v1/identity/roles/assign').set(asBoss).send({ email: who.email, role })).status).toBe(200);
+    }
+    expect((await http().post('/v1/identity/subjects/assign').set(asBoss).send({ email: checker.email, subject: 'physics' })).status).toBe(200);
+    const checking = await newPerson();
+    await signIn(checking.page, checker);
+    await checking.page.getByRole('button', { name: 'Review the next question' }).click();
+    await checking.page.getByRole('region', { name: 'The question as a student sees it' }).filter({ hasText: 'since left' }).waitFor();
+    await checking.page.getByRole('button', { name: 'Approve' }).click();
+    await checking.page.getByText(/Nothing is waiting for you to review/u).waitFor();
+    await checking.context.close();
+    const ops = await newPerson();
+    await signIn(ops.page, publisher);
+    const listed = ops.page.getByRole('row', { name: /since left/u });
+    await listed.waitFor();
+    expect(await listed.innerText()).toContain(`Written by ${teacher}`);
+
+    // ---- blocked: their open session ends, and they cannot sign in ----
+    await boss.page.reload();
+    const row = boss.page.getByRole('row', { name: new RegExp(teacher, 'u') });
+    await row.waitFor();
+    // the filter that is on can still be read: its words are not the colour it is filled with
+    const [ink, fill] = await boss.page.getByRole('button', { name: 'Staff', exact: true }).evaluate((button) => [getComputedStyle(button).color, getComputedStyle(button).backgroundColor]);
+    expect(ink).not.toBe(fill);
+    await picture(boss.page, 'people-1440', 1440);
+    await picture(boss.page, 'people-1024', 1024);
+    await boss.page.getByRole('button', { name: `Edit ${teacher}` }).click();
+    const panel = boss.page.getByRole('dialog', { name: `Edit ${teacher}` });
+    await panel.getByRole('checkbox', { name: 'Reviewer' }).check();
+    await picture(boss.page, 'edit-panel');
+    await scan(boss.page, 'edit-panel');
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    const more = async (name: string): Promise<void> => {
+      await boss.page.getByLabel(`More for ${teacher}`).click();
+      await boss.page.getByRole('button', { name }).click();
+    };
+    await more(`Block ${teacher}`);
+    await confirmed(boss.page, boss.page.getByText(`${teacher} is blocked and has been signed out.`));
+    expect(await row.innerText()).toContain('Blocked');
+    await theirs.page.reload();
+    await theirs.page.getByRole('heading', { name: 'Sign in to the Studio' }).waitFor();
+    await theirs.page.getByLabel('Email', { exact: true }).fill(teacher);
+    await theirs.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await theirs.page.getByRole('button', { name: 'Sign in' }).click();
+    await theirs.page.getByRole('alert').getByText('That email and password do not match.').waitFor();
+
+    // ---- unblocked, they are in again; deleted, they are gone and what they wrote stays ----
+    await more(`Unblock ${teacher}`);
+    await confirmed(boss.page, boss.page.getByText(`${teacher} can sign in again.`));
+    await theirs.page.getByRole('button', { name: 'Sign in' }).click();
+    await theirs.page.getByRole('navigation').or(theirs.page.getByRole('button', { name: 'Sign out' })).first().waitFor();
+    await theirs.context.close();
+    await more(`Delete ${teacher}`);
+    const confirm = boss.page.getByRole('dialog', { name: `Delete ${teacher}` });
+    await confirm.getByLabel(`Type ${teacher} to confirm`).fill(teacher);
+    await picture(boss.page, 'delete-confirmation');
+    await scan(boss.page, 'delete-confirmation');
+    await confirm.getByRole('button', { name: 'Delete the account' }).click();
+    await confirmed(boss.page, boss.page.getByText(`${teacher} has been deleted.`));
+    await row.waitFor({ state: 'detached' });
+    expect((await http().post('/v1/identity/login').send({ email: teacher, password: PASSWORD })).status).toBe(401);
+    await ops.page.reload();
+    await listed.waitFor();
+    expect(await listed.innerText()).toContain('Written by a former staff member');
+    await ops.context.close();
+
+    // ---- the last administrator: nothing to press on their own row, and the server refuses it ----
+    const own = boss.page.getByRole('row', { name: new RegExp(admin.email, 'u') });
+    expect(await own.getByRole('button').count()).toBe(0);
+    expect(await own.locator('summary').count()).toBe(0);
+    for (const [path, body] of [['block', { userId: admin.userId }], ['delete', { userId: admin.userId, email: admin.email }]] as const) {
+      const refused = await http().post(`/v1/identity/people/${path}`).set(asBoss).send(body);
+      expect([refused.status, refused.body.reason], path).toEqual([422, 'OWN_ACCOUNT']);
+    }
+    await boss.context.close();
+  }, 300_000);
 });

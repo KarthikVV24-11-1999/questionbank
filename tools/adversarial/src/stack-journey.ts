@@ -253,6 +253,24 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     });
     await other.close();
 
+    await timed('delete the account from its menu, with the password', async () => {
+      await page.goto(`${BASE}/`);
+      await page.getByText('Account', { exact: true }).click();
+      await page.getByText('Delete my account', { exact: true }).click();
+      const asked = page.getByRole('region', { name: 'Delete your account' });
+      await asked.getByLabel('Your password').fill(PASSWORD);
+      await asked.getByRole('button', { name: 'Delete it for good' }).click();
+      await heading('Sign in');
+      await page.getByText('Your account has been deleted.').waitFor({ timeout: WAIT });
+    });
+    await timed('be refused at signing in again', async () => {
+      await page.getByLabel('Email address').fill(address);
+      await page.getByLabel('Password').fill(PASSWORD);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.getByRole('alert').waitFor({ timeout: WAIT });
+      expect(await page.getByRole('heading', { name: 'What to do next' }).count(), 'a deleted account signed in').toBe(0);
+    });
+
     const total = Math.round(steps.reduce((sum, entry) => sum + entry.ms, 0));
     const lines = steps.map((entry) => `  ${entry.step.padEnd(58)} ${String(entry.ms).padStart(9)} ms`);
     const text = `FIRST RECOMMENDATION IN A REAL BROWSER (${BASE}; headless Chrome, one learner, one machine) total ${total} ms\n${lines.join('\n')}\nfirst topic to work on: ${topic}\n`;

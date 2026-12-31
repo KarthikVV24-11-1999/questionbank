@@ -560,7 +560,9 @@ input[type='checkbox'] {
 .qb-people td {
   vertical-align: top;
 }
-.qb-filters [aria-pressed='true'] {
+/* named as fully as the rule for a pressed button in a group, or that one gives it accent words on this accent fill */
+.qb-studio-main .qb-filters button[aria-pressed='true'],
+.qb-studio-main .qb-filters [role='group'] button[aria-pressed='true'] {
   border-color: var(--qb-color-accent);
   background: var(--qb-color-accent);
   color: var(--qb-color-on-accent);

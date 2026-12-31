@@ -125,6 +125,8 @@ describe('what is done to a whole account', () => {
     expect((await post('/people/unblock', { userId: person.userId }, auth)).status).toBe(200);
     expect((await post('/people/unblock', { userId: person.userId }, auth)).status).toBe(200);
     expect((await signIn(person.email)).status).toBe(200);
+    // what was ended stays ended: unblocking is not signing them back in
+    expect((await me(theirs)).status).toBe(401);
     const actions = (await database.pool.query<{ action: string }>(`SELECT action FROM platform.audit_record WHERE target_id = $1 AND action LIKE 'Account%' ORDER BY occurred_at`, [person.userId])).rows.map((row) => row.action);
     expect(actions).toEqual(['AccountBlocked', 'AccountUnblocked']);
   });
