@@ -230,7 +230,11 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     await timed('practise that topic from where you stand, and get a run on it', async () => {
       await other.goto(`${BASE}/?map=1`);
       await other.getByRole('heading', { level: 1, name: 'Where you stand' }).waitFor({ timeout: WAIT });
-      await other.getByText(/^Not enough answers yet \(\d+\)$/u).first().click();
+      // a subject with nothing but such topics shows them already open, where a press would shut them: only the shut ones are pressed
+      await other.getByText(/^Not enough answers yet \(\d+\)$/u).first().waitFor({ timeout: WAIT });
+      for (const group of await other.getByText(/^Not enough answers yet \(\d+\)$/u).all()) {
+        if (!(await group.evaluate((summary) => (summary.closest('details') as HTMLDetailsElement).open))) await group.click();
+      }
       await other.getByRole('button', { name: `Practise ${topic}`, exact: true }).click();
       await other.getByRole('button', { name: 'Start the short run' }).click();
       await other.getByRole('heading', { level: 1, name: new RegExp(`^Practising: ${topic.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')} `, 'u') }).waitFor({ timeout: WAIT });
