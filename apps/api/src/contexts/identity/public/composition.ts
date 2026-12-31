@@ -5,7 +5,7 @@ import { Admission, type IdentityRouteLimits, type RefusalLog } from '../api/adm
 import { IdentityModule } from '../api/identity.module.js';
 import type { PrincipalResolver } from '../api/identity.controller.js';
 import { ChangePasswordHandler, LoginHandler, RegisterHandler, type MailFailureReport, RequestPasswordRecoveryHandler, ResetPasswordHandler } from '../application/handlers/credential-handlers.js';
-import { AssignRoleHandler, AssignSubjectHandler, BootstrapFirstAdminHandler, ListPeopleHandler, RemoveRoleHandler, RemoveSubjectHandler } from '../application/handlers/role-handlers.js';
+import { AssignRoleHandler, AssignSubjectHandler, BootstrapFirstAdminHandler, ListPeopleHandler, ListRecentChangesHandler, RemoveRoleHandler, RemoveSubjectHandler } from '../application/handlers/role-handlers.js';
 import { AcceptInvitationHandler, InvitePersonHandler, SendInvitationAgainHandler } from '../application/handlers/invitation-handlers.js';
 import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler, StepUpHandler, WhoAmIHandler } from '../application/handlers/session-handlers.js';
 import { RequestEmailVerificationHandler, VerifyEmailHandler } from '../application/handlers/verification-handlers.js';
@@ -118,6 +118,7 @@ export interface IdentityHandlers {
   readonly stepUp: StepUpHandler;
   readonly whoAmI: WhoAmIHandler;
   readonly listPeople: ListPeopleHandler;
+  readonly listRecentChanges: ListRecentChangesHandler;
   readonly assignRole: AssignRoleHandler;
   readonly removeRole: RemoveRoleHandler;
   readonly assignSubject: AssignSubjectHandler;
@@ -167,6 +168,7 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
     stepUp: new StepUpHandler({ sessions, users, hasher: common.hasher, tokens: common.tokens, clock: deps.clock }),
     whoAmI: new WhoAmIHandler(),
     listPeople: new ListPeopleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit) }),
+    listRecentChanges: new ListRecentChangesHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit) }),
     assignRole: new AssignRoleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }),
     removeRole: new RemoveRoleHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }),
     assignSubject: new AssignSubjectHandler({ roles: new PostgresRoleStore(deps.pool, deps.audit), clock: deps.clock }),

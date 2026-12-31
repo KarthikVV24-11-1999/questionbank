@@ -3,7 +3,7 @@ import { normalizeEmail } from '../../domain/email.js';
 import { isSubject } from '../../domain/subjects.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError } from '../authorization.js';
-import type { ApplicationContext, Clock, PersonRow, RoleOperation, RoleStore } from '../ports.js';
+import type { AccountChange, ApplicationContext, Clock, PersonRow, RoleOperation, RoleStore } from '../ports.js';
 
 /**
  * Giving a person a role, and taking it away (M8-12, closes D96 in docs/DEBT.md), and making the first administrator.
@@ -29,6 +29,7 @@ export const REMOVE_ROLE_POLICY = policy('RemoveRole', [ROLES.admin], true);
 export const ASSIGN_SUBJECT_POLICY = policy('AssignSubject', [ROLES.admin], true);
 export const REMOVE_SUBJECT_POLICY = policy('RemoveSubject', [ROLES.admin], true);
 export const LIST_PEOPLE_POLICY = policy('ListPeople', [ROLES.admin]);
+export const LIST_RECENT_CHANGES_POLICY = policy('ListRecentChanges', [ROLES.admin]);
 export const BOOTSTRAP_ADMIN_POLICY = policy('BootstrapFirstAdmin', [ROLES.system]);
 
 /** The roles a person can hold. */
@@ -228,5 +229,21 @@ export class ListPeopleHandler {
     const permitted = authorize(this.policy, context);
     if (!permitted.ok) return err(permitted.error);
     return ok({ people: await this.deps.roles.list() });
+  }
+}
+
+/** How many changes the page of people shows. */
+const RECENT_CHANGES = 30;
+
+export class ListRecentChangesHandler {
+  readonly name = 'ListRecentChanges';
+  readonly policy = LIST_RECENT_CHANGES_POLICY;
+
+  constructor(private readonly deps: { readonly roles: RoleStore }) {}
+
+  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly changes: readonly AccountChange[] }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    return ok({ changes: await this.deps.roles.recentChanges(RECENT_CHANGES) });
   }
 }

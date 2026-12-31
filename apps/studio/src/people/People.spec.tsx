@@ -8,173 +8,157 @@ import { People } from './People.js';
 const people = [
   PERSON('boss@example.com', ['learner', 'admin'], 'u-me'),
   PERSON('asha@example.com', ['learner']),
-  PERSON('ravi@example.com', ['learner', 'author'], undefined, ['physics']),
+  { ...PERSON('priya@example.com', ['author'], undefined, ['chemistry']), lastSignedInAt: '2026-12-20T09:30:00.000Z' },
+  { ...PERSON('ravi@example.com', ['learner', 'content_ops', 'curriculum_curator']), disabled: true },
+  { ...PERSON('new@example.com', ['reviewer'], 'u-new', ['physics']), invited: true, confirmed: false },
 ];
 
+type User = ReturnType<typeof userEvent.setup>;
+const open = async (options: Parameters<typeof memoryStaff>[0] = {}) => {
+  const user = userEvent.setup();
+  const fake = memoryStaff({ people, ...options });
+  render(<People api={fake.api} myUserId="u-me" />);
+  await screen.findByRole('table');
+  return { user, ...fake };
+};
+const rows = () => screen.getAllByRole('rowheader').map((one) => one.textContent);
+const cells = (email: RegExp) => within(screen.getByRole('row', { name: email })).getAllByRole('cell').map((one) => one.textContent);
+const typePassword = async (user: User) => {
+  const dialog = await screen.findByRole('dialog', { name: 'Check it is you' });
+  await user.type(within(dialog).getByLabelText('Your password'), 'right');
+  await user.click(within(dialog).getByRole('button', { name: 'Go on' }));
+};
+
 describe('the page an administrator keeps people on', () => {
-  it('lists everyone with their roles and subjects in plain words, and offers no way to change the administrator\'s own', async () => {
-    const { api } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    const row = await screen.findByRole('row', { name: /ravi@example.com/u });
-    expect(within(row).getByText('Author')).toBeInTheDocument();
-    expect(within(within(row).getByRole('list', { name: /Subjects of ravi/u })).getByText('Physics')).toBeInTheDocument();
-    const mine = screen.getByRole('row', { name: /boss@example.com/u });
-    expect(within(mine).getByText(/\(you\)/u)).toBeInTheDocument();
-    expect(within(mine).queryByRole('button')).toBeNull();
-    // a person whose roles need no subject is not asked for one
-    expect(within(screen.getByRole('row', { name: /asha@example.com/u })).getByText('None needed')).toBeInTheDocument();
+  it('lists staff first, in plain words and with no buttons among the words, and nothing to change on the administrator\'s own row', async () => {
+    await open();
+    expect(rows()).toEqual(['boss@example.com (you)', 'priya@example.com', 'ravi@example.com', 'new@example.com']);
+    expect(screen.getByText('4 people')).toBeInTheDocument();
+    expect(cells(/priya@example.com/u).slice(0, 4)).toEqual(['Author', 'Chemistry', 'Active', '20 Dec 2026, ' + new Date('2026-12-20T09:30:00.000Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })]);
+    expect(cells(/ravi@example.com/u).slice(0, 4)).toEqual(['Student, Publisher, Syllabus editor', '', 'Blocked', 'Never']);
+    expect(cells(/new@example.com/u)[2]).toBe('Not confirmed');
+    expect(within(screen.getByRole('row', { name: /boss@example.com/u })).queryByRole('button')).toBeNull();
+    expect(await accessibilityViolations(document.body)).toEqual([]);
   });
 
-  it('does not offer to take the student role from a member of staff, and still offers it for someone who is only a student', async () => {
-    const { api } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    expect(screen.queryByRole('button', { name: 'Take the learner role from ravi@example.com' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Take the author role from ravi@example.com' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Take the learner role from asha@example.com' })).toBeInTheDocument();
+  it('shows students or the blocked when asked, and finds by address among what is shown', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Students' }));
+    expect(rows()).toEqual(['asha@example.com']);
+    expect(screen.getByText('1 person')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Blocked' }));
+    expect(rows()).toEqual(['ravi@example.com']);
+    await user.click(screen.getByRole('button', { name: 'Staff' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Find by email' }), 'PRI');
+    expect(rows()).toEqual(['priya@example.com']);
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText('0 people')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
-  it('says what each of the five roles can do, and offers those five', async () => {
-    const { api } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    const help = screen.getByRole('heading', { name: 'What each role can do' }).parentElement as HTMLElement;
-    for (const role of ['Author', 'Reviewer', 'Content operations', 'Curriculum curator', 'Administrator']) expect(within(help).getByText(role)).toBeInTheDocument();
-    const offered = within(screen.getByLabelText('Role')).getAllByRole('option').map((option) => option.textContent);
-    expect(offered).toEqual(['Author', 'Reviewer', 'Content operations', 'Curriculum curator', 'Administrator']);
+  it('changes roles and subjects from the row, saying what Save would do and asking the password once for all of it', async () => {
+    const { user, calls, state } = await open();
+    await user.click(screen.getByRole('button', { name: 'Edit priya@example.com' }));
+    const panel = screen.getByRole('dialog', { name: 'Edit priya@example.com' });
+    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+    // the student role is nobody's to tick or untick, and a role with no screen is not offered to someone without it
+    expect(within(panel).queryByRole('checkbox', { name: 'Student' })).toBeNull();
+    expect(within(panel).queryByRole('checkbox', { name: 'Syllabus editor' })).toBeNull();
+    expect(within(panel).queryByRole('checkbox', { name: 'Operations' })).toBeNull();
+    await user.click(within(panel).getByRole('checkbox', { name: 'Reviewer' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Chemistry' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Physics' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Author' }));
+    expect(within(panel).getByRole('status')).toHaveTextContent('priya@example.com: + Reviewer, + Physics, − Chemistry, − Author');
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('dialog', { name: 'Check it is you' })).toHaveTextContent('Save these changes? priya@example.com: + Reviewer, + Physics, − Chemistry, − Author');
+    await typePassword(user);
+    expect(await screen.findByText(/^Saved\. priya@example\.com:/u)).toBeInTheDocument();
+    expect(calls.filter((one) => /^(stepUp|assign|remove)/u.test(one))).toEqual(['stepUp', 'assign priya@example.com reviewer', 'assignSubject priya@example.com physics', 'removeSubject priya@example.com chemistry', 'remove priya@example.com author']);
+    expect(state.people.find((person) => person.email === 'priya@example.com')).toMatchObject({ roles: ['reviewer'], subjects: ['physics'] });
   });
 
-  it('asks for the subjects when giving Author or Reviewer, and refuses to give either with none', async () => {
-    const { api, calls } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
-    expect(screen.getByRole('group', { name: 'Subjects they write in' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Choose at least one subject for author.');
-    expect(calls.filter((call) => call.startsWith('assign'))).toEqual([]);
-
-    await userEvent.selectOptions(screen.getByLabelText('Role'), 'reviewer');
-    expect(screen.getByRole('group', { name: 'Subjects they review in' })).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText('Chemistry'));
-    await userEvent.click(screen.getByLabelText('Physics'));
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    const row = await screen.findByRole('row', { name: /asha@example.com/u });
-    expect(await within(row).findByText('Reviewer')).toBeInTheDocument();
-    expect(within(row).getByText('Chemistry')).toBeInTheDocument();
-    expect(calls.filter((call) => call.startsWith('assign'))).toEqual(['assign asha@example.com reviewer', 'assignSubject asha@example.com chemistry', 'assignSubject asha@example.com physics']);
+  it('will not save a person down to no role, or a new writer with no subject, and says why', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Edit priya@example.com' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Author' }));
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent('A person must keep at least one role.');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Students' }));
+    await user.click(screen.getByRole('button', { name: 'Edit asha@example.com' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Author' }));
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent('Choose at least one subject they write or review in.');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('gives a role that needs no subject without asking for one', async () => {
-    const { api, calls } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
-    await userEvent.selectOptions(screen.getByLabelText('Role'), 'content_ops');
-    expect(screen.queryByRole('group', { name: /Subjects they/u })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    expect(await within(await screen.findByRole('row', { name: /asha@example.com/u })).findByText('Content operations')).toBeInTheDocument();
-    expect(calls.filter((call) => call.startsWith('assign'))).toEqual(['assign asha@example.com content_ops']);
+  it('says so when a change is refused part of the way', async () => {
+    const { user, api } = await open();
+    api.remove = async () => Promise.reject(new Error('The last administrator cannot be removed.'));
+    await user.click(screen.getByRole('button', { name: 'Edit ravi@example.com' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Publisher' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await typePassword(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not everything was saved. The last administrator cannot be removed.');
   });
 
-  it('gives a subject to someone who has the role, and takes one away', async () => {
-    const { api, calls } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    const row = await screen.findByRole('row', { name: /ravi@example.com/u });
-    const give = within(row).getByRole('button', { name: 'Give the subject' });
-    expect(give).toBeDisabled();
-    await userEvent.selectOptions(within(row).getByLabelText('Subject to give ravi@example.com'), 'mathematics');
-    await userEvent.click(give);
-    expect(await within(await screen.findByRole('row', { name: /ravi@example.com/u })).findByText('Mathematics')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Take the subject physics from ravi@example.com' }));
-    await within(await screen.findByRole('row', { name: /ravi@example.com/u })).findByText('Mathematics');
-    expect(within(within(screen.getByRole('row', { name: /ravi@example.com/u })).getByRole('list', { name: /Subjects of ravi/u })).queryByText('Physics')).toBeNull();
-    expect(calls.filter((call) => /Subject/u.test(call))).toEqual(['assignSubject ravi@example.com mathematics', 'removeSubject ravi@example.com physics']);
-  });
-
-  it('asks for the password when the server says so, then makes the whole change, with the person typing it once', async () => {
-    const { api, calls } = memoryStaff({ people, password: 'right', needsStepUp: true });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
-    await userEvent.click(screen.getByLabelText('Physics'));
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    expect(await screen.findByText(/type your password again/u)).toHaveTextContent('give the author role');
-    await userEvent.type(screen.getByLabelText('Your password'), 'wrong');
-    await userEvent.click(screen.getByRole('button', { name: 'Go on' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That password is not right.');
-    await userEvent.clear(screen.getByLabelText('Your password'));
-    await userEvent.type(screen.getByLabelText('Your password'), 'right');
-    await userEvent.click(screen.getByRole('button', { name: 'Go on' }));
-    const row = await screen.findByRole('row', { name: /asha@example.com/u });
-    expect(await within(row).findByText('Author')).toBeInTheDocument();
-    expect(await within(row).findByText('Physics')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your password')).toBeNull();
-    // a second change is made with no second password
-    await userEvent.click(screen.getByRole('button', { name: 'Take the author role from ravi@example.com' }));
-    await screen.findByRole('row', { name: /ravi@example.com/u }).then((rowElement) => expect(within(rowElement).queryByText('Author')).toBeNull());
-    expect(calls.filter((call) => call === 'stepUp')).toHaveLength(2);
-  });
-
-  it('says in words why a change was refused, never a code', async () => {
-    const { api } = memoryStaff({ people });
-    const refusing = { ...api, assign: async () => { throw new Error('There is no one with that address.'); } };
-    render(<People api={refusing} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await userEvent.type(screen.getByLabelText('Email of the person'), 'nobody@example.com');
-    await userEvent.selectOptions(screen.getByLabelText('Role'), 'admin');
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('There is no one with that address.');
-  });
-
-  it('says so when the list cannot be read', async () => {
-    const { api } = memoryStaff({ people });
-    render(<People api={{ ...api, people: async () => { throw new Error('You are not allowed to do that.'); } }} myUserId="u-me" />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('not allowed');
-  });
-
-  it('scans clean, with the password step open', async () => {
-    const { api } = memoryStaff({ people, needsStepUp: true });
-    const view = render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await userEvent.type(screen.getByLabelText('Email of the person'), 'asha@example.com');
-    await userEvent.click(screen.getByLabelText('Physics'));
-    await userEvent.click(screen.getByRole('button', { name: 'Give the role' }));
-    await screen.findByLabelText('Your password');
-    expect(await accessibilityViolations(view.container)).toEqual([]);
+  it('tells what has been changed, by whom and when, naming a person who is gone as such', async () => {
+    const at = '2026-12-30T08:00:00.000Z';
+    const change = (action: string, value: string | null, extra: object = {}) => ({ at, action, value, by: 'boss@example.com', bySystem: false, person: 'priya@example.com', ...extra });
+    await open({
+      changes: [
+        change('PersonInvited', null),
+        change('RoleAssigned', 'content_ops'),
+        change('RoleRemoved', 'author', { by: null }),
+        change('SubjectAssigned', 'physics', { person: null }),
+        change('SubjectRemoved', 'biology'),
+        change('FirstAdminGranted', null, { by: null, bySystem: true }),
+      ],
+    });
+    const list = within(screen.getByRole('region', { name: 'Recent changes' })).getAllByRole('listitem').map((one) => one.textContent!.replace(/ \d{1,2} \w{3} \d{4}.*$/u, ''));
+    expect(list).toEqual([
+      'boss@example.com invited priya@example.com',
+      'boss@example.com gave priya@example.com the Publisher role',
+      'A former staff member removed the Author role from priya@example.com',
+      'boss@example.com gave someone since deleted the subject Physics',
+      'boss@example.com removed the subject Biology from priya@example.com',
+      'The setup command made priya@example.com the first administrator',
+    ]);
   });
 });
 
 describe('adding a person', () => {
   const form = () => screen.getByRole('form', { name: 'Add a person' });
-  const fill = async (user: ReturnType<typeof userEvent.setup>, email: string) => {
+  const start = async (options: Parameters<typeof memoryStaff>[0] = {}) => {
+    const opened = await open(options);
+    await opened.user.click(screen.getByRole('button', { name: 'Add a person' }));
+    return opened;
+  };
+  const fill = async (user: User, email: string) => {
     await user.type(within(form()).getByLabelText('Their email address'), email);
     await user.click(within(form()).getByRole('checkbox', { name: 'Author' }));
     await user.click(within(form()).getByRole('checkbox', { name: 'Physics' }));
     await user.click(within(form()).getByRole('button', { name: 'Send the invitation' }));
   };
+  const sendAgain = async (user: User, email: string) => {
+    await user.click(screen.getByLabelText(`More for ${email}`));
+    await user.click(screen.getByRole('button', { name: `Send the invitation again to ${email}` }));
+  };
 
-  it('invites them with their roles and subjects, and lists them as not yet having a password', async () => {
-    const user = userEvent.setup();
-    const { api, calls } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await fill(user, 'new@school.test');
-    expect(await within(form()).findByRole('status')).toHaveTextContent('new@school.test is added and has been sent a link to choose a password.');
-    expect(calls).toContain('invite new@school.test author physics');
-    const row = await screen.findByRole('row', { name: /new@school.test/u });
-    expect(within(row).getByText('Invited, no password yet')).toBeInTheDocument();
-    await user.click(within(row).getByRole('button', { name: 'Send the invitation again to new@school.test' }));
-    expect(await screen.findByText('Done: send new@school.test the invitation again.')).toBeInTheDocument();
-    expect(calls).toContain('inviteAgain u-new@school.test');
+  it('invites them with their roles and subjects, lists them as not confirmed, and can send the invitation again', async () => {
+    const { user, calls } = await start();
+    await fill(user, 'teacher@school.test');
+    expect(await within(form()).findByRole('status')).toHaveTextContent('teacher@school.test is added and has been sent a link to choose a password.');
+    expect(calls).toContain('invite teacher@school.test author physics');
+    expect(cells(/teacher@school.test/u)[2]).toBe('Not confirmed');
+    await sendAgain(user, 'teacher@school.test');
+    expect(await screen.findByText('The invitation has been sent to teacher@school.test again.')).toBeInTheDocument();
+    expect(calls).toContain('inviteAgain u-teacher@school.test');
   });
 
   it('asks what they will do, and in which subjects where the work needs one', async () => {
-    const user = userEvent.setup();
-    const { api, calls } = memoryStaff({ people });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
-    await user.type(within(form()).getByLabelText('Their email address'), 'new@school.test');
+    const { user, calls } = await start();
+    await user.type(within(form()).getByLabelText('Their email address'), 'teacher@school.test');
     const send = within(form()).getByRole('button', { name: 'Send the invitation' });
     await user.click(send);
     expect(within(form()).getByRole('alert')).toHaveTextContent('Choose what they will do.');
@@ -188,25 +172,20 @@ describe('adding a person', () => {
     await user.click(within(form()).getByRole('checkbox', { name: 'Publisher' }));
     await user.click(send);
     await within(form()).findByRole('status');
-    expect(calls).toContain('invite new@school.test content_ops ');
+    expect(calls).toContain('invite teacher@school.test content_ops ');
     expect(await accessibilityViolations(document.body)).toEqual([]);
   });
 
   it('asks for the password first, says an address is taken, and says when the message did not go', async () => {
-    const user = userEvent.setup();
-    const { api, calls } = memoryStaff({ people, needsStepUp: true, mailDown: true });
-    render(<People api={api} myUserId="u-me" />);
-    await screen.findByText('asha@example.com');
+    const { user, calls } = await start({ needsStepUp: true, mailDown: true });
     await fill(user, 'asha@example.com');
-    const dialog = await screen.findByRole('dialog', { name: 'Check it is you' });
-    await user.type(within(dialog).getByLabelText('Your password'), 'right');
-    await user.click(within(dialog).getByRole('button', { name: 'Go on' }));
+    await typePassword(user);
     expect(await within(form()).findByRole('alert')).toHaveTextContent('That address already has an account.');
     await user.clear(within(form()).getByLabelText('Their email address'));
-    await user.type(within(form()).getByLabelText('Their email address'), 'new@school.test');
+    await user.type(within(form()).getByLabelText('Their email address'), 'teacher@school.test');
     await user.click(within(form()).getByRole('button', { name: 'Send the invitation' }));
     expect(await within(form()).findByRole('status')).toHaveTextContent('the message could not be sent');
-    await user.click(await screen.findByRole('button', { name: 'Send the invitation again to new@school.test' }));
+    await sendAgain(user, 'teacher@school.test');
     expect(await screen.findByRole('alert')).toHaveTextContent('The message could not be sent.');
     expect(calls.filter((one) => one === 'stepUp')).toHaveLength(1);
   });

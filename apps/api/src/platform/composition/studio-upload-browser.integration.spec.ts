@@ -169,17 +169,20 @@ async function signIn(page: Page, who: Person): Promise<void> {
 
 /** What an administrator gives a person on the People page, behind the password step the first time it is asked for. */
 async function give(page: Page, who: Person, role: string, subject?: string): Promise<void> {
-  await page.getByLabel('Email of the person').fill(who.email);
-  await page.getByRole('combobox', { name: 'Role' }).selectOption({ label: role });
-  if (subject !== undefined) await page.getByRole('checkbox', { name: subject }).check();
-  await page.getByRole('button', { name: 'Give the role' }).click();
-  const password = page.getByLabel('Your password');
-  if (await password.waitFor({ timeout: 2_500 }).then(() => true, () => false)) {
-    await password.fill(PASSWORD);
-    await page.getByRole('button', { name: 'Go on' }).click();
-  }
-  await expect.poll(async () => page.getByRole('list', { name: `Roles of ${who.email}` }).innerText(), { timeout: 15_000 }).toContain(role);
-  if (subject !== undefined) await page.getByRole('list', { name: `Subjects of ${who.email}` }).getByText(subject).waitFor();
+  await page.getByRole('button', { name: 'Students', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${who.email}` }).click();
+  const panel = page.getByRole('dialog', { name: `Edit ${who.email}` });
+  await panel.getByRole('checkbox', { name: role }).check();
+  if (subject !== undefined) await panel.getByRole('checkbox', { name: subject }).check();
+  await panel.getByRole('button', { name: 'Save' }).click();
+  // one password for the whole of what was ticked
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Go on' }).click();
+  await page.getByText(new RegExp(`^Saved\\. ${who.email.replaceAll('.', '\\.')}:`, 'u')).waitFor({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Staff', exact: true }).click();
+  const row = page.getByRole('row', { name: new RegExp(who.email.replaceAll('.', '\\.'), 'u') });
+  await expect.poll(async () => row.innerText(), { timeout: 15_000 }).toContain(role);
+  if (subject !== undefined) expect(await row.innerText()).toContain(subject);
 }
 
 
@@ -218,7 +221,7 @@ describe('an author uploads a spreadsheet, in a browser, through both apps as th
     await boss.page.getByRole('region', { name: 'People' }).or(boss.page.getByRole('heading', { name: 'People' })).first().waitFor();
     await give(boss.page, author, 'Author', 'Physics');
     await give(boss.page, reviewer, 'Reviewer', 'Physics');
-    await give(boss.page, operator, 'Content operations');
+    await give(boss.page, operator, 'Publisher');
     await boss.context.close();
 
     // ---- the author opens Upload: whose they are is asked first, and nothing is chosen for them ----

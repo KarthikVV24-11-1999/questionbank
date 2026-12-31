@@ -132,7 +132,7 @@ function NothingYet({ roles, signOut }: { readonly roles: readonly string[]; rea
 }
 
 const ROLES_WITHOUT_A_SCREEN: ReadonlyArray<readonly [string, string]> = [
-  ['curriculum_curator', 'the curator'],
+  ['curriculum_curator', 'the syllabus editor'],
   ['exam_owner', 'the exam owner'],
 ];
 

@@ -1,5 +1,5 @@
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
-import { AcceptedSchema, AnsweredSchema, InvitedSchema, MeSchema, PeopleSchema, type Me, type Person } from '@questionbank/contracts/staff-identity';
+import { AcceptedSchema, AnsweredSchema, ChangesSchema, InvitedSchema, MeSchema, PeopleSchema, type AccountChange, type Me, type Person } from '@questionbank/contracts/staff-identity';
 
 /**
  * What the Studio does with the session. It signs in through the routes the learner app signs in through, and the session is the same cookie: this code never sees a
@@ -22,6 +22,8 @@ export interface StaffApi {
   /** Chooses the first password with the code an invitation carried, and answers with the address it was for. */
   acceptInvitation(code: string, newPassword: string): Promise<{ readonly email: string }>;
   people(): Promise<readonly Person[]>;
+  /** Who gave or removed what, newest first. */
+  changes(): Promise<readonly AccountChange[]>;
   assign(email: string, role: string): Promise<void>;
   remove(email: string, role: string): Promise<void>;
   /** A subject a person writes or reviews in, given or taken away, behind the same password step as a role. */
@@ -87,6 +89,7 @@ export function createStaffApi(client: ApiClient): StaffApi {
     requestRecovery: (email) => post('/password/recovery', { email, from: 'studio' }),
     resetPassword: (token, newPassword) => post('/password/reset', { token, newPassword }),
     stepUp: (password) => post('/step-up', { password }),
+    changes: () => client.request({ path: '/v1/identity/people/changes', responseSchema: ChangesSchema }).then((answer) => answer.changes, (error: unknown) => Promise.reject(said(error))),
     people: () => client.request({ path: '/v1/identity/people', responseSchema: PeopleSchema }).then((answer) => answer.people, (error: unknown) => Promise.reject(said(error))),
     assign: (email, role) => post('/roles/assign', { email, role }),
     remove: (email, role) => post('/roles/remove', { email, role }),

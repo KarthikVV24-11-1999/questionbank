@@ -178,6 +178,22 @@ export interface PersonRow {
   readonly disabled: boolean;
   /** Added by an administrator and no password chosen yet. */
   readonly invited: boolean;
+  /** Whether the address has been shown to be theirs. */
+  readonly confirmed: boolean;
+  /** The last time they signed in; a session carried on from an earlier one does not count. */
+  readonly lastSignedInAt: string | null;
+}
+
+/** One line of what has been done to people's accounts, read from the audit log. An address is `null` where the account is gone. */
+export interface AccountChange {
+  readonly at: string;
+  readonly action: string;
+  /** The role or subject, where the change is of one. */
+  readonly value: string | null;
+  readonly by: string | null;
+  /** Done by the command an operator runs, and by no person. */
+  readonly bySystem: boolean;
+  readonly person: string | null;
 }
 
 export interface RoleStore {
@@ -189,6 +205,8 @@ export interface RoleStore {
   grantFirstAdmin(email: string, audit: AuditFor): Promise<FirstAdminOutcome>;
   /** Everyone who has an account, with the roles they hold, by address. For the administrator's page of people. */
   list(): Promise<readonly PersonRow[]>;
+  /** The latest changes made to accounts, newest first. */
+  recentChanges(limit: number): Promise<readonly AccountChange[]>;
 }
 
 export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered' | 'invitation';

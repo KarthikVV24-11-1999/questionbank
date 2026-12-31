@@ -3,7 +3,7 @@ import type { StoredCredential } from '../domain/password-hash.js';
 import type { OneTimeTokenPurpose } from '../domain/session-policy.js';
 import type { User } from '../domain/user.js';
 import { ROLES } from '../../../platform/auth/roles.js';
-import type { InvitationStore, AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
+import type { AccountChange, InvitationStore, AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
 
 /**
  * Identity's tables (M8-01). Every write that has to move together does so in one transaction: a credential that changes takes the user's sessions with it, a rotated
@@ -290,15 +290,35 @@ export class PostgresCredentialStore implements CredentialStore {
   }
 }
 
+/** What an administrator is shown as a change to an account. A sign-in or a password is the person's own, and is not. */
+const LISTED_CHANGES: readonly string[] = ['PersonInvited', 'RoleAssigned', 'RoleRemoved', 'SubjectAssigned', 'SubjectRemoved', 'FirstAdminGranted'];
+
 /** Held across the check for an administrator and the grant, so two operators running the bootstrap at once cannot both find none. */
 const FIRST_ADMIN_LOCK = 8_100_001;
 
 export class PostgresRoleStore implements RoleStore {
   async list(): Promise<readonly PersonRow[]> {
-    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null; invited: boolean }>(
-      `SELECT user_id, email, roles, subjects, disabled_at, NOT EXISTS (SELECT 1 FROM identity.credential c WHERE c.user_id = u.user_id) AS invited FROM identity.app_user u ORDER BY email_normalized`,
+    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null; email_verified_at: Date | null; invited: boolean; signed_in_at: Date | null }>(
+      `SELECT u.user_id, u.email, u.roles, u.subjects, u.disabled_at, u.email_verified_at,
+              NOT EXISTS (SELECT 1 FROM identity.credential c WHERE c.user_id = u.user_id) AS invited,
+              (SELECT max(s.created_at) FROM identity.session s WHERE s.user_id = u.user_id AND s.rotated_from IS NULL) AS signed_in_at
+         FROM identity.app_user u ORDER BY u.email_normalized`,
     );
-    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null, invited: row.invited }));
+    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null, invited: row.invited, confirmed: row.email_verified_at !== null, lastSignedInAt: row.signed_in_at?.toISOString() ?? null }));
+  }
+
+  async recentChanges(limit: number): Promise<readonly AccountChange[]> {
+    // the target of a change is a person, followed by a colon and the role or subject where it is of one
+    const { rows } = await this.pool.query<{ occurred_at: Date; action: string; target_id: string; principal_kind: string; by_email: string | null; person_email: string | null }>(
+      `SELECT a.occurred_at, a.action, a.target_id, a.principal_kind, actor.email AS by_email, person.email AS person_email
+         FROM platform.audit_record a
+         LEFT JOIN identity.app_user actor ON actor.user_id::text = a.principal_id
+         LEFT JOIN identity.app_user person ON person.user_id::text = split_part(a.target_id, ':', 1)
+        WHERE a.target_context = 'identity' AND a.action = ANY($1::text[])
+        ORDER BY a.occurred_at DESC, a.audit_record_id DESC LIMIT $2`,
+      [[...LISTED_CHANGES], limit],
+    );
+    return rows.map((row) => ({ at: row.occurred_at.toISOString(), action: row.action, value: row.target_id.split(':')[1] ?? null, by: row.by_email, bySystem: row.principal_kind === 'system', person: row.person_email }));
   }
 
   constructor(

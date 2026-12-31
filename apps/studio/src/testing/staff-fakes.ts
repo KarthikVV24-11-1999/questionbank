@@ -1,5 +1,5 @@
 import { ApiProblemError, type ApiClient, type RequestOptions } from '@questionbank/contracts/client';
-import type { Me, Person } from '@questionbank/contracts/staff-identity';
+import type { AccountChange, Me, Person } from '@questionbank/contracts/staff-identity';
 import { PasswordNeeded, type StaffApi } from '../session/staff-api.js';
 
 /** A problem the server could answer with, as the typed client throws it. */
@@ -22,10 +22,10 @@ export function clientAnswering(answer: (options: RequestOptions<unknown>) => un
 }
 
 export const ME = (roles: readonly string[], userId = 'u-me'): Me => ({ userId, roles: [...roles] });
-export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`, subjects: readonly string[] = []): Person => ({ userId, email, roles: [...roles], subjects: [...subjects], disabled: false, invited: false });
+export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`, subjects: readonly string[] = []): Person => ({ userId, email, roles: [...roles], subjects: [...subjects], disabled: false, invited: false, confirmed: true, lastSignedInAt: null });
 
 /** A `StaffApi` that holds its state in memory, for the screens. */
-export function memoryStaff(options: { me?: Me | null; people?: readonly Person[]; password?: string; needsStepUp?: boolean; mailDown?: boolean } = {}) {
+export function memoryStaff(options: { me?: Me | null; people?: readonly Person[]; password?: string; needsStepUp?: boolean; mailDown?: boolean; changes?: readonly AccountChange[] } = {}) {
   const calls: string[] = [];
   const state = { me: options.me === undefined ? null : options.me, people: [...(options.people ?? [])], steppedUp: options.needsStepUp !== true };
   const api: StaffApi = {
@@ -42,7 +42,7 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
       calls.push(`invite ${email} ${roles.join(',')} ${subjects.join(',')}`);
       if (!state.steppedUp) throw new PasswordNeeded();
       if (state.people.some((person) => person.email === email)) throw new Error('That address already has an account. Change their roles on their row instead.');
-      state.people = [...state.people, { ...PERSON(email, roles, `u-${email}`, subjects), invited: true }];
+      state.people = [...state.people, { ...PERSON(email, roles, `u-${email}`, subjects), invited: true, confirmed: false }];
       return { sent: options.mailDown !== true };
     },
     inviteAgain: async (userId) => {
@@ -60,6 +60,7 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
       state.steppedUp = true;
     },
     people: async () => (calls.push('people'), state.people),
+    changes: async () => (calls.push('changes'), options.changes ?? []),
     assign: async (email, role) => {
       calls.push(`assign ${email} ${role}`);
       if (!state.steppedUp) throw new PasswordNeeded();

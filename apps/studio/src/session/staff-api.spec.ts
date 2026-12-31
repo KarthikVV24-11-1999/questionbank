@@ -52,9 +52,10 @@ describe('the Studio\'s session calls', () => {
   });
 
   it('lists the people and changes roles on the identity routes', async () => {
-    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/people') ? { people: [{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false }] } : {}));
+    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/people') ? { people: [{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false, confirmed: true, lastSignedInAt: null }] } : {}));
     const api = createStaffApi(client);
-    expect(await api.people()).toEqual([{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false }]);
+    expect(await api.people()).toEqual([{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false, confirmed: true, lastSignedInAt: null }]);
+    await expect(createStaffApi(clientAnswering(() => ({ changes: [{ at: 'now', action: 'PersonInvited', value: null, by: null, bySystem: false, person: null }] })).client).changes()).resolves.toHaveLength(1);
     await api.assign('a@example.com', 'reviewer');
     await api.remove('a@example.com', 'author');
     expect(asked.map((call) => `${call.method ?? 'GET'} ${call.path}`)).toEqual(['GET /v1/identity/people', 'POST /v1/identity/roles/assign', 'POST /v1/identity/roles/remove']);

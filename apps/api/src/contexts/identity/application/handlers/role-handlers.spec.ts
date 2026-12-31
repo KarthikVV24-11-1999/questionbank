@@ -26,6 +26,7 @@ function rig(outcome: RoleChangeOutcome | FirstAdminOutcome = { status: 'changed
     grantFirstAdmin: async (email, audit) => (calls.push(email), writes(audit), outcome as FirstAdminOutcome),
     changeSubject: async (change) => (calls.push({ ...change, audit: undefined }), subjectWrites(change.audit), subjectOutcome),
     list: async () => [],
+    recentChanges: async () => [],
   };
   const deps = { roles, clock: { now: () => NOW } };
   return { calls, audits, assignSubject: new AssignSubjectHandler(deps), removeSubject: new RemoveSubjectHandler(deps), assign: new AssignRoleHandler(deps), remove: new RemoveRoleHandler(deps), bootstrap: new BootstrapFirstAdminHandler(deps) };

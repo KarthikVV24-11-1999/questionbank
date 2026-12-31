@@ -183,4 +183,33 @@ describe('adding a member of staff', () => {
     const outcome = await roles.change({ actorId: userId, email: boss.email, role: 'admin', operation: 'remove', audit: () => { throw new Error('nothing to record'); } });
     expect(outcome).toEqual({ status: 'last_admin' });
   });
+
+  it('shows each person whether they are confirmed and when they last signed in, and lists what was given, to administrators only', async () => {
+    const auth = await asBoss();
+    const email = address('listed');
+    await post('/invitations', { email, roles: ['author'], subjects: ['physics'] }, auth);
+    expect(await listed(auth, email)).toMatchObject({ confirmed: false, lastSignedInAt: null });
+    await accept(codeIn(email));
+    const before = Date.now();
+    const theirs = await bearer(email);
+    const person = (await listed(auth, email)) as unknown as { confirmed: boolean; lastSignedInAt: string };
+    expect(person.confirmed).toBe(true);
+    expect(new Date(person.lastSignedInAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
+    // a session carried on is not a sign-in
+    ahead = 3_600_000;
+    expect((await post('/session/rotate', {}, theirs)).status).toBe(200);
+    expect(((await listed(await asBoss(), email)) as unknown as { lastSignedInAt: string }).lastSignedInAt).toBe(person.lastSignedInAt);
+    ahead = 0;
+
+    const changes = await http().get('/v1/identity/people/changes').set('Authorization', await asBoss());
+    expect(changes.status).toBe(200);
+    const about = (changes.body.changes as { action: string; value: string | null; by: string | null; person: string | null; bySystem: boolean }[]).filter((change) => change.person === email);
+    expect(about.map((change) => [change.action, change.value, change.by]).sort()).toEqual([
+      ['PersonInvited', null, boss.email],
+      ['RoleAssigned', 'author', boss.email],
+      ['SubjectAssigned', 'physics', boss.email],
+    ]);
+    expect((changes.body.changes as { action: string; bySystem: boolean }[]).find((change) => change.action === 'FirstAdminGranted')?.bySystem).toBe(true);
+    expect((await http().get('/v1/identity/people/changes').set('Authorization', await bearer(email))).status).toBe(403);
+  });
 });

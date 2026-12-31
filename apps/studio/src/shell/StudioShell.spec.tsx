@@ -324,18 +324,31 @@ describe('what a person is offered', () => {
   });
 
   it('lists in the sidebar and the palette only what it is given, and puts the account where the page can see it', async () => {
-    renderShell({ destinations: visibleDestinations(['admin']), activeDestinationId: 'people', account: <button type="button">Sign out</button> });
+    renderShell({ destinations: visibleDestinations(['content_ops']), activeDestinationId: 'publish', account: <button type="button">Sign out</button> });
     const sidebar = screen.getByRole('navigation', { name: 'Studio sections' });
-    expect(within(sidebar).getAllByRole('button').map((button) => button.textContent)).toEqual(['People']);
+    expect(within(sidebar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Topics to write']);
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Content Health' })).toBeNull();
     await userEvent.keyboard('{Control>}k{/Control}');
     const palette = screen.getByRole('dialog', { name: 'Command palette' });
-    expect(within(palette).getAllByRole('button').map((button) => button.textContent)).toEqual(['People']);
+    expect(within(palette).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Topics to write']);
   });
 
   it('scans clean with only what is offered', async () => {
     const { container } = renderShell({ destinations: visibleDestinations(['author']), account: <button type="button">Sign out</button> });
     expect(await accessibilityViolations(container)).toEqual([]);
+  });
+});
+
+describe('a person with one place to be', () => {
+  it('is given no sidebar to choose it from, and the page keeps its name', () => {
+    const only = DESTINATIONS.filter((destination) => destination.id === 'people');
+    render(
+      <StudioShell viewportWidth={1280} activeDestinationId="people" onNavigate={() => undefined} destinations={only}>
+        <p>The page</p>
+      </StudioShell>,
+    );
+    expect(screen.queryByRole('navigation', { name: 'Studio sections' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toBeInTheDocument();
   });
 });

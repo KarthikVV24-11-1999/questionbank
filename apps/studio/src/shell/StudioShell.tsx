@@ -78,7 +78,9 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
 
   return (
     <ViewportGate width={props.viewportWidth}>
-      <div className="qb-studio-shell">
+      <div className={listed.length > 1 ? 'qb-studio-shell' : 'qb-studio-shell qb-studio-shell--one'}>
+        {/* with one place to be there is nothing to choose between, and the page has the width */}
+        {listed.length > 1 ? (
         <nav className="qb-studio-sidebar" aria-label="Studio sections">
           <ul>
             {listed.map((destination) => (
@@ -108,6 +110,7 @@ export function StudioShell(props: StudioShellProps): JSX.Element {
             ))}
           </ul>
         </nav>
+        ) : null}
 
         <main className="qb-studio-main">
           {props.account === undefined ? null : <div className="qb-studio-account">{props.account}</div>}

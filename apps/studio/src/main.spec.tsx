@@ -71,7 +71,7 @@ describe('main.tsx — the mounted tree', () => {
   });
 
   it('lands an administrator on People', async () => {
-    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'admin'] } }, '/v1/identity/people': { status: 200, body: { people: [] } } });
+    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'admin'] } }, '/v1/identity/people': { status: 200, body: { people: [] } }, '/v1/identity/people/changes': { status: 200, body: { changes: [] } } });
     window.history.replaceState(null, '', '/');
     const root = await mount();
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('People'));
@@ -79,7 +79,7 @@ describe('main.tsx — the mounted tree', () => {
   });
 
   it('tells a curator and an exam owner that their own screen is not built yet, in one sentence, with nothing to click but signing out', async () => {
-    for (const [role, said] of [['curriculum_curator', 'the curator'], ['exam_owner', 'the exam owner']] as const) {
+    for (const [role, said] of [['curriculum_curator', 'the syllabus editor'], ['exam_owner', 'the exam owner']] as const) {
       vi.resetModules();
       document.body.innerHTML = '';
       serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', role] } } });
@@ -103,11 +103,12 @@ describe('main.tsx — the mounted tree', () => {
   });
 
   it('shows an administrator the People page, and nobody else', async () => {
-    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'admin'] } }, '/v1/identity/people': { status: 200, body: { people: [] } } });
+    serverSaying({ '/v1/identity/me': { status: 200, body: { userId: 'u1', roles: ['learner', 'admin'] } }, '/v1/identity/people': { status: 200, body: { people: [] } }, '/v1/identity/people/changes': { status: 200, body: { changes: [] } } });
     window.history.replaceState(null, '', '/people');
     const root = await mount();
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('People'));
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['People']);
+    // People is the one place an administrator alone has to be, so there is nothing to choose it from
+    expect(root.querySelector('nav')).toBeNull();
   });
 
   it('says a path the person is not offered is not there, without showing it', async () => {

@@ -14,6 +14,10 @@ body {
   min-height: 100vh;
 }
 
+.qb-studio-shell--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .qb-studio-sidebar {
   padding: var(--qb-space-300) var(--qb-space-200);
   background: var(--qb-color-surface-raised);
@@ -541,4 +545,18 @@ input[type='checkbox'] {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* The page of people: an address may break, so that every column stays on a narrow laptop. */
+.qb-people th[scope='row'] {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.qb-people td {
+  vertical-align: top;
+}
+.qb-filters [aria-pressed='true'] {
+  border-color: var(--qb-color-accent);
+  color: var(--qb-color-accent);
+  font-weight: 600;
 }

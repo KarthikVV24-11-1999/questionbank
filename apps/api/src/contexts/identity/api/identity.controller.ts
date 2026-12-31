@@ -150,6 +150,12 @@ export class IdentityController {
     await this.run(response, headers, this.handlers.acceptInvitation, { token: field(body, 'token'), newPassword: field(body, 'newPassword') }, 200, 'anonymous', { route: 'reset', action: 'reset', subject: null }, ip);
   }
 
+  /** Admin only: who gave or removed what, and when. */
+  @Get('/v1/identity/people/changes')
+  async recentChanges(@Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.listRecentChanges, {}, 200, 'session', null, ip);
+  }
+
   @Post('/v1/identity/roles/assign')
   async assignRole(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
     await this.run(response, headers, this.handlers.assignRole, { email: field(body, 'email'), role: field(body, 'role') }, 200, 'session', null, ip);
