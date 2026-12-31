@@ -158,6 +158,19 @@ describe('onboarding never blocks (FR-STU-01)', () => {
     expect(screen.getByRole('link', { name: 'Skip for now' })).toBeInTheDocument();
   });
 
+  it('does not start a learner again when the profile read is refused, even with an answer kept on the device', async () => {
+    const profiles = new FakeProfileApi();
+    profiles.profile = chosenProfile();
+    profiles.refusedReads = true;
+    const drafts = new MemoryDrafts();
+    drafts.draft = { priorScore: null };
+    profiles.refuseNext = refusal(429, 'Too many requests.');
+    open({ profiles, drafts });
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t load this.');
+    expect(screen.queryByRole('form', { name: 'Your exam' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
   it('asks no question for payment', async () => {
     const { view } = open();
     await screen.findByRole('form', { name: 'Your exam' });

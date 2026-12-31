@@ -532,9 +532,20 @@ describe('loadConfig — what the authentication routes allow, and how much hash
   const EVENT_BATCHES_PER_LEARNER_PER_MINUTE = 3;
   const CLASSROOM_PER_MINUTE = {
     rateLimitLearning: CLASSROOM_LEARNERS * READS_PER_LEARNER_PER_MINUTE,
+    rateLimitProfile: CLASSROOM_LEARNERS * READS_PER_LEARNER_PER_MINUTE,
     rateLimitAttempts: CLASSROOM_LEARNERS * READS_PER_LEARNER_PER_MINUTE,
     rateLimitEvents: CLASSROOM_LEARNERS * EVENT_BATCHES_PER_LEARNER_PER_MINUTE,
   } as const;
+
+  // A learner going back and forth between Home, Practice and Where you stand: a screen every three seconds, each reading the profile once and Learning at most six times.
+  it('lets one learner move quickly between screens without being refused', () => {
+    const SCREENS_PER_MINUTE = 20;
+    const READS_PER_SCREEN = { rateLimitProfile: 1, rateLimitLearning: 6 } as const;
+    for (const key of Object.keys(READS_PER_SCREEN) as (keyof typeof READS_PER_SCREEN)[]) {
+      const burst = DEFAULT_ABUSE_LIMITS[key].subject!.tiers[0]!;
+      expect(burst.max / (burst.windowMs / 60_000), key).toBeGreaterThanOrEqual(SCREENS_PER_MINUTE * READS_PER_SCREEN[key]);
+    }
+  });
 
   it("holds a source's sustained tier to the classroom rate the entry states, and below what the burst tier would allow for an hour (DEC-M8-35)", () => {
     for (const key of Object.keys(CLASSROOM_PER_MINUTE) as (keyof typeof CLASSROOM_PER_MINUTE)[]) {

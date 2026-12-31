@@ -77,7 +77,7 @@ export function PracticeScreen({ boot, every, onOnline, onUpdateWanted, assessme
     reveal: (slotId: string) => assessment.checkSlot(attemptId, slotId),
     about: async (conceptIdentityIds: readonly string[]): Promise<string | null> => {
       if (conceptIdentityIds.length === 0) return null;
-      const exam = pinsOf(profiles === undefined ? null : await profiles.getProfile().catch(() => null));
+      const exam = pinsOf(profiles === undefined ? null : await profiles.getProfile());
       if (exam === null) return null;
       const names = await nameTopicsSoftly(learning, conceptIdentityIds.slice(0, NAMES_PER_REQUEST).map((conceptIdentityId) => ({ taxonomyVersionId: exam.taxonomyVersionId, conceptIdentityId })));
       const [only, ...more] = conceptIdentityIds;

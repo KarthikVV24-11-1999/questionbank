@@ -20,6 +20,8 @@ export interface WordsBoxProps {
   /** Said beside the box, when the page has something to say about it (a thing still missing). */
   readonly note?: string | undefined;
   readonly rows?: number;
+  /** What stands on the label's line, at its far end. */
+  readonly beside?: JSX.Element;
 }
 
 interface Insertion {
@@ -97,7 +99,14 @@ export function WordsBox(props: WordsBoxProps): JSX.Element {
   const noteId = `${id}-note`;
   return (
     <div className="qb-words">
-      <label htmlFor={id}>{label}</label>
+      {props.beside === undefined ? (
+        <label htmlFor={id}>{label}</label>
+      ) : (
+        <div className="qb-option-head">
+          <label htmlFor={id}>{label}</label>
+          {props.beside}
+        </div>
+      )}
       <textarea id={id} ref={area} rows={rows} value={value} aria-describedby={noteId} onFocus={() => (shared === null ? setOwn(true) : shared.setActive(id))} onChange={(event) => onChange(event.target.value)} />
       <div className="qb-toolbar-room">{toolbar ? <Toolbar label={label} onPick={insert} /> : null}</div>
       <div id={noteId}>

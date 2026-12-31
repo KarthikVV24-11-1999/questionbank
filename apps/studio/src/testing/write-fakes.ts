@@ -1,8 +1,8 @@
 import type { AuthoringItem, AuthoringMyQuestion, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 
-import type { Kept, Topic, WriteApi } from '../write/write-api.js';
-import { SolutionDisagrees, StaleSave } from '../write/write-api.js';
-import { toItemContent, toSolutionContent, solutionDisagrees, type WriteDraft } from '../write/write-model.js';
+import type { Kept, Topic, Unfinished, WriteApi } from '../write/write-api.js';
+import { StaleSave } from '../write/write-api.js';
+import { toItemContent, toSolutionContent, type WriteDraft } from '../write/write-model.js';
 
 export const TOPICS: readonly Topic[] = [
   { conceptIdentityId: 'c-mech', taxonomyVersionId: 'tv-1', name: 'Mechanics', path: 'Physics › Mechanics', subject: 'physics', exam: 'JEE' },
@@ -11,11 +11,29 @@ export const TOPICS: readonly Topic[] = [
 ];
 
 /** A `WriteApi` that holds its questions in memory, as the server does: written once, mended in place, sent and taken back. */
-export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: () => boolean; afterKeeping?: () => void; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
+export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: () => boolean; afterKeeping?: () => void; staleKeeping?: () => boolean; refuseSendingAs?: Error; items?: AuthoringMyQuestion[]; unfinished?: Unfinished[]; opened?: { item: AuthoringItem; solution: AuthoringSolutionForQuestion | null } } = {}) {
   const calls: string[] = [];
   const kept: WriteDraft[] = [];
   const mine: AuthoringMyQuestion[] = [...(options.items ?? [])];
+  const halves: Unfinished[] = [...(options.unfinished ?? [])];
   const api: WriteApi = {
+    keepUnfinished: async (draft) => {
+      if (options.failKeeping?.() === true) {
+        calls.push('keep failed');
+        throw new Error('The Studio could not reach the service. Check your connection; what you wrote is kept on this computer.');
+      }
+      calls.push('keep unfinished');
+      const at = halves.findIndex((one) => one.unfinishedId === draft.unfinishedId);
+      const half = { unfinishedId: draft.unfinishedId, itemId: draft.itemId, draft, updatedAt: '2026-01-01T00:00:00.000Z' };
+      if (at < 0) halves.push(half);
+      else halves[at] = half;
+    },
+    unfinished: async () => [...halves],
+    discardUnfinished: async (unfinishedId) => {
+      calls.push('discard unfinished');
+      const at = halves.findIndex((one) => one.unfinishedId === unfinishedId);
+      if (at >= 0) halves.splice(at, 1);
+    },
     topics: async () => (calls.push('topics'), options.topics ?? TOPICS),
     open: async (itemId) => {
       calls.push(`open ${itemId}`);
@@ -46,7 +64,6 @@ export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: 
     send: async (itemId) => {
       calls.push(`send ${itemId}`);
       if (options.refuseSendingAs !== undefined) throw options.refuseSendingAs;
-      if (kept.length > 0 && solutionDisagrees(kept[kept.length - 1] as WriteDraft)) throw new SolutionDisagrees();
     },
     withdraw: async (itemId) => {
       calls.push(`withdraw ${itemId}`);
@@ -67,7 +84,7 @@ export function memoryWrite(options: { topics?: readonly Topic[]; failKeeping?: 
     },
     mine: async () => (calls.push('mine'), [...mine]),
   };
-  return { api, calls, kept, mine };
+  return { api, calls, kept, mine, halves };
 }
 
 /** A storage that is not the browser's, so that a spec can look at what was kept on the computer and carry it to a second page. */

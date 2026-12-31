@@ -222,12 +222,12 @@ describe('the report screen (M7-59)', () => {
     expectNoDomainVocabulary(view.container);
   });
 
-  it('does not guess an exam when the profile cannot be read: it says to choose one, and still shows the report', async () => {
-    const profile = new FakeProfileApi();
-    profile.offline = true;
+  it('does not take a profile it could not read for a learner with no exam: it says so and offers to ask again', async () => {
+    const profile = Object.assign(new FakeProfileApi(), { profile: chosenProfile(), refusedReads: true });
     open({ profile });
-    expect((await screen.findAllByRole('note')).length).toBe(2);
-    expect(screen.getByRole('heading', { level: 3, name: 'Kinematics' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }).then((again) => ((profile.refusedReads = false), again)));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Kinematics' })).toBeInTheDocument();
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('shows a learner nothing in our vocabulary: findings, pace, the unknown list, a failure, and the screen while it loads', async () => {

@@ -2,7 +2,7 @@ import { ApiProblemError } from '@questionbank/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { clientAnswering } from '../testing/staff-fakes.js';
 import { serverQuestion, serverSolution } from '../testing/write-fakes.js';
-import { createWriteApi, said, SolutionDisagrees, StaleSave } from './write-api.js';
+import { createWriteApi, said, StaleSave } from './write-api.js';
 import { blankDraft, type WriteDraft } from './write-model.js';
 
 const problem = (status: number, reason?: string, detail = 'user 7f3a broke rule R-114') =>
@@ -42,8 +42,8 @@ describe('every refusal becomes a sentence that names no code, no rule and no pe
     expect(said(error).message).not.toMatch(/R-9|EQUATION_UNREADABLE/u);
   });
 
-  it('knows the one refusal the page shows beside the solution', () => {
-    expect(said(problem(422, 'SOLUTION_DISAGREES_WITH_KEY'))).toBeInstanceOf(SolutionDisagrees);
+  it('says in words that a solution gives another answer, where the server says so of one it was sent', () => {
+    expect(said(problem(422, 'SOLUTION_DISAGREES_WITH_KEY')).message).toMatch(/different final answer/u);
   });
 
   it.each([

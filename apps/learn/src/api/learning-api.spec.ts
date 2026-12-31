@@ -111,7 +111,7 @@ describe('the learner app\'s onboarding calls (M8-22)', () => {
       calls.push({ url, method: init?.method ?? 'GET', body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
       return new Response(JSON.stringify(respond), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
-    return { api: createProfileApi(createClient({ baseUrl: 'http://api.test', getToken: () => 'tok', fetchImpl, correlationId: () => 'corr' })), calls };
+    return { api: createProfileApi(createClient({ baseUrl: 'http://api.test', getToken: () => 'tok', fetchImpl, correlationId: () => 'corr' }), () => Promise.resolve()), calls };
   }
 
   it('reads the profile, changes it with a PATCH of exactly what changed, skips with a POST, and reads the two lists', async () => {
@@ -133,5 +133,39 @@ describe('the learner app\'s onboarding calls (M8-22)', () => {
 
   it('refuses a profile that is not the shape it reads', async () => {
     await expect(sent({ ...profile, onboarding: { next: 'payment', skipped: false, steps: [] } }).api.getProfile()).rejects.toThrow('schema validation');
+  });
+});
+
+describe('a profile read that is refused', () => {
+  const profile = { exam: null, currentClass: null, priorScore: null, scope: null, version: 1, onboarding: { steps: [], next: 'exam', skipped: false } };
+  const refused = (status: number, retryable: boolean) => ({ status, body: { type: 'https://questionbank.example/problems/refused', title: 'refused', status, detail: 'refused', code: status === 429 ? 'RateLimited' : 'Unavailable', retryable, correlationId: 'c' } });
+
+  function answering(...answers: ReadonlyArray<{ readonly status: number; readonly body: unknown }>) {
+    const waits: number[] = [];
+    let asked = 0;
+    const fetchImpl = (async () => {
+      const answer = answers[Math.min(asked, answers.length - 1)]!;
+      asked += 1;
+      return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': answer.status === 200 ? 'application/json' : 'application/problem+json' } });
+    }) as unknown as typeof fetch;
+    const api = createProfileApi(createClient({ baseUrl: 'http://api.test', getToken: () => 'tok', fetchImpl, correlationId: () => 'corr' }), async (ms) => void waits.push(ms), () => 0.5);
+    return { api, waits, asked: () => asked };
+  }
+
+  it('is asked once more after a wait when the refusal is one that passes', async () => {
+    for (const first of [refused(429, false), refused(503, true)]) {
+      const { api, waits, asked } = answering(first, { status: 200, body: profile });
+      expect(await api.getProfile()).toEqual(profile);
+      expect([asked(), waits]).toEqual([2, [2000]]);
+    }
+  });
+
+  it('is not asked a third time, and another refusal is not asked again at all', async () => {
+    const busy = answering(refused(429, false));
+    await expect(busy.api.getProfile()).rejects.toThrow();
+    expect(busy.asked()).toBe(2);
+    const broken = answering(refused(500, false));
+    await expect(broken.api.getProfile()).rejects.toThrow();
+    expect([broken.asked(), broken.waits]).toEqual([1, []]);
   });
 });

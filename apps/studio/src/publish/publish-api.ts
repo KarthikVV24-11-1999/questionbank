@@ -20,6 +20,12 @@ export interface Approved {
   readonly approvals: readonly Approval[];
 }
 
+/** The part of the syllabus a list is narrowed to: a subject, and the topics of one of its chapters. */
+export interface LiveWithin {
+  readonly subject?: string;
+  readonly topics?: readonly string[];
+}
+
 export interface PublishApi {
   /** The topics students need that have fewer than ten published questions, the emptiest first. */
   shortTopics(): Promise<readonly ShortTopic[]>;
@@ -29,7 +35,7 @@ export interface PublishApi {
   /** Throws `PasswordNeeded` when the password must be given again first. */
   publish(itemId: string, itemVersionId: string): Promise<void>;
   /** The questions students are given and those stopped, whose words hold `text`, a page at a time. */
-  live(text: string, offset: number): Promise<LiveQuestions>;
+  live(text: string, offset: number, within?: LiveWithin): Promise<LiveQuestions>;
   /** Stops showing a question to students, shows a stopped one again, or retires it for good. Each may throw `PasswordNeeded`. */
   stop(itemId: string, reason: string): Promise<void>;
   showAgain(itemId: string, reason: string): Promise<void>;
@@ -80,9 +86,9 @@ export function createPublishApi(client: ApiClient): PublishApi {
       (error: unknown) => Promise.reject(saidOfLive(error)),
     );
   return {
-    live: (text, offset) =>
+    live: (text, offset, within = {}) =>
       client
-        .request({ path: '/v1/authoring/questions/live', query: { ...(text === '' ? {} : { q: text }), offset: String(offset) }, responseSchema: AuthoringLiveQuestionsPageSchema })
+        .request({ path: '/v1/authoring/questions/live', query: { ...(text === '' ? {} : { q: text }), ...(within.subject === undefined ? {} : { subject: within.subject }), ...(within.topics === undefined ? {} : { topics: within.topics.join(',') }), offset: String(offset) }, responseSchema: AuthoringLiveQuestionsPageSchema })
         .catch((error: unknown) => Promise.reject(saidOfLive(error))),
     stop: (itemId, reason) => act(`/v1/authoring/items/${itemId}/suspension`, { justification: reason }),
     showAgain: (itemId, reason) => act(`/v1/authoring/items/${itemId}/reinstatement`, { justification: reason }),

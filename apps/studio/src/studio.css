@@ -51,6 +51,10 @@ body {
   max-width: 64rem;
   padding: var(--qb-space-300) var(--qb-space-400) var(--qb-space-400);
 }
+/* a page with a table, or one written on beside its preview, takes the width there is */
+.qb-studio-main:has(table, .qb-write) {
+  max-width: none;
+}
 .qb-studio-account {
   display: flex;
   justify-content: flex-end;
@@ -181,11 +185,73 @@ body {
   margin: 0;
 }
 
+/* ---- over the page, and behind a button ---- */
+
+.qb-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: var(--qb-space-300);
+  overflow: auto;
+  background: color-mix(in srgb, var(--qb-color-surface-raised) 80%, transparent);
+}
+.qb-dialog {
+  width: 100%;
+  max-width: 28rem;
+  border: 1px solid var(--qb-color-control-border);
+}
+.qb-more {
+  position: relative;
+}
+.qb-more summary {
+  list-style: none;
+}
+.qb-more ul {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  min-width: 15rem;
+  padding: var(--qb-space-050);
+  border: 1px solid var(--qb-color-control-border);
+  border-radius: var(--qb-radius-100);
+  background: var(--qb-color-surface-raised);
+}
+.qb-more li button {
+  width: 100%;
+  text-align: left;
+}
+.qb-more li + li {
+  margin-top: var(--qb-space-050);
+}
+.qb-grave {
+  color: var(--qb-color-feedback-error);
+}
+.qb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--qb-space-200);
+}
+.qb-filters input,
+.qb-filters select {
+  display: block;
+  min-height: var(--qb-target);
+  min-width: 14rem;
+  padding: var(--qb-space-100) 0.75rem;
+  border: 1px solid var(--qb-color-control-border);
+  border-radius: var(--qb-radius-100);
+  background: var(--qb-color-surface-raised);
+  color: inherit;
+  font: inherit;
+}
+
 /* ---- Write ---- */
 
 .qb-write {
   display: grid;
-  grid-template-columns: minmax(0, 44rem) minmax(16rem, 24rem);
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem);
   align-items: start;
   column-gap: var(--qb-space-400);
 }
@@ -228,8 +294,17 @@ body {
   align-items: center;
   gap: var(--qb-space-200);
 }
-.qb-option-head h3 {
-  margin: 0;
+.qb-option-head label {
+  margin-top: 0;
+}
+/* two options abreast where each still has a line worth reading */
+.qb-option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--qb-space-200);
+}
+.qb-write .qb-card {
+  padding: var(--qb-space-200);
 }
 .qb-phone {
   margin-top: var(--qb-space-100);

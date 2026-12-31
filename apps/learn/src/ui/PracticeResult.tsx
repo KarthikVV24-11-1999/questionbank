@@ -9,6 +9,7 @@ import { QuestionPane } from './QuestionPane.js';
 import type { PracticeLinks } from './practice-links.js';
 import { screenHref } from './screen-context.js';
 import { useAsk, useRemote } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 /**
  * The end of a practice run: how many were right, then each question with its topic and how it went, then the one thing to do next and a way to see where they stand.
@@ -85,6 +86,7 @@ export function PracticeResult({ result, slots, practice, times = new Map(), sti
         })}
       </ol>
       {review.status === 'loaded' ? <Next review={review.value} practice={practice} /> : null}
+      {review.status === 'failed' ? <Failed message={review.message} again={review.again} /> : null}
       <p className="qb-alone">
         <a href={screenHref({ map: true })}>See where you stand</a>
       </p>

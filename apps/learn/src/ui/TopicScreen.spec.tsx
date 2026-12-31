@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_ANALYTICS, type ScreenAnalytics } from '../analytics/emitter.js';
 import { analyticsRig, expectConforming } from '../testing/analytics-rig.js';
@@ -17,7 +18,7 @@ function open(configure: (learning: FakeLearningApi) => void, from = 0, analytic
   const assessment = new FakeApi({} as never, new Error('no key'));
   const profiles = Object.assign(new FakeProfileApi(), { profile: scopedProfile() });
   const view = render(<TopicScreen learning={learning} assessment={assessment} profiles={profiles} conceptIdentityId={concept(1)} from={from} context={{ lastAttemptId: null, pageKey: 'p', analytics }} onOpen={() => undefined} />);
-  return { learning, view, assessment };
+  return { learning, view, assessment, profiles };
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const serve = (total: number, standing?: Parameters<typeof evidence>[4]) => (l: FakeLearningApi) => l.evidenceOf.set(concept(1), (offset, limit) => evidence(1, total, offset, limit, standing));
@@ -129,5 +130,23 @@ describe('the answers behind a topic (M8-29, FR-STU-04 rule 1)', () => {
       await settle();
       expect(sent).toEqual([]);
     });
+  });
+});
+
+describe('a topic whose profile read is refused', () => {
+  it('says so and offers to ask again, and never says there is no exam', async () => {
+    const { profiles } = open((learning) => {
+      serve(3)(learning);
+    });
+    cleanup();
+    profiles.refusedReads = true;
+    const learning = new FakeLearningApi();
+    serve(3)(learning);
+    render(<TopicScreen learning={learning} assessment={new FakeApi({} as never, new Error('no key'))} profiles={profiles} conceptIdentityId={concept(1)} from={0} context={{ lastAttemptId: null, pageKey: 'p', analytics: NO_ANALYTICS }} onOpen={() => undefined} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t load this.');
+    expect(screen.queryByRole('note')).toBeNull();
+    profiles.refusedReads = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Practise this topic' })).toBeInTheDocument();
   });
 });

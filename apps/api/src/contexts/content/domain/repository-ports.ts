@@ -82,7 +82,7 @@ export interface ItemRepository {
   removeFromAuthorsList(itemId: string): Promise<Result<true, RepositoryError>>;
 
   /** The questions that are live for students or have been stopped, newest change first, those whose words hold `text`, a page at a time, with how many there are. */
-  findLive(criteria: { readonly text: string; readonly limit: number; readonly offset: number }): Promise<Result<{ readonly items: readonly Item[]; readonly total: number }, RepositoryError>>;
+  findLive(criteria: { readonly text: string; readonly limit: number; readonly offset: number; readonly subject?: string; readonly topics?: readonly string[] }): Promise<Result<{ readonly items: readonly Item[]; readonly total: number }, RepositoryError>>;
 
   /** The version students see, or `NotFound` when nothing is published. */
   findPublishedVersion(itemId: string): Promise<Result<ItemVersion, RepositoryError>>;

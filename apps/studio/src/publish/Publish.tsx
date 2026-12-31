@@ -166,7 +166,7 @@ export function Publish({ api, stepUp, topics: loadTopics, onWaiting }: PublishP
           saying={needing === 'ticked' ? 'To publish these questions, type your password once.' : 'To publish this question, type your password again.'}
           stepUp={stepUp}
           onDone={() => void (needing === 'ticked' ? publishTicked() : publish(needing))}
-          onProblem={setProblem}
+          onCancel={() => setNeeding(null)}
         />
       )}
       {failed !== null ? <p role="alert">{failed}</p> : null}

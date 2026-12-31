@@ -65,18 +65,20 @@ function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly my
 
   if (first === undefined) return <NothingYet roles={roles} signOut={signOut} />;
   const openQuestion = new URLSearchParams(search).get('question');
+  const openUnfinished = new URLSearchParams(search).get('unfinished');
+  const address = openQuestion ?? openUnfinished;
   // the page's own move of the address to a question it has just kept must not open the question afresh, which would take the cursor out of the box being typed in
-  const route = useRef<{ question: string | null; turn: number; kept: string | null }>({ question: openQuestion, turn: 0, kept: null });
-  if (route.current.question !== openQuestion) {
-    route.current = openQuestion !== null && openQuestion === route.current.kept ? { ...route.current, question: openQuestion } : { question: openQuestion, turn: route.current.turn + 1, kept: null };
+  const route = useRef<{ question: string | null; turn: number; kept: string | null }>({ question: address, turn: 0, kept: null });
+  if (route.current.question !== address) {
+    route.current = address !== null && address === route.current.kept ? { ...route.current, question: address } : { question: address, turn: route.current.turn + 1, kept: null };
   }
   const account = <SignOutButton signOut={signOut} />;
 
   return (
     <StudioShell viewportWidth={window.innerWidth} activeDestinationId={shown ?? ''} onNavigate={navigate} destinations={offered} counts={counts} account={account}>
-      {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
+      {shown === 'write' ? <Write key={route.current.turn} api={write} userId={myUserId} subjects={subjects} itemId={openQuestion} unfinishedId={openUnfinished} onKeptUnfinished={(id) => { route.current.kept = id; navigate('write', { search: `?unfinished=${encodeURIComponent(id)}`, replace: true }); }} onOpenMine={() => navigate('my-questions')} onKept={(itemId) => { route.current.kept = itemId; navigate('write', { search: `?question=${encodeURIComponent(itemId)}`, replace: true }); }} /> : null}
       {shown === 'upload' ? <Upload api={upload} topics={write.topics} userId={myUserId} subjects={subjects} onOpenMine={(batchId) => navigate('my-questions', { search: `?upload=${encodeURIComponent(batchId)}` })} /> : null}
-      {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onWrite={() => navigate('write')} /> : null}
+      {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onOpenUnfinished={(id) => navigate('write', { search: `?unfinished=${encodeURIComponent(id)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} onWaiting={(total) => setCount('review-queue', total)} {...(offered.some((destination) => destination.id === 'publish') ? { onPublish: () => navigate('publish') } : {})} /> : null}
       {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} onWaiting={(total) => setCount('publish', total)} /> : null}
       {shown === 'needed-topics' ? <NeededTopics shortTopics={publish.shortTopics} {...(offered.some((destination) => destination.id === 'write') ? { onWrite: () => navigate('write') } : {})} /> : null}

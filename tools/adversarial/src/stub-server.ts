@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { scopedProfile } from '../../../apps/learn/src/testing/profile-fakes.js';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -177,6 +178,8 @@ export class StubServer {
       if (status === 503) return this.#json(response, 503, { type: 'about:blank', title: 'Service Unavailable', status: 503 });
       return this.#json(response, 202, { results: sent.map((_, index) => ({ index, outcome: 'accepted' })) });
     }
+    // the screens that show a syllabus ask who is looking first, and a refused answer is not taken for "nobody has said"
+    if (method === 'GET' && path === '/v1/learning/profile') return this.#json(response, 200, scopedProfile());
     // the report screen's one required read (M7-59): a scored mock with one finding
     const reported = /^\/v1\/learning\/attempts\/([^/]+)\/report$/u.exec(path);
     if (method === 'GET' && reported !== null) {

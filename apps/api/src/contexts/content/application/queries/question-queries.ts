@@ -30,6 +30,9 @@ export interface ListLiveQuestions {
   /** Words the question holds; empty for all. */
   readonly q?: string;
   readonly offset?: number;
+  readonly subject?: string;
+  /** Only questions tagged with one of these. */
+  readonly topics?: readonly string[];
 }
 
 export interface LiveQuestionsPage {
@@ -225,7 +228,7 @@ export class ListLiveQuestionsHandler implements Handler<ListLiveQuestions, Live
     const permitted = authorize(this.policy, context);
     if (!permitted.ok) return err(permitted.error);
     const offset = query.offset ?? 0;
-    const found = await this.deps.items.findLive({ text: (query.q ?? '').trim(), limit: LIVE_PAGE, offset });
+    const found = await this.deps.items.findLive({ text: (query.q ?? '').trim(), limit: LIVE_PAGE, offset, ...(query.subject === undefined ? {} : { subject: query.subject }), ...(query.topics === undefined ? {} : { topics: query.topics }) });
     if (!found.ok) return err(fromContent(found.error));
     return ok({ questions: Object.freeze(found.value.items.map(toAuthoringItemView)), total: found.value.total, offset });
   }

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Inject, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { HandlerRegistry } from '../application/handler-registry.js';
 import {
@@ -44,6 +44,8 @@ import {
   updateItemDraftSchema,
   updateSolutionSchema,
   updateStimulusSchema,
+  unfinishedIdSchema,
+  unfinishedQuestionSchema,
 } from './dto/authoring-schemas.js';
 
 /**
@@ -190,8 +192,23 @@ export class AuthoringController {
   }
 
   @Get('/v1/authoring/questions/live')
-  async listLiveQuestions(@Query('q') q: string | undefined, @Query('offset') offset: string | undefined, @Headers() headers: Record<string, string>, @Res() response: Response) {
-    await runOperation(this.deps, response, headers, 'ListLiveQuestions', 200, liveQuestionsSchema, { ...(q === undefined ? {} : { q }), ...(offset === undefined ? {} : { offset }) });
+  async listLiveQuestions(@Query('q') q: string | undefined, @Query('offset') offset: string | undefined, @Query('subject') subject: string | undefined, @Query('topics') topics: string | undefined, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ListLiveQuestions', 200, liveQuestionsSchema, { ...(q === undefined ? {} : { q }), ...(offset === undefined ? {} : { offset }), ...(subject === undefined ? {} : { subject }), ...(topics === undefined ? {} : { topics }) });
+  }
+
+  @Get('/v1/authoring/unfinished-questions')
+  async listUnfinishedQuestions(@Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'ListUnfinishedQuestions', 200, emptySchema, {});
+  }
+
+  @Put('/v1/authoring/unfinished-questions/:unfinishedId')
+  async saveUnfinishedQuestion(@Param('unfinishedId') unfinishedId: string, @Body() body: Record<string, unknown>, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'SaveUnfinishedQuestion', 204, unfinishedQuestionSchema, { ...body, unfinishedId });
+  }
+
+  @Delete('/v1/authoring/unfinished-questions/:unfinishedId')
+  async discardUnfinishedQuestion(@Param('unfinishedId') unfinishedId: string, @Headers() headers: Record<string, string>, @Res() response: Response) {
+    await runOperation(this.deps, response, headers, 'DiscardUnfinishedQuestion', 204, unfinishedIdSchema, { unfinishedId });
   }
 
   @Post('/v1/authoring/questions/:itemId/removal')

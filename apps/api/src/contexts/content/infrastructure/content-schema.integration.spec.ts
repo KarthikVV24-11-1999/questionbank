@@ -66,6 +66,8 @@ const CONTENT_TABLES = [
   'solution_version',
   'stimulus',
   'stimulus_version',
+  // A writer's half-written page (DEC-M8-52): not an aggregate, and not in §4 for that reason.
+  'unfinished_question',
 ];
 
 /** Builds a minimal published-capable item and returns its identifiers. */

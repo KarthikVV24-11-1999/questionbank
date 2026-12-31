@@ -621,6 +621,8 @@ export const CORRECTNESS_BEARING_CONTENT_MODULES = [
   'src/contexts/content/infrastructure/outbox-emitter.ts',
   'src/contexts/content/infrastructure/render-validator.adapter.ts',
   'src/contexts/content/infrastructure/review-decision.repository.ts',
+  'src/contexts/content/application/handlers/unfinished-handlers.ts',
+  'src/contexts/content/infrastructure/unfinished.repository.ts',
   // M4-28. The shared transaction a decision, its candidate rows, the
   // assignment's transition and the item's lifecycle transition commit
   // through together — a gap here is the one-transaction guarantee silently

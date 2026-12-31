@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthoringItem, AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
 import { AuthoringItemContentSchema } from '@questionbank/contracts/content-schemas';
-import { blankDraft, draftFromServer, solutionDisagrees, solutionSays, toItemContent, toSolutionContent, whatIsMissing, type WriteDraft } from './write-model.js';
+import { blankDraft, draftFromServer, toItemContent, toSolutionContent, whatIsMissing, type WriteDraft } from './write-model.js';
 
 const text = (value: string): string => value;
 const whole = (): WriteDraft => ({
@@ -80,15 +80,11 @@ describe('what is sent to the server', () => {
     expect(toItemContent({ ...numeric, tolerance: '0.1', unit: 'm/s²' }).responseSpec).toMatchObject({ spec: { comparisonMode: 'ABSOLUTE_TOLERANCE', toleranceValue: '0.1', unit: { canonical: 'm/s²' } } });
   });
 
-  it('makes a solution that follows the answer marked right until it is told otherwise, and keeps the reasons only for the wrong options', () => {
+  it('makes a solution that gives the answer marked right, and keeps the reasons only for the wrong options', () => {
     const draft = whole();
-    expect(solutionSays(draft)).toBe('b');
     const content = toSolutionContent(draft);
     expect(content['finalAnswerAssertion']).toEqual({ kind: 'OPTION', optionId: 'b' });
     expect((content['distractorAnalyses'] as { optionId: string }[]).map((one) => one.optionId)).toEqual(['a', 'c', 'd']);
-    expect(solutionDisagrees(draft)).toBe(false);
-    const apart = { ...draft, solutionAnswer: 'c' };
-    expect([solutionDisagrees(apart), toSolutionContent(apart)['finalAnswerAssertion']]).toEqual([true, { kind: 'OPTION', optionId: 'c' }]);
   });
 });
 
@@ -121,14 +117,14 @@ describe('what comes back from the server', () => {
     const opened = draftFromServer(item(), solution('a'));
     expect(opened.kind).toBe('editable');
     if (opened.kind !== 'editable') return;
-    expect(opened.draft).toMatchObject({ itemId: 'i1', solutionId: 's1', topicId: 'c-mech', difficulty: 'challenging', source: 'licensed', licenceReference: 'CC BY 4.0', correctOptionId: 'a', solutionAnswer: null, subject: 'physics' });
+    expect(opened.draft).toMatchObject({ itemId: 'i1', solutionId: 's1', topicId: 'c-mech', difficulty: 'challenging', source: 'licensed', licenceReference: 'CC BY 4.0', correctOptionId: 'a', unfinishedId: null, subject: 'physics' });
     expect(opened.draft.options[1]?.misconception).toBe('Doubled it.');
     expect(opened.draft.steps).toHaveLength(1);
   });
 
-  it('keeps a solution that disagrees as one that disagrees, so that the page can say so beside it', () => {
+  it('takes the answer marked on the question over a different one in a solution kept earlier', () => {
     const opened = draftFromServer(item(), solution('b'));
-    expect(opened.kind === 'editable' && solutionDisagrees(opened.draft)).toBe(true);
+    expect(opened.kind === 'editable' && toSolutionContent(opened.draft)['finalAnswerAssertion']).toEqual({ kind: 'OPTION', optionId: 'a' });
   });
 
   it('says a question holding a picture, a list or a table cannot be edited here, rather than dropping what it cannot show', () => {

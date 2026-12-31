@@ -219,14 +219,18 @@ describe('the home screen (M7-57)', () => {
     expect(screen.queryByRole('link', { name: 'Tell us about your exam' })).toBeNull();
   });
 
-  it('is exactly as it was when the profile cannot be read: the invitation is never why a learner cannot get on', async () => {
-    const profiles = new FakeProfileApi();
-    profiles.offline = true;
+  it('says a profile it could not read, asks again when told to, and never takes it for a learner with no exam', async () => {
+    const profiles = chosen();
+    profiles.refusedReads = true;
     const learning = new FakeLearningApi();
     learning.plan = plan({ due: [scheduled(1)] });
     render(<HomeScreen learning={learning} assessment={server()} profiles={profiles} context={context()} onOpen={() => undefined} />);
-    expect(await screen.findByRole('heading', { name: 'Kinematics' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t load this.');
+    expect(screen.queryByRole('heading', { name: 'Choose your exam' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Tell us about your exam' })).toBeNull();
+    profiles.refusedReads = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Kinematics' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

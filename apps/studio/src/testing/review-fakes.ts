@@ -69,8 +69,8 @@ export function memoryPublish(options: { items?: AuthoringItem[]; needPassword?:
       calls.push(`sendBack ${itemId} ${reason} ${comment}`);
       items = items.filter((one) => one.itemId !== itemId);
     },
-    live: async (text, offset) => {
-      calls.push(`live ${text}|${offset}`);
+    live: async (text, offset, within) => {
+      calls.push(`live ${text}|${offset}${within?.subject === undefined ? '' : `|${within.subject}`}${within?.topics === undefined ? '' : `|${within.topics.join(' ')}`}`);
       const found = live.filter((one) => JSON.stringify(one.versions.at(-1)?.stem).includes(text));
       return { questions: found.slice(offset, offset + 20), total: found.length, offset };
     },

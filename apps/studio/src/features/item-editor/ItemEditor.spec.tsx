@@ -387,11 +387,10 @@ describe('distractor authoring prompts for the misconception (UX §10.1)', () =>
       'Doubled instead of squaring.',
     );
 
-    await waitFor(() => expect(saves.length).toBeGreaterThan(0));
-    const saved = saves[saves.length - 1] as SaveDraftInput;
-    expect(saved.misconceptions).toEqual([
-      { optionId: 'b', text: 'Doubled instead of squaring.' },
-    ]);
+    // a save can go out between two keystrokes where the machine is busy, so it is the last of them that is waited for, not the first
+    await waitFor(() =>
+      expect(saves.at(-1)?.misconceptions).toEqual([{ optionId: 'b', text: 'Doubled instead of squaring.' }]),
+    );
   });
 });
 

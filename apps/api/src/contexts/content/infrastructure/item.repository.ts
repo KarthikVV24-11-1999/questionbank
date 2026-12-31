@@ -663,19 +663,22 @@ export class PostgresItemRepository implements ItemRepository {
     }
   }
 
-  async findLive(criteria: { readonly text: string; readonly limit: number; readonly offset: number }): Promise<Result<{ readonly items: readonly Item[]; readonly total: number }, RepositoryError>> {
+  async findLive(criteria: { readonly text: string; readonly limit: number; readonly offset: number; readonly subject?: string; readonly topics?: readonly string[] }): Promise<Result<{ readonly items: readonly Item[]; readonly total: number }, RepositoryError>> {
     // what is typed is looked for as it is: a % or _ in it is that character, not a wildcard
     const like = `%${criteria.text.replace(/[\\%_]/gu, '\\$&')}%`;
     const from = `FROM content.item i JOIN content.item_version v ON v.item_version_id = i.current_published_version_id
-                  WHERE i.deleted_at IS NULL AND i.lifecycle_state IN ('published', 'suspended') AND v.stem_plain_text ILIKE $1`;
-    const counted = await this.#pool.query<{ total: string }>(`SELECT count(*) AS total ${from}`, [like]);
+                  WHERE i.deleted_at IS NULL AND i.lifecycle_state IN ('published', 'suspended') AND v.stem_plain_text ILIKE $1
+                    AND ($2::text IS NULL OR i.authoring_subject = $2)
+                    AND ($3::uuid[] IS NULL OR EXISTS (SELECT 1 FROM content.item_taxonomy_tag t WHERE t.item_version_id = v.item_version_id AND t.concept_identity_id = ANY($3::uuid[])))`;
+    const narrowed = [like, criteria.subject ?? null, criteria.topics === undefined ? null : [...criteria.topics]];
+    const counted = await this.#pool.query<{ total: string }>(`SELECT count(*) AS total ${from}`, narrowed);
     const items = await this.#pool.query<ItemRow>(
       `SELECT i.item_id, i.item_type, i.lifecycle_state, i.current_published_version_id,
               i.retirement_reason, i.replaced_by_item_id, i.aggregate_version, i.state_entered_at, i.authoring_subject
          ${from}
         ORDER BY i.state_entered_at DESC, i.item_id
-        LIMIT $2 OFFSET $3`,
-      [like, criteria.limit, criteria.offset],
+        LIMIT $4 OFFSET $5`,
+      [...narrowed, criteria.limit, criteria.offset],
     );
     const hydrated = await this.#hydrateAll(items.rows);
     return hydrated.ok ? ok({ items: hydrated.value, total: Number(counted.rows[0]?.total ?? 0) }) : hydrated;

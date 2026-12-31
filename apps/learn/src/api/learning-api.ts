@@ -1,3 +1,4 @@
+import { onceMore } from './while-refused.js';
 import type { ApiClient } from '@questionbank/contracts/client';
 import {
   diagnosticReportSchema,
@@ -65,9 +66,10 @@ export function createLearningApi(client: ApiClient): LearningApi {
   };
 }
 
-export function createProfileApi(client: ApiClient): ProfileApi {
+/** `pause` is the host's timer, as identity takes it: a profile read that is refused is asked once more before a screen is told. */
+export function createProfileApi(client: ApiClient, pause: (ms: number) => Promise<void>, random: () => number = Math.random): ProfileApi {
   return {
-    getProfile: () => client.request({ path: '/v1/learning/profile', responseSchema: learnerProfileSchema }),
+    getProfile: () => onceMore(() => client.request({ path: '/v1/learning/profile', responseSchema: learnerProfileSchema }), pause, random),
     updateProfile: (change) => client.request({ path: '/v1/learning/profile', method: 'PATCH', body: change, responseSchema: learnerProfileSchema }),
     skipOnboarding: () => client.request({ path: '/v1/learning/profile/skip', method: 'POST', responseSchema: learnerProfileSchema }),
     examChoices: () => client.request({ path: '/v1/learning/profile/exam-choices', responseSchema: examChoicesSchema }),

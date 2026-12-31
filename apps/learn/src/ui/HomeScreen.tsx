@@ -10,6 +10,7 @@ import { DiagnosticButton } from './DiagnosticButton.js';
 import { PractiseButton } from './PractiseButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 const WHY = {
   escalated: 'This topic keeps slipping, so more of the same will not fix it. Work on it directly.',
@@ -32,7 +33,7 @@ function weakestBecause(topic: Known | null): string {
 type Known = { readonly standing: StandingDto; readonly evidenceCount: number; readonly wrongCount: number };
 
 interface Home {
-  /** `null` where the profile could not be read: the invitation to say who you are is never why a learner cannot get on. */
+  /** `null` only where no profile was given to read. A read that was refused is a failure of the screen, never a learner with no exam. */
   readonly profile: LearnerProfileDto | null;
   readonly pins: ExamPins | null;
   readonly action: NextAction;
@@ -45,7 +46,7 @@ interface Home {
 
 /** The profile, then the one next action it makes possible (the taxonomy "weakest" is asked about is the profile's), then the name of the topic the action is about. */
 async function loadHome(learning: LearningApi, availability: AssessmentApi['getPracticeAvailability'], profiles: Pick<ProfileApi, 'getProfile'> | undefined, lastAttemptId: string | null): Promise<Home> {
-  const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
+  const profile = profiles === undefined ? null : await profiles.getProfile();
   const pins = pinsOf(profile);
   const action = await chooseNextAction({ learning, availability, taxonomyVersionId: pins?.taxonomyVersionId ?? null, lastAttemptId });
   const asked = [...(action.kind === 'practise' ? [{ taxonomyVersionId: action.taxonomyVersionId, conceptIdentityId: action.conceptIdentityId }] : []), ...(action.waiting === undefined ? [] : [action.waiting])];
@@ -145,7 +146,7 @@ export function HomeScreen({
 }: {
   readonly learning: LearningApi;
   readonly assessment: Pick<AssessmentApi, 'createPracticeAttempt' | 'createDiagnosticAttempt' | 'startAttempt' | 'getPracticeAvailability'>;
-  /** Where the learner's exam and the invitation to say who you are come from. Absent, or unreachable, and the screen is as it was. */
+  /** Where the learner's exam and the invitation to say who you are come from. Absent, and nothing about an exam is said. */
   readonly profiles?: Pick<ProfileApi, 'getProfile'>;
   readonly context: ScreenContext;
   readonly onOpen: (href: string) => void;
@@ -167,7 +168,7 @@ export function HomeScreen({
         </dl>
       ) : null}
       {home.status === 'loading' ? <p role="status">Looking at where you are…</p> : null}
-      {home.status === 'failed' ? <p role="alert">{home.message}</p> : null}
+      {home.status === 'failed' ? <Failed message={home.message} again={home.again} /> : null}
       {home.status === 'loaded' ? (
         <div className="qb-card">
           {home.value.action.waiting === undefined ? null : <p>{`${topicName(home.value.names, home.value.action.waiting.conceptIdentityId)} needs work too, and is waiting for more questions.`}</p>}

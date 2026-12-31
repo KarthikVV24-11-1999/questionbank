@@ -563,6 +563,14 @@ describe('getting rid of a question', () => {
     // what is typed is looked for as it stands: a percent sign is not "anything"
     expect((await live('?q=%25')).body).toMatchObject({ questions: [], total: 0 });
     expect((await live(`?offset=${found.body.total}`)).body.questions).toEqual([]);
+    // narrowed by subject and by the topics of a chapter
+    const tagged = (found.body.questions.find((question: { itemId: string }) => question.itemId === itemId) as { authoringSubject: string; versions: { taxonomyTags: { conceptIdentityId: string }[] }[] });
+    const topic = tagged.versions.at(-1)!.taxonomyTags[0]!.conceptIdentityId;
+    const ids = async (query: string) => ((await live(query)).body.questions as { itemId: string }[]).map((question) => question.itemId);
+    expect(await ids(`?subject=${tagged.authoringSubject}&topics=${topic},00000000-0000-4000-8000-000000000001`)).toContain(itemId);
+    expect(await ids('?topics=00000000-0000-4000-8000-000000000001')).toEqual([]);
+    expect(await ids(`?subject=${tagged.authoringSubject === 'biology' ? 'physics' : 'biology'}`)).not.toContain(itemId);
+    expect((await live('?topics=not-a-topic')).status).toBe(400);
     expect((await live('', staff.author)).status).toBe(403);
 
     const fresh = await http().post('/v1/identity/login').send({ email: staff.operator.email, password: PASSWORD });

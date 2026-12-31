@@ -5,10 +5,11 @@ import { accessibilityViolations } from '../testing/accessibility.js';
 import { REVIEWER_SAID, memoryWrite, myQuestion } from '../testing/write-fakes.js';
 import { parseQuestionText } from '@questionbank/question-text';
 import { MyQuestions, PAGE_SIZE } from './MyQuestions.js';
+import { blankDraft } from './write-model.js';
 
-const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void; upload?: string | null } = {}) => {
+const show = (items: Parameters<typeof memoryWrite>[0] = {}, handlers: { onOpen?: (id: string) => void; onWrite?: () => void; upload?: string | null; onOpenUnfinished?: (id: string) => void } = {}) => {
   const fake = memoryWrite(items);
-  const view = render(<MyQuestions api={fake.api} userId="u-1" upload={handlers.upload ?? null} onOpen={handlers.onOpen ?? (() => undefined)} onWrite={handlers.onWrite ?? (() => undefined)} />);
+  const view = render(<MyQuestions api={fake.api} userId="u-1" upload={handlers.upload ?? null} onOpen={handlers.onOpen ?? (() => undefined)} onWrite={handlers.onWrite ?? (() => undefined)} onOpenUnfinished={handlers.onOpenUnfinished ?? (() => undefined)} />);
   return { ...fake, view };
 };
 
@@ -88,7 +89,7 @@ describe('the list of a teacher\'s own questions', () => {
     fake.api.mine = async () => {
       throw new Error('The Studio could not reach the service.');
     };
-    render(<MyQuestions api={fake.api} userId="u-1" onOpen={() => undefined} onWrite={() => undefined} />);
+    render(<MyQuestions api={fake.api} userId="u-1" onOpen={() => undefined} onWrite={() => undefined} onOpenUnfinished={() => undefined} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('could not reach');
   });
 
@@ -141,7 +142,7 @@ describe('the list of a teacher\'s own questions', () => {
       const user = userEvent.setup();
       const fake = memoryWrite({ items: [fromUpload('draft', 'a1', 'Ready one', 'batch-1'), fromUpload('draft', 'a2', 'Not ready one', 'batch-1'), fromUpload('in_review', 'a3', 'Already sent', 'batch-1'), fromUpload('draft', 'b1', 'Another file', 'batch-2')] });
       const api = { ...fake.api, send: async (itemId: string) => (fake.calls.push(`send ${itemId}`), itemId === 'a2' ? Promise.reject(new Error('The question needs its worked solution before it can be sent.')) : undefined) };
-      render(<MyQuestions api={api} userId="u-1" upload="batch-1" onOpen={() => undefined} onWrite={() => undefined} />);
+      render(<MyQuestions api={api} userId="u-1" upload="batch-1" onOpen={() => undefined} onWrite={() => undefined} onOpenUnfinished={() => undefined} />);
       await user.click(await screen.findByRole('button', { name: 'Send all for review (2)' }));
       expect(await screen.findByText(/1 sent for review\. 1 not ready: Not ready one — The question needs its worked solution/u)).toBeInTheDocument();
       expect(fake.calls.filter((one) => one.startsWith('send'))).toEqual(['send a1', 'send a2']);
@@ -231,5 +232,25 @@ describe('the table of questions', () => {
     const choice = await screen.findByLabelText('Which questions');
     const named = within(choice).getAllByRole('option').map((one) => one.textContent ?? '');
     expect(named.slice(2)).toEqual([expect.stringMatching(/^week-one\.xlsx, 30 Dec.*\(1 question\)$/u), expect.stringMatching(/^week-two\.xlsx, 30 Dec.*\(1 question\)$/u)]);
+  });
+});
+
+describe('questions not yet finished', () => {
+  const half = (unfinishedId: string, stem: string, itemId: string | null = null) => ({ unfinishedId, itemId, draft: { ...blankDraft('physics'), unfinishedId, stem }, updatedAt: '2026-01-01T00:00:00.000Z' });
+
+  it('are listed apart, opened again, and deleted only after a second press; a change to a listed question is not listed twice', async () => {
+    const user = userEvent.setup();
+    const onOpenUnfinished = vi.fn();
+    const { halves } = show({ unfinished: [half('h-1', 'Half a question'), half('h-2', 'A change', 'q1')] }, { onOpenUnfinished });
+    const list = await screen.findByRole('region', { name: 'Not finished' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText('You have not written a question yet.')).toBeNull();
+    await user.click(within(list).getByRole('button', { name: 'Keep writing: Half a question' }));
+    expect(onOpenUnfinished).toHaveBeenCalledWith('h-1');
+    await user.click(within(list).getByRole('button', { name: 'Delete: Half a question' }));
+    expect(halves).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Delete it' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Not finished' })).toBeNull());
+    expect(halves.map((one) => one.unfinishedId)).toEqual(['h-2']);
   });
 });

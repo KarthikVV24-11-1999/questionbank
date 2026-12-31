@@ -261,3 +261,20 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     this.#keys.add(key);
   }
 }
+
+/** A half-written question as its author left it: the page's own fields, which nothing but the page reads. */
+export interface UnfinishedQuestion {
+  readonly unfinishedId: string;
+  readonly authorId: string;
+  /** The question it is a change to; absent for one not yet in the account as a question. */
+  readonly itemId?: string;
+  readonly draft: Readonly<Record<string, unknown>>;
+  readonly updatedAt: Date;
+}
+
+export interface UnfinishedQuestions {
+  /** False where the id is another author's. */
+  save(question: UnfinishedQuestion): Promise<boolean>;
+  list(authorId: string): Promise<readonly UnfinishedQuestion[]>;
+  discard(unfinishedId: string, authorId: string): Promise<void>;
+}

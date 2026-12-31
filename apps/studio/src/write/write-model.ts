@@ -26,6 +26,8 @@ export interface WriteDraft {
   /** Absent until the server has kept the question. */
   readonly itemId: string | null;
   readonly solutionId: string | null;
+  /** The half-written copy the account holds, while there is one; see `WriteApi.keepUnfinished`. */
+  readonly unfinishedId: string | null;
   readonly subject: string;
   readonly topicId: string;
   readonly taxonomyVersionId: string;
@@ -40,8 +42,6 @@ export interface WriteDraft {
   readonly tolerance: string;
   readonly unit: string;
   readonly steps: readonly StepDraft[];
-  /** What the solution says the answer is. Absent until the teacher says something different from the answer marked right: until then the solution follows it. */
-  readonly solutionAnswer: string | null;
   /** Never preselected. */
   readonly source: Source | null;
   readonly licenceReference: string;
@@ -58,6 +58,7 @@ export function blankDraft(subject = ''): WriteDraft {
   return {
     itemId: null,
     solutionId: null,
+    unfinishedId: null,
     subject,
     topicId: '',
     taxonomyVersionId: '',
@@ -71,22 +72,10 @@ export function blankDraft(subject = ''): WriteDraft {
     tolerance: '',
     unit: '',
     steps: [{ stepId: nextStepId(), body: '' }],
-    solutionAnswer: null,
     source: null,
     licenceReference: '',
     credit: '',
   };
-}
-
-/** What the solution says the answer is: what the teacher said it is, or else the answer marked right. */
-export function solutionSays(draft: WriteDraft): string {
-  if (draft.solutionAnswer !== null) return draft.solutionAnswer;
-  return draft.kind === 'NUMERIC' ? draft.expectedValue : (draft.correctOptionId ?? '');
-}
-export function solutionDisagrees(draft: WriteDraft): boolean {
-  const key = draft.kind === 'NUMERIC' ? draft.expectedValue.trim() : (draft.correctOptionId ?? '');
-  const said = solutionSays(draft).trim();
-  return key.length > 0 && said.length > 0 && said !== key;
 }
 
 /** A thing still to do, in the words a teacher would use, and the field it belongs beside. */
@@ -139,7 +128,7 @@ export function whatIsMissing(draft: WriteDraft, subjectsToChooseFrom: number): 
   return missing;
 }
 
-/** The sentence beside the solution when it says one thing and the question marks another. */
+/** What the server says of a solution whose answer is not the one marked: the page always sends the marked one, so this is read only of an uploaded file. */
 export const DISAGREEMENT = 'The solution gives a different final answer from the one marked right. Change one so that they agree.';
 
 /* ---- to the server ---- */
@@ -192,7 +181,8 @@ export function toItemContent(draft: WriteDraft): Content {
 const paragraph = (text: string, descriptions: WriteDraft['descriptions']): Body => parseQuestionText(text, descriptions);
 
 export function toSolutionContent(draft: WriteDraft): Record<string, unknown> {
-  const said = solutionSays(draft).trim();
+  // the solution's answer is the one marked: it is asked once
+  const said = draft.kind === 'NUMERIC' ? draft.expectedValue.trim() : (draft.correctOptionId ?? '');
   const finalAnswerAssertion: AuthoringFinalAnswer = draft.kind === 'SINGLE_CORRECT_MCQ' ? { kind: 'OPTION', optionId: said } : { kind: 'NUMERIC', value: said, ...(draft.unit.trim().length > 0 ? { unit: draft.unit.trim() } : {}) };
   const analyses = draft.kind === 'SINGLE_CORRECT_MCQ' ? draft.options.filter((option) => option.optionId !== draft.correctOptionId && option.misconception.trim().length > 0).map((option) => ({ optionId: option.optionId, misconception: paragraph(option.misconception.trim(), draft.descriptions) })) : [];
   return {
@@ -236,9 +226,6 @@ export function draftFromServer(item: AuthoringItem, solution: AuthoringSolution
   const tag = version.taxonomyTags.find((one) => one.isPrimary) ?? version.taxonomyTags[0];
   const numeric = spec.spec;
   const blank = blankDraft(item.authoringSubject ?? '');
-  const key = version.itemType === 'NUMERIC' ? (numeric?.expectedValue ?? '') : (spec.correctOptionId ?? '');
-  const assertion = solution?.content.finalAnswerAssertion;
-  const said = assertion === undefined ? null : version.itemType === 'NUMERIC' ? (assertion.value ?? '') : (assertion.optionId ?? '');
   return {
     kind: 'editable',
     draft: {
@@ -257,7 +244,6 @@ export function draftFromServer(item: AuthoringItem, solution: AuthoringSolution
       tolerance: numeric?.toleranceValue ?? '',
       unit: numeric?.unit?.canonical ?? '',
       steps: steps.length > 0 ? steps : blank.steps,
-      solutionAnswer: said === null || said === key ? null : said,
       source: version.provenance.sourceType === 'licensed' ? 'licensed' : version.provenance.sourceType === 'original' ? 'own' : null,
       licenceReference: version.licensing.licenseRef ?? '',
       credit: version.licensing.attribution ?? '',

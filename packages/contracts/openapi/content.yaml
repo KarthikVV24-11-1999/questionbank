@@ -44,6 +44,8 @@ x-authoring-routes:
   - /v1/authoring/questions/approved
   - /v1/authoring/questions/live
   - /v1/authoring/questions/{itemId}/removal
+  - /v1/authoring/unfinished-questions
+  - /v1/authoring/unfinished-questions/{unfinishedId}
   - /v1/authoring/questions/{itemId}/review-submission
   - /v1/authoring/questions/{itemId}/review-decisions
   - /v1/authoring/questions/{itemId}/publication
@@ -463,12 +465,62 @@ paths:
         - { $ref: '#/components/parameters/CorrelationId' }
         - { name: q, in: query, required: false, schema: { type: string, maxLength: 200 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: subject, in: query, required: false, schema: { type: string, enum: [physics, chemistry, mathematics, biology] } }
+        - { name: topics, in: query, required: false, schema: { type: string, maxLength: 4000 }, description: 'Concept identity ids separated by commas, at most 100.' }
       responses:
         '200':
           description: One page, newest change first, with how many there are.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthoringLiveQuestionsPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/unfinished-questions:
+    get:
+      operationId: listUnfinishedQuestions
+      x-handler: ListUnfinishedQuestions
+      summary: The half-written questions the person signed in has kept, newest first
+      tags: [authoring]
+      parameters: [{ $ref: '#/components/parameters/CorrelationId' }]
+      responses:
+        '200':
+          description: The unfinished questions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthoringUnfinishedQuestionsPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/unfinished-questions/{unfinishedId}:
+    put:
+      operationId: saveUnfinishedQuestion
+      x-handler: SaveUnfinishedQuestion
+      summary: Keep a half-written question for the person writing it
+      tags: [authoring]
+      parameters:
+        - { $ref: '#/components/parameters/UnfinishedId' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthoringSaveUnfinishedRequest' }
+      responses:
+        '204':
+          description: Kept.
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: discardUnfinishedQuestion
+      x-handler: DiscardUnfinishedQuestion
+      summary: Throw a half-written question away
+      tags: [authoring]
+      parameters:
+        - { $ref: '#/components/parameters/UnfinishedId' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '204':
+          description: It is gone.
         '403': { $ref: '#/components/responses/Problem' }
 
   /v1/authoring/questions/{itemId}/removal:
@@ -1222,6 +1274,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    UnfinishedId:
+      name: unfinishedId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ItemVersionId:
       name: itemVersionId
       in: path
@@ -1556,6 +1613,31 @@ components:
       properties:
         question: { $ref: '#/components/schemas/AuthoringItem' }
         latestComment: { $ref: '#/components/schemas/AuthoringReviewerComment' }
+
+    AuthoringSaveUnfinishedRequest:
+      type: object
+      additionalProperties: false
+      required: [draft]
+      properties:
+        itemId: { type: string, format: uuid }
+        draft: { type: object }
+
+    AuthoringUnfinishedQuestion:
+      type: object
+      additionalProperties: false
+      required: [unfinishedId, draft, updatedAt]
+      properties:
+        unfinishedId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        draft: { type: object }
+        updatedAt: { type: string }
+
+    AuthoringUnfinishedQuestionsPage:
+      type: object
+      additionalProperties: false
+      required: [questions]
+      properties:
+        questions: { type: array, items: { $ref: '#/components/schemas/AuthoringUnfinishedQuestion' } }
 
     AuthoringMyQuestionsPage:
       type: object

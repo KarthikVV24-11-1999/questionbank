@@ -8,16 +8,21 @@ export type Remote<T> = { readonly status: 'loading' } | { readonly status: 'fai
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong.');
 
-/** Runs `load` once, when the screen opens. A different screen is a different mount, and asks again. */
-export function useRemote<T>(load: () => Promise<T>): Remote<T> {
+/** Runs `load` when the screen opens, and again only when the person asks after it failed. A different screen is a different mount, and asks again. */
+export function useRemote<T>(load: () => Promise<T>): Remote<T> & { readonly again: () => void } {
   const [remote, setRemote] = useState<Remote<T>>({ status: 'loading' });
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     load().then(
       (value) => setRemote({ status: 'loaded', value }),
       (error: unknown) => setRemote({ status: 'failed', message: messageOf(error) }),
     );
-  }, []);
-  return remote;
+  }, [asked]);
+  const again = (): void => {
+    setRemote({ status: 'loading' });
+    setAsked((times) => times + 1);
+  };
+  return { ...remote, again };
 }
 
 /**

@@ -51,6 +51,8 @@ export class FakeProfileApi implements ProfileApi {
   options: ScopeOptionsDto = SCOPE_OPTIONS;
   /** Every call fails as a dropped connection does. */
   offline = false;
+  /** Every read of the profile is refused, as too many requests are. */
+  refusedReads = false;
   /** The next update is refused with this problem. */
   refuseNext: ApiProblemError | null = null;
 
@@ -60,6 +62,7 @@ export class FakeProfileApi implements ProfileApi {
   async getProfile(): Promise<LearnerProfileDto> {
     this.calls.push('getProfile');
     this.#check();
+    if (this.refusedReads) throw refusal(429, 'Too many requests. Try again later.');
     return this.profile;
   }
   async updateProfile(change: ProfileChange): Promise<LearnerProfileDto> {

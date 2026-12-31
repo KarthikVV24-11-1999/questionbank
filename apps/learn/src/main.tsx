@@ -62,7 +62,8 @@ const waitFor = (fn: () => void, ms: number): (() => void) => {
   const handle = window.setTimeout(fn, ms);
   return () => window.clearTimeout(handle);
 };
-const identity = createIdentityApi(client, (ms) => new Promise<void>((resolve) => void waitFor(resolve, ms)));
+const pause = (ms: number): Promise<void> => new Promise<void>((resolve) => void waitFor(resolve, ms));
+const identity = createIdentityApi(client, pause);
 /** The link in a message carries its code after `#`; it is taken from the address at once, so it is not left in the history or the page. */
 const messageLink = messageLinkOf(window.location.hash);
 if (messageLink !== null) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
@@ -71,7 +72,7 @@ const authScreen: AuthScreen | null = authParam === 'signin' || authParam === 'r
 const authFlags: AuthFlags = { changed: params.get('changed') === '1', again: params.get('again') === '1', asked: params.get('asked') === '1' };
 const api = createAssessmentApi(client);
 const learning = createLearningApi(client);
-const profiles = createProfileApi(client);
+const profiles = createProfileApi(client, pause);
 /** What the learner has said in onboarding and the server has not heard, on the same disk as the response log. A browser that will not give one keeps nothing, and the screen says so by failing to save. */
 const drafts = await openDraftStore(window.indexedDB).catch(() => NO_DRAFTS);
 /**

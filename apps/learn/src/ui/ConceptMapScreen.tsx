@@ -8,6 +8,7 @@ import { screenHref, type ScreenContext } from './screen-context.js';
 import { STATE_WORDS, standingKind, standingLine } from './standing-words.js';
 import { inPaperOrder } from './subjects.js';
 import { useRemote } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 /**
  * Where the learner stands (M8-29, FR-STU-04), and the chapters they may practise. **Where you stand** answers how they are doing and what to do next: for each subject, how much of it they have started and
@@ -110,7 +111,9 @@ function SubjectLine({ subject }: { readonly subject: Subject }): JSX.Element {
 
 function SubjectStanding({ subject, current, practising }: { readonly subject: Subject; readonly current: boolean; readonly practising: Practising }): JSX.Element {
   const answered = new Set(subject.answered.map((topic) => topic.conceptIdentityId));
-  const early = subject.answered.filter((topic) => topic.standing.kind !== 'asserted');
+  // with too few answers to say how a topic stands, the ones that have gone worst so far are still the ones to look at first
+  const shareWrong = (topic: MappedConceptDto): number => (topic.evidenceCount === 0 ? 0 : topic.wrongCount / topic.evidenceCount);
+  const early = subject.answered.filter((topic) => topic.standing.kind !== 'asserted').sort((a, b) => shareWrong(b) - shareWrong(a) || b.wrongCount - a.wrongCount);
   const untouched = subject.chapters.filter((chapter) => !chapter.conceptIdentityIds.some((id) => answered.has(id)));
   const rows = (topics: readonly MappedConceptDto[]): JSX.Element => (
     <ul className="qb-topics">
@@ -210,7 +213,7 @@ export function ConceptMapScreen({
   readonly subject?: string | null;
 }): JSX.Element {
   const loaded = useRemote(async () => {
-    const [map, profile] = await Promise.all([learning.getConceptMap(), profiles.getProfile().catch(() => null)]);
+    const [map, profile] = await Promise.all([learning.getConceptMap(), profiles.getProfile()]);
     return { map, exam: pinsOf(profile) };
   });
   // `concept_map.viewed`: the whole map was shown. Only a stated standing is a weak or a strong topic; one that is too early to say is neither.
@@ -225,7 +228,7 @@ export function ConceptMapScreen({
       {loaded.status === 'loading' ? <p role="status">Opening your progress…</p> : null}
       {loaded.status === 'failed' ? (
         <>
-          <p role="alert">{loaded.message}</p>
+          <Failed message={loaded.message} again={loaded.again} />
           <p>
             <a href={screenHref({ onboarding: 'exam' })}>Check which exam you have chosen</a>
           </p>

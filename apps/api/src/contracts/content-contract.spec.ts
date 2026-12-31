@@ -171,11 +171,15 @@ const HANDLER_POLICIES = {
   ListMyQuestions: LIST_MY_QUESTIONS_POLICY,
   ListApprovedForPublication: LIST_APPROVED_FOR_PUBLICATION_POLICY,
   ListLiveQuestions: LIST_LIVE_QUESTIONS_POLICY,
+  SaveUnfinishedQuestion: SAVE_UNFINISHED_POLICY,
+  ListUnfinishedQuestions: LIST_UNFINISHED_POLICY,
+  DiscardUnfinishedQuestion: DISCARD_UNFINISHED_POLICY,
   GetDuplicateCandidates: GET_DUPLICATE_CANDIDATES_POLICY,
   GetQueueHealth: GET_QUEUE_HEALTH_POLICY,
   GetReviewerThroughput: GET_REVIEWER_THROUGHPUT_POLICY,
 } as const;
 
+import { DISCARD_UNFINISHED_POLICY, LIST_UNFINISHED_POLICY, SAVE_UNFINISHED_POLICY } from '../contexts/content/application/handlers/unfinished-handlers.js';
 import { DECIDE_ON_QUESTION_POLICY, PUBLISH_QUESTION_POLICY, SUBMIT_QUESTION_FOR_REVIEW_POLICY } from '../contexts/content/application/handlers/question-handlers.js';
 import { GET_SOLUTION_FOR_QUESTION_POLICY, LIST_APPROVED_FOR_PUBLICATION_POLICY, LIST_LIVE_QUESTIONS_POLICY, LIST_MY_QUESTIONS_POLICY } from '../contexts/content/application/queries/question-queries.js';
 

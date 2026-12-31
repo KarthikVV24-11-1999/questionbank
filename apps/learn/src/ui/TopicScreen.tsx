@@ -8,6 +8,7 @@ import { PractiseButton } from './PractiseButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { standingKind, standingLine } from './standing-words.js';
 import { useRemote } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 /** How many answers a page shows. The server takes up to a hundred; a phone shows fewer. */
 export const ANSWERS_PER_PAGE = 20;
@@ -34,7 +35,7 @@ export function TopicScreen({
   readonly onOpen: (href: string) => void;
 }): JSX.Element {
   const loaded = useRemote(async () => {
-    const [view, profile] = await Promise.all([learning.getConceptEvidence(conceptIdentityId, { limit: ANSWERS_PER_PAGE, offset: from }), profiles.getProfile().catch(() => null)]);
+    const [view, profile] = await Promise.all([learning.getConceptEvidence(conceptIdentityId, { limit: ANSWERS_PER_PAGE, offset: from }), profiles.getProfile()]);
     return { view, exam: pinsOf(profile) };
   });
   // `concept_map.viewed`, as a drill-down: the one topic's standing is counted the way the map counts it, so a tentative one is neither weak nor strong
@@ -53,7 +54,7 @@ export function TopicScreen({
     <main aria-label="Topic" className="qb-page">
       {view === null ? <h1>Your answers</h1> : <h1>{view.concept.name}</h1>}
       {loaded.status === 'loading' ? <p role="status">Opening your answers…</p> : null}
-      {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
+      {loaded.status === 'failed' ? <Failed message={loaded.message} again={loaded.again} /> : null}
       {view === null ? null : (
         <>
           {view.concept.path.length === 0 ? null : <p aria-label="Where it sits in the syllabus">{view.concept.path.join(SEPARATOR)}</p>}

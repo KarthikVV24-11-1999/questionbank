@@ -3,6 +3,8 @@ import { ROLES } from '../../../platform/auth/roles.js';
 import type { DynamicModule } from '@nestjs/common';
 import type { Handler } from '../application/handler-registry.js';
 import { DecideOnQuestionHandler, PublishQuestionHandler, SubmitQuestionForReviewHandler } from '../application/handlers/question-handlers.js';
+import { DiscardUnfinishedQuestionHandler, ListUnfinishedQuestionsHandler, SaveUnfinishedQuestionHandler } from '../application/handlers/unfinished-handlers.js';
+import { PostgresUnfinishedQuestions } from '../infrastructure/unfinished.repository.js';
 import { GetSolutionForQuestionHandler, ListApprovedForPublicationHandler, ListLiveQuestionsHandler, ListMyQuestionsHandler } from '../application/queries/question-queries.js';
 import {
   InMemoryEntitlements,
@@ -204,6 +206,7 @@ function assemble(deps: ContentCompositionDeps) {
   const taxonomy = new PostgresVersionTaxonomy(deps.pool);
   const standing = new PostgresItemStanding(deps.pool);
   const transactions = new PostgresTransactionRunner(deps.pool);
+  const unfinished = new PostgresUnfinishedQuestions(deps.pool);
   const entitlements = deps.entitlements ?? new InMemoryEntitlements();
   const renderer = new RenderValidatorAdapter();
 
@@ -242,6 +245,7 @@ function assemble(deps: ContentCompositionDeps) {
     standing,
     reviewPolicy,
     transactions,
+    unfinished,
   };
 
   return bag;
@@ -287,6 +291,9 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
     new DeriveDraftFromVersionHandler(bag),
     new DeleteItemDraftHandler(bag),
     new RemoveFromMyListHandler(bag),
+    new SaveUnfinishedQuestionHandler(bag),
+    new ListUnfinishedQuestionsHandler(bag),
+    new DiscardUnfinishedQuestionHandler(bag),
     new CreateStimulusDraftHandler(bag),
     new UpdateStimulusDraftHandler(bag),
     new AttachStimulusToItemHandler(bag),

@@ -1,3 +1,4 @@
+import { ApiProblemError } from '@questionbank/contracts/client';
 import type { FormEvent, JSX } from 'react';
 import type { AssessmentApi } from '../api/assessment-api.js';
 import type { ProfileApi } from '../api/learning-api.js';
@@ -10,6 +11,7 @@ import { ChapterPicker } from './ChapterPicker.js';
 import { DiagnosticButton } from './DiagnosticButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote, useSubmit } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 /**
  * Who the learner is, and what they have studied (M8-22, FR-STU-01, FR-STU-02). One question at a time, in the order the server asks them, and **every one of them can be left**: the way out is
@@ -49,7 +51,13 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
     const openedAtMs = context.analytics.nowMs();
     // Anything waiting is sent before the screen is drawn, so that what is shown is what the server holds.
     await sendDraft({ drafts, profiles }, sentDraft(context.analytics));
-    const [profile, draft] = await Promise.all([profiles.getProfile().catch(() => null), drafts.read().catch(() => null)]);
+    const draft = await drafts.read().catch(() => null);
+    // With no connection, what this device kept is enough to go on with. A refusal, or nothing kept, is a failure: it is not a learner who has answered nothing.
+    const profile = await profiles.getProfile().catch((error: unknown) => {
+      if (error instanceof ApiProblemError) throw error;
+      if (draft === null) throw new Error('It cannot be loaded right now.');
+      return null;
+    });
     const standing = withDraft(profile, draft);
     const choices = standing.next === 'exam' || edit === 'exam' ? await profiles.examChoices().catch(() => null) : null;
     const reopened = standing.examCode !== null && (edit === 'coverage' || profile?.scope?.status === 'needs_review');
@@ -99,7 +107,7 @@ export function OnboardingScreen({ profiles, drafts, assessment, edit = null, ma
       <p>A few questions so we can start you in the right place. You can skip all of them and use everything.</p>
       {mailSent ? <p role="note">We have sent a link to confirm your email address. It can wait; nothing here needs it.</p> : null}
       {loaded.status === 'loading' ? <p role="status">One moment…</p> : null}
-      {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
+      {loaded.status === 'failed' ? <Failed message={loaded.message} again={loaded.again} /> : null}
       {loaded.status === 'loaded' ? <Step loaded={loaded.value} coverageHref={screenHref({ onboarding: 'coverage' })} save={(step, form, read) => save.go({ step, form, read, opened: loaded.value.openedAtMs })} busy={save.busy} assessment={assessment} context={context} onOpen={onOpen} /> : null}
       {save.failure === null ? null : <p role="alert">{save.failure}</p>}
     </main>

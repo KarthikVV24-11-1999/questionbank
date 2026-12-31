@@ -485,6 +485,7 @@ describe('the whole path of a question, in a browser, through both apps as they 
     // ---- the publisher stops showing one, and the next practice a student is given does not have it: a classmate's, who has seen neither, so that only the stopping can keep it out ----
     await ops.page.getByRole('button', { name: 'Published', exact: true }).click();
     const stone = ops.page.getByRole('row', { name: /^A stone falls from rest/u });
+    await stone.locator('summary').click();
     await stone.getByRole('button', { name: /^Stop showing to students/u }).click();
     await ops.page.getByLabel('Why should students stop seeing it?').fill('The answer needs checking.');
     await ops.page.getByRole('button', { name: 'Stop showing it' }).click();
@@ -496,6 +497,7 @@ describe('the whole path of a question, in a browser, through both apps as they 
     }
     await stopped.waitFor();
     await scan(ops.page, 'published-stopped');
+    await ops.page.getByRole('row', { name: /^A stone falls from rest/u }).locator('summary').click();
     await ops.page.getByRole('button', { name: 'Show to students again', exact: false }).first().waitFor();
     await ops.page.getByRole('button', { name: 'Topics to write', exact: true }).click();
     await ops.page.getByRole('region', { name: 'Topics to write' }).waitFor();

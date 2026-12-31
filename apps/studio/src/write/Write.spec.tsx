@@ -3,9 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { accessibilityViolations } from '../testing/accessibility.js';
 import { REVIEWER_SAID, memoryStorage, memoryWrite, myQuestion, serverQuestion, serverSolution } from '../testing/write-fakes.js';
-import { SolutionDisagrees } from './write-api.js';
 import { copyHash } from './remembered.js';
-import { blankDraft, draftFromServer, toItemContent } from './write-model.js';
+import { blankDraft, draftFromServer, toItemContent, toSolutionContent } from './write-model.js';
 import { BOTH_SYLLABI } from '../testing/syllabi.js';
 import { STORAGE_PREFIX, Write } from './Write.js';
 
@@ -199,23 +198,63 @@ describe('the page a teacher writes a question on', () => {
     expect(storage.held.size).toBe(0);
   });
 
-  it('says beside the solution when its answer is not the one marked right, and does not send', async () => {
+  it('asks for the answer once: the solution is sent with the one marked right, and follows it when the mark is moved', async () => {
     const user = userEvent.setup();
-    const { calls } = setup();
+    const { kept } = setup();
     await fillIn(user);
-    await user.selectOptions(screen.getByLabelText('The solution says the answer is'), 'c');
-    const note = await screen.findByText(/different final answer from the one marked right/u);
-    expect(screen.getByLabelText('The solution says the answer is')).toHaveAccessibleDescription(note.textContent ?? '');
-    await user.click(screen.getByRole('button', { name: 'Send for review' }));
-    expect(calls.some((call) => call.startsWith('send'))).toBe(false);
+    expect(screen.queryByLabelText(/says the answer/u)).toBeNull();
+    await waitFor(() => expect(toSolutionContent(kept.at(-1)!)['finalAnswerAssertion']).toEqual({ kind: 'OPTION', optionId: 'b' }));
+    await user.click(screen.getByLabelText('Right answer: option 3'));
+    await waitFor(() => expect(toSolutionContent(kept.at(-1)!)['finalAnswerAssertion']).toEqual({ kind: 'OPTION', optionId: 'c' }));
   });
 
-  it('says it too when only the server noticed', async () => {
-    const user = userEvent.setup();
-    setup({ refuseSendingAs: new SolutionDisagrees() });
-    await fillIn(user);
-    await user.click(screen.getByRole('button', { name: 'Send for review' }));
-    expect(await screen.findByText(/different final answer from the one marked right/u)).toBeInTheDocument();
+  describe('a question that is not finished', () => {
+    it('is kept in the account once it has a topic, says so, and is mended there as more is typed', async () => {
+      const user = userEvent.setup();
+      const onKeptUnfinished = vi.fn();
+      const { halves, calls, storage } = setup({}, { onKeptUnfinished });
+      await screen.findByRole('form', { name: 'Write a question' });
+      await chooseTopic(user, 'Physics › Mechanics › Kinematics');
+      await user.type(screen.getByLabelText('Question'), 'Half a question');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Saved to your account. Finish it before you send it for review.')).toBeInTheDocument();
+      expect(screen.queryByRole('alert', { name: 'Still to do' })).toBeNull();
+      await waitFor(() => expect(halves.map((half) => half.draft.stem)).toEqual(['Half a question']));
+      expect(onKeptUnfinished).toHaveBeenCalledWith(halves[0]!.unfinishedId);
+      expect(calls).not.toContain('create');
+      await waitFor(() => expect(storage.held.size).toBe(0));
+    });
+
+    it('is not sent to the account without a topic, and Save says what it takes', async () => {
+      const user = userEvent.setup();
+      const { halves, storage } = setup();
+      await user.type(await screen.findByLabelText('Question'), 'No topic yet');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Choose the exam and the topic');
+      expect(halves).toEqual([]);
+      expect(storage.held.size).toBe(1);
+    });
+
+    it('becomes the question once it is whole, and the half-written copy goes', async () => {
+      const user = userEvent.setup();
+      const { halves, calls } = setup();
+      await fillIn(user);
+      await waitFor(() => expect(calls).toContain('create'));
+      await waitFor(() => expect(halves).toEqual([]));
+    });
+
+    it('opens again from the account, on a computer that holds no copy', async () => {
+      const id = '00000000-0000-4000-8000-000000000009';
+      const draft = { ...blankDraft('physics'), unfinishedId: id, topicId: 'c-kin', taxonomyVersionId: 'tv-1', stem: 'Left on the other computer' };
+      setup({ unfinished: [{ unfinishedId: id, itemId: null, draft, updatedAt: '2026-01-01T00:00:00.000Z' }] }, { unfinishedId: id });
+      expect(await screen.findByLabelText('Question')).toHaveValue('Left on the other computer');
+    });
+
+    it('that is a change to a question already kept is what that question opens with', async () => {
+      const draft = { ...blankDraft('physics'), unfinishedId: 'h-1', itemId: 'item-1', topicId: 'c-kin', taxonomyVersionId: 'tv-1', stem: 'The change not yet finished' };
+      setup({ opened: { item: serverQuestion('draft'), solution: serverSolution() }, unfinished: [{ unfinishedId: 'h-1', itemId: 'item-1', draft, updatedAt: '2026-01-01T00:00:00.000Z' }] }, { itemId: 'item-1' });
+      expect(await screen.findByLabelText('Question')).toHaveValue('The change not yet finished');
+    });
   });
 
   it('shows any other refusal as the sentence it was turned into', async () => {
@@ -232,7 +271,7 @@ describe('the page a teacher writes a question on', () => {
     await user.click(await screen.findByLabelText('The answer is a number'));
     expect(screen.queryByLabelText('Option 1')).toBeNull();
     await user.type(screen.getByLabelText('The right answer, as a number'), 'abc');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Send for review' }));
     expect(await screen.findAllByText('The right answer must be a number, such as 9.8 or 0.002.')).not.toHaveLength(0);
   });
 

@@ -20,6 +20,7 @@ import {
   AuthoringReviewDecisionRequestSchema,
   AuthoringSolutionReviewDecisionRequestSchema,
   AuthoringStimulusReviewDecisionRequestSchema,
+  AuthoringSaveUnfinishedRequestSchema,
   AuthoringUpdateItemRequestSchema,
   AuthoringUpdateSolutionRequestSchema,
   AuthoringUpdateStimulusRequestSchema,
@@ -58,6 +59,13 @@ export const deleteItemDraftSchema = withParam('itemId', AuthoringDeleteDraftReq
 export const attachStimulusSchema = withParam('itemId', AuthoringAttachStimulusRequestSchema);
 
 export const itemIdSchema = z.object({ itemId: uuid }).strict();
+
+/** The page's fields as they are, held to a size and to the two things that make it worth keeping: a topic, and the syllabus the topic is in. */
+export const unfinishedQuestionSchema = withParam('unfinishedId', AuthoringSaveUnfinishedRequestSchema).refine(
+  ({ draft }) => typeof draft['topicId'] === 'string' && draft['topicId'].length > 0 && typeof draft['taxonomyVersionId'] === 'string' && draft['taxonomyVersionId'].length > 0 && JSON.stringify(draft).length <= 80_000,
+  { message: 'an unfinished question names a topic and is no longer than a question is', path: ['draft'] },
+);
+export const unfinishedIdSchema = z.object({ unfinishedId: uuid }).strict();
 export const itemVersionSchema = z.object({ itemId: uuid, itemVersionId: uuid }).strict();
 export const authorIdSchema = z.object({ authorId: uuid }).strict();
 export const listMediaAssetsSchema = z.object({}).strict();
@@ -70,7 +78,15 @@ export const publishItemVersionSchema = withParam('itemId', AuthoringPublishVers
 export const suspendItemSchema = withParam('itemId', AuthoringJustificationRequestSchema);
 export const retireItemSchema = withParam('itemId', AuthoringRetireItemRequestSchema);
 export const reinstateItemSchema = withParam('itemId', AuthoringJustificationRequestSchema);
-export const liveQuestionsSchema = z.object({ q: z.string().max(200).optional(), offset: z.coerce.number().int().min(0).optional() }).strict();
+export const liveQuestionsSchema = z
+  .object({
+    q: z.string().max(200).optional(),
+    offset: z.coerce.number().int().min(0).optional(),
+    subject: z.enum(['physics', 'chemistry', 'mathematics', 'biology']).optional(),
+    // the topics of one chapter, separated by commas
+    topics: z.string().max(4000).transform((joined) => joined.split(',')).pipe(z.array(uuid).max(100)).optional(),
+  })
+  .strict();
 
 export const createStimulusSchema = AuthoringCreateStimulusRequestSchema;
 export const updateStimulusSchema = withParam('stimulusId', AuthoringUpdateStimulusRequestSchema);

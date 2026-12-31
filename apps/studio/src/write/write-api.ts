@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ApiProblemError, type ApiClient } from '@questionbank/contracts/client';
-import { AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, type AuthoringItem, type AuthoringMyQuestion, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
-import { DISAGREEMENT, toItemContent, toSolutionContent, type WriteDraft } from './write-model.js';
+import { AuthoringItemSchema, AuthoringMyQuestionsPageSchema, AuthoringSolutionForQuestionSchema, AuthoringUnfinishedQuestionsPageSchema, type AuthoringItem, type AuthoringMyQuestion, type AuthoringSolutionForQuestion } from '@questionbank/contracts/content-schemas';
+import { DISAGREEMENT, blankDraft, toItemContent, toSolutionContent, type WriteDraft } from './write-model.js';
 
 /**
  * What the Write and My questions screens ask of the server. Every refusal is turned into a sentence here, once, so that no screen shows a code, a rule number or an identifier, and the
@@ -27,6 +27,14 @@ export interface Kept {
   readonly problem: string | null;
 }
 
+export interface Unfinished {
+  readonly unfinishedId: string;
+  /** The question it is a change to, where the account already holds one. */
+  readonly itemId: string | null;
+  readonly draft: WriteDraft;
+  readonly updatedAt: string;
+}
+
 export interface OpenedQuestion {
   readonly item: AuthoringItem;
   readonly solution: AuthoringSolutionForQuestion | null;
@@ -37,6 +45,11 @@ export interface WriteApi {
   open(itemId: string): Promise<OpenedQuestion>;
   /** Keeps the question and its solution: written the first time, mended in place after that. Never a new version. */
   keep(draft: WriteDraft): Promise<Kept>;
+  /** Keeps a half-written page in the account, under the id the page gave it. */
+  keepUnfinished(draft: WriteDraft & { readonly unfinishedId: string }): Promise<void>;
+  /** The half-written pages of the person signed in, newest first. */
+  unfinished(): Promise<readonly Unfinished[]>;
+  discardUnfinished(unfinishedId: string): Promise<void>;
   send(itemId: string): Promise<void>;
   withdraw(itemId: string): Promise<void>;
   /** Deletes a draft for good; the server refuses anything past a draft. */
@@ -54,15 +67,8 @@ export class StaleSave extends Error {
   }
 }
 
-/** The one refusal that carries its own sentence, because the page shows it beside the solution. */
-export class SolutionDisagrees extends Error {
-  constructor() {
-    super(DISAGREEMENT);
-    this.name = 'SolutionDisagrees';
-  }
-}
-
 const BY_REASON: Readonly<Record<string, string>> = Object.freeze({
+  SOLUTION_DISAGREES_WITH_KEY: DISAGREEMENT,
   SOLUTION_REQUIRED: 'The question needs its worked solution before it can be sent.',
   OUT_OF_SUBJECT_SCOPE: 'You can write only in the subjects an administrator has given you.',
   NOT_THE_OWNER: 'This question is another teacher\'s.',
@@ -83,7 +89,6 @@ function whereWords(location: string | undefined): string {
 export function said(error: unknown): Error {
   if (error instanceof ApiProblemError) {
     const { status, reason } = error.problem;
-    if (reason === 'SOLUTION_DISAGREES_WITH_KEY') return new SolutionDisagrees();
     if (reason === 'STALE_REVISION') return new StaleSave();
     if (reason === 'EQUATION_UNREADABLE') return new Error(`An equation in ${whereWords((error.problem as { location?: string }).location)} cannot be drawn, so the question was not sent. Fix it where it is marked, then send it again.`);
     if (reason !== undefined && reason in BY_REASON) return new Error(BY_REASON[reason]);
@@ -189,6 +194,20 @@ export function createWriteApi(client: ApiClient, newKey: () => string = () => c
       } catch (error) {
         return { itemId, itemVersionId: versionId, solutionId: draft.solutionId, problem: error instanceof Error ? error.message : 'The solution could not be kept.' };
       }
+    },
+
+    async keepUnfinished(draft) {
+      await call({ method: 'PUT', path: `/v1/authoring/unfinished-questions/${draft.unfinishedId}`, body: { draft, ...(draft.itemId === null ? {} : { itemId: draft.itemId }) }, responseSchema: z.unknown() });
+    },
+
+    async unfinished() {
+      const page = await call({ path: '/v1/authoring/unfinished-questions', responseSchema: AuthoringUnfinishedQuestionsPageSchema });
+      // whatever a kept page lacks is what a blank one has, so that a page kept by an earlier build still opens
+      return page.questions.map((one) => ({ unfinishedId: one.unfinishedId, itemId: one.itemId ?? null, updatedAt: one.updatedAt, draft: { ...blankDraft(), ...(one.draft as Partial<WriteDraft>), unfinishedId: one.unfinishedId } }));
+    },
+
+    async discardUnfinished(unfinishedId) {
+      await call({ method: 'DELETE', path: `/v1/authoring/unfinished-questions/${unfinishedId}`, responseSchema: z.unknown() });
     },
 
     async send(itemId) {

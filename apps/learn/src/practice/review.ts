@@ -33,7 +33,7 @@ export async function loadReview(learning: ReviewReads, profiles: Pick<ProfileAp
   const names = await nameTopicsSoftly(learning, asked.map(({ taxonomyVersionId, conceptIdentityId }) => ({ taxonomyVersionId, conceptIdentityId })));
   const topicOf = new Map(asked.filter((slot) => names.has(slot.conceptIdentityId)).map((slot) => [slot.slotRef, topicName(names, slot.conceptIdentityId)]));
 
-  const profile = profiles === undefined ? null : await profiles.getProfile().catch(() => null);
+  const profile = profiles === undefined ? null : await profiles.getProfile();
   const exam = pinsOf(profile);
   const action = await chooseNextAction({ learning, availability, taxonomyVersionId: exam?.taxonomyVersionId ?? null, lastAttemptId: attemptId }).catch(() => null);
   if (action === null) return { topicOf, next: null, exam };

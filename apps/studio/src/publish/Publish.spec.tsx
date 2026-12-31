@@ -202,6 +202,39 @@ describe('what is already live', () => {
     expect(await screen.findByText('No published question holds those words.')).toBeInTheDocument();
   });
 
+  it('narrows to a subject, then to a chapter with every topic under it', async () => {
+    const fake = memoryPublish({ live });
+    const user = userEvent.setup();
+    render(<Publish api={fake.api} stepUp={fake.stepUp} topics={async () => TOPICS} />);
+    await user.click(await screen.findByRole('button', { name: 'Published' }));
+    const chapter = await screen.findByRole('combobox', { name: 'Chapter or topic' });
+    expect(chapter).toBeDisabled();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Subject' }), 'physics');
+    await waitFor(() => expect(fake.calls.at(-1)).toBe('live |0|physics'));
+    await user.selectOptions(chapter, 'c-mech');
+    await waitFor(() => expect(fake.calls.at(-1)).toBe('live |0|physics|c-mech c-kin'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Subject' }), '');
+    await waitFor(() => expect(fake.calls.at(-1)).toBe('live |0'));
+  });
+
+  it('asks for the password over the page: Tab stays in it, Escape puts it away, and nothing is done', async () => {
+    const fake = memoryPublish({ live, needPassword: true });
+    const user = await openTab(fake);
+    await user.click(screen.getByRole('button', { name: 'Retire: A gas is heated.' }));
+    await user.type(screen.getByLabelText('Why is it being retired? It will not be shown again.'), 'Wrong.');
+    await user.click(screen.getByRole('button', { name: 'Retire it' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Check it is you' });
+    expect(within(dialog).getByLabelText('Your password')).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByLabelText('Your password')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fake.calls.filter((one) => one.startsWith('stepUp'))).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Retire it' })).toBeInTheDocument();
+  });
+
   it('stops one only with a reason and the password, and then offers to show it again', async () => {
     const fake = memoryPublish({ live, needPassword: true });
     const user = await openTab(fake);

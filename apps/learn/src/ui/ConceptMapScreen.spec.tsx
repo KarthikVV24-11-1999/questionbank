@@ -49,6 +49,12 @@ describe('where the learner stands (M8-29, FR-STU-04)', () => {
     expect(screen.getByRole('list', { name: 'Your subjects' })).toHaveTextContent('Needs work 1 · Getting there 0 · Strong 0');
   });
 
+  it('puts the topics with too few answers in order of the share wrong, the most wrong first', async () => {
+    open((l) => (l.map = conceptMap([mapped(1, EARLY, { evidenceCount: 4, wrongCount: 1 }), mapped(2, EARLY, { evidenceCount: 2, wrongCount: 2 }), mapped(3, EARLY, { evidenceCount: 3, wrongCount: 0 })])));
+    const list = (await screen.findByText('Not enough answers yet (3)')).parentElement!;
+    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['Ray optics', 'Kinematics', 'Gravitation']);
+  });
+
   it('says at the top how much of each subject has been started, in the order the papers list the subjects', async () => {
     const chapter = (nodeId: string, ids: string[]) => ({ nodeId, name: nodeId, conceptIdentityIds: ids });
     const syllabus = [{ nodeId: 'c', name: 'Chemistry', chapters: [chapter('Bonding', [concept(8)])] }, { nodeId: 'p', name: 'Physics', chapters: [chapter('Mechanics', [concept(9), concept(1), concept(3)])] }];
@@ -176,5 +182,19 @@ describe('where the learner stands, chapters not started', () => {
     const folded = (await screen.findByText('Not enough answers yet (1)')).closest('details')!;
     expect(folded.open).toBe(true);
     expect(screen.getByText('1 of 2 right · 6 more answers to be sure')).toBeVisible();
+  });
+});
+
+describe('a map whose profile read is refused', () => {
+  it('says so and offers to ask again, and never says there is no exam', async () => {
+    const learning = new FakeLearningApi();
+    learning.map = conceptMap([mapped(1, WEAK)]);
+    const profiles = Object.assign(new FakeProfileApi(), { profile: scopedProfile(), refusedReads: true });
+    render(<ConceptMapScreen learning={learning} assessment={new FakeApi({} as never, new Error('no key'))} profiles={profiles} context={{ lastAttemptId: null, pageKey: 'p', analytics: NO_ANALYTICS }} onOpen={() => undefined} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t load this.');
+    expect(screen.queryByRole('note')).toBeNull();
+    profiles.refusedReads = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Kinematics' })).toBeInTheDocument();
   });
 });

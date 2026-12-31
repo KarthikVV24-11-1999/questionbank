@@ -8,6 +8,7 @@ import { rescoreLabel, type RescoreLabel } from '../report/rescore-label.js';
 import { PractiseButton } from './PractiseButton.js';
 import { screenHref, type ScreenContext } from './screen-context.js';
 import { useRemote } from './use-remote.js';
+import { Failed } from './Failed.js';
 
 interface Loaded {
   readonly report: DiagnosticReportDto;
@@ -21,13 +22,13 @@ interface Loaded {
   readonly names: TopicNames;
 }
 
-/** The report, and beside it what can be read: the pace, the score that stands, the learner's exam and what the topics are called. Only the report is required; the others fail soft and say so. */
+/** The report, and beside it what can be read: the pace, the score that stands, the learner's exam and what the topics are called. The report and the profile are required: without the profile nothing can be said about what to practise. The others fail soft and say so. */
 async function loadReport(learning: LearningApi, assessment: Pick<AssessmentApi, 'getResult'>, profiles: Pick<ProfileApi, 'getProfile'>, attemptId: string): Promise<Loaded> {
   const [report, pace, result, profile] = await Promise.all([
     learning.getReport(attemptId),
     learning.getPace(attemptId).catch(() => null),
     assessment.getResult(attemptId).catch(() => null),
-    profiles.getProfile().catch(() => null),
+    profiles.getProfile(),
   ]);
   const standing = result?.score === undefined ? null : { scoreRecordId: result.score.scoreRecordId, generation: result.score.generation };
   // the pace names its topics by the rows of its own table, which carry the syllabus version; a question's topic is one of them
@@ -121,7 +122,7 @@ export function ReportScreen({
     <main aria-label="Report" className="qb-page">
       <h1>Your report</h1>
       {loaded.status === 'loading' ? <p role="status">Opening your report…</p> : null}
-      {loaded.status === 'failed' ? <p role="alert">{loaded.message}</p> : null}
+      {loaded.status === 'failed' ? <Failed message={loaded.message} again={loaded.again} /> : null}
       {loaded.status === 'loaded' ? (
         <>
           <Rescored label={loaded.value.label} />

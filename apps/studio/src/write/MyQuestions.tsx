@@ -6,7 +6,7 @@ import { QuestionLine } from '../questions/QuestionLine.js';
 import { useTopics } from '../questions/QuestionView.js';
 import { ago, dayAndTime } from '../questions/when.js';
 import { reasonWords, stateWords } from './review-words.js';
-import type { WriteApi } from './write-api.js';
+import type { Unfinished, WriteApi } from './write-api.js';
 
 /**
  * Everything a teacher has written, with where each question stands: draft, waiting for review, changes asked for, approved, published. A reviewer's comment is shown on its question, and
@@ -19,6 +19,7 @@ export interface MyQuestionsProps {
   readonly userId: string;
   readonly onOpen: (itemId: string) => void;
   readonly onWrite: () => void;
+  readonly onOpenUnfinished: (unfinishedId: string) => void;
   /** An upload to show on its own when the page opens, as the page that kept it asks. */
   readonly upload?: string | null;
 }
@@ -52,7 +53,7 @@ function Sure({ question, yes, no, onYes, onNo }: { readonly question: string; r
   );
 }
 
-export function MyQuestions({ api, userId, onOpen, onWrite, upload = null }: MyQuestionsProps): JSX.Element {
+export function MyQuestions({ api, userId, onOpen, onWrite, onOpenUnfinished, upload = null }: MyQuestionsProps): JSX.Element {
   const [which, setWhich] = useState<string>(upload ?? 'all');
   const [inState, setInState] = useState<string>('all');
   const [page, setPage] = useState(0);
@@ -64,9 +65,13 @@ export function MyQuestions({ api, userId, onOpen, onWrite, upload = null }: MyQ
   const [said, setSaid] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const topics = useTopics(api.topics);
+  const [halves, setHalves] = useState<readonly Unfinished[]>([]);
 
   const load = useCallback((): void => {
-    api.mine(userId).then(setQuestions, (error: unknown) => setProblem(error instanceof Error ? error.message : 'Your questions could not be listed.'));
+    const failed = (error: unknown): void => setProblem(error instanceof Error ? error.message : 'Your questions could not be listed.');
+    api.mine(userId).then(setQuestions, failed);
+    // one that is a change to a question already listed is opened from that question's own row
+    api.unfinished().then((found) => setHalves(found.filter((one) => one.itemId === null)), failed);
   }, [api, userId]);
   useEffect(load, [load]);
 
@@ -91,6 +96,15 @@ export function MyQuestions({ api, userId, onOpen, onWrite, upload = null }: MyQ
         setSaid(how === 'delete' ? 'Deleted.' : 'Removed from your list.');
         load();
       },
+      (error: unknown) => setProblem(error instanceof Error ? error.message : 'That could not be done.'),
+    );
+  };
+
+  const discard = (unfinishedId: string): void => {
+    setAsking(null);
+    setProblem(null);
+    api.discardUnfinished(unfinishedId).then(
+      () => (setSaid('Deleted.'), load()),
       (error: unknown) => setProblem(error instanceof Error ? error.message : 'That could not be done.'),
     );
   };
@@ -174,9 +188,32 @@ export function MyQuestions({ api, userId, onOpen, onWrite, upload = null }: MyQ
     <section aria-label="My questions" className="qb-studio-stack">
       {problem === null ? null : <p role="alert">{problem}</p>}
       {said === null ? null : <p role="status">{said}</p>}
+      {halves.length === 0 ? null : (
+        <section aria-label="Not finished" className="qb-card">
+          <h2>Not finished</h2>
+          <ul className="qb-plain">
+            {halves.map((half) => {
+              const label = half.draft.stem.trim() === '' ? 'A question with no words yet' : half.draft.stem.trim().slice(0, LABEL_LENGTH);
+              return (
+                <li key={half.unfinishedId} aria-label={label}>
+                  <span>{label}</span>
+                  <span className="qb-muted">{ago(half.updatedAt)}</span>
+                  <button type="button" aria-label={`Keep writing: ${label}`} onClick={() => onOpenUnfinished(half.unfinishedId)}>
+                    Keep writing
+                  </button>
+                  <button type="button" aria-label={`Delete: ${label}`} onClick={() => setAsking(half.unfinishedId)}>
+                    Delete
+                  </button>
+                  {asking !== half.unfinishedId ? null : <Sure question="Delete this question? It cannot be brought back." yes="Delete it" no="Keep it" onYes={() => discard(half.unfinishedId)} onNo={() => setAsking(null)} />}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {questions === null ? (
         problem === null ? <p role="status">Opening your questions…</p> : null
-      ) : questions.length === 0 ? (
+      ) : questions.length === 0 && halves.length === 0 ? (
         <div className="qb-card">
           <p>You have not written a question yet.</p>
           <button type="button" className="qb-button--main" onClick={onWrite}>

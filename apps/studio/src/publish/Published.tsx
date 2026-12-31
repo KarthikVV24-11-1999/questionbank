@@ -5,6 +5,7 @@ import type { Topic } from '../write/write-api.js';
 import { wordsOf } from '../questions/words-of.js';
 import { PasswordNeeded } from '../session/staff-api.js';
 import { PasswordCheck } from './PasswordCheck.js';
+import { Menu } from '../shell/Menu.js';
 import { QuestionLine } from '../questions/QuestionLine.js';
 import type { LiveQuestions, PublishApi } from './publish-api.js';
 
@@ -33,7 +34,7 @@ function startOf(item: AuthoringItem): string {
 
 export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element {
   const [typed, setTyped] = useState('');
-  const [sought, setSought] = useState({ text: '', offset: 0 });
+  const [sought, setSought] = useState<{ readonly text: string; readonly offset: number; readonly subject: string; readonly topic: string }>({ text: '', offset: 0, subject: '', topic: '' });
   const [page, setPage] = useState<LiveQuestions | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -45,8 +46,11 @@ export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element 
   const [busy, setBusy] = useState(false);
 
   const load = useCallback((): void => {
-    api.live(sought.text, sought.offset).then(setPage, (error: unknown) => setProblem(error instanceof Error ? error.message : 'The list could not be loaded.'));
-  }, [api, sought]);
+    // a chapter is asked for with every topic under it
+    const chapter = topics.find((one) => one.conceptIdentityId === sought.topic);
+    const within = chapter === undefined ? [] : topics.filter((one) => one.exam === chapter.exam && (one.path === chapter.path || one.path.startsWith(`${chapter.path} › `))).map((one) => one.conceptIdentityId);
+    api.live(sought.text, sought.offset, { ...(sought.subject === '' ? {} : { subject: sought.subject }), ...(within.length === 0 ? {} : { topics: within.slice(0, 100) }) }).then(setPage, (error: unknown) => setProblem(error instanceof Error ? error.message : 'The list could not be loaded.'));
+  }, [api, sought, topics]);
   useEffect(load, [load]);
 
   const show = (item: AuthoringItem): void => {
@@ -89,25 +93,52 @@ export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element 
     event.preventDefault();
     setDone(null);
     setProblem(null);
-    setSought({ text: typed.trim(), offset: 0 });
+    setSought((was) => ({ ...was, text: typed.trim(), offset: 0 }));
   };
+
+  const subjects = [...new Set(topics.flatMap((one) => (one.subject === null ? [] : [one.subject])))].sort();
+  const exams = new Set(topics.map((one) => one.exam)).size;
+  const choosable = topics.filter((one) => one.subject === sought.subject);
+  const whereOf = (topic: Topic): string => `${exams > 1 ? `${topic.exam}: ` : ''}${topic.path.split(' › ').slice(-2).join(' › ')}`;
 
   return (
     <div className="qb-studio-stack">
-      <form role="search" onSubmit={find} className="qb-inline">
+      <form role="search" onSubmit={find} className="qb-filters">
         <label className="qb-field">
           Find by words in the question
           <input type="search" value={typed} onChange={(event) => setTyped(event.target.value)} />
         </label>
         <button type="submit">Find</button>
+        <label className="qb-field">
+          Subject
+          <select value={sought.subject} onChange={(event) => setSought((was) => ({ ...was, subject: event.target.value, topic: '', offset: 0 }))}>
+            <option value="">All subjects</option>
+            {subjects.map((subject) => (
+              <option key={subject} value={subject}>
+                {`${subject.charAt(0).toUpperCase()}${subject.slice(1)}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="qb-field">
+          Chapter or topic
+          <select value={sought.topic} disabled={sought.subject === ''} onChange={(event) => setSought((was) => ({ ...was, topic: event.target.value, offset: 0 }))}>
+            <option value="">{sought.subject === '' ? 'Choose a subject first' : 'All of it'}</option>
+            {choosable.map((one) => (
+              <option key={one.conceptIdentityId} value={one.conceptIdentityId}>
+                {whereOf(one)}
+              </option>
+            ))}
+          </select>
+        </label>
       </form>
       {problem === null ? null : <p role="alert">{problem}</p>}
       {done === null ? null : <p role="status">{done}</p>}
-      {needing ? <PasswordCheck saying="To do this, type your password again." stepUp={stepUp} onDone={() => void carryOut()} onProblem={setProblem} /> : null}
+      {needing ? <PasswordCheck saying="To do this, type your password again." stepUp={stepUp} onDone={() => void carryOut()} onCancel={() => setNeeding(false)} /> : null}
       {page === null ? (
         problem === null ? <p role="status">Loading the published questions…</p> : null
       ) : page.total === 0 ? (
-        <p>{sought.text === '' ? 'Nothing is published yet.' : 'No published question holds those words.'}</p>
+        <p>{sought.subject !== '' ? 'No published question matches.' : sought.text !== '' ? 'No published question holds those words.' : 'Nothing is published yet.'}</p>
       ) : (
         <>
           <p role="status">{`${page.total} ${page.total === 1 ? 'question' : 'questions'}${page.total > page.questions.length ? `, ${page.offset + 1} to ${page.offset + page.questions.length} shown` : ''}`}</p>
@@ -134,18 +165,14 @@ export function Published({ api, stepUp, topics }: PublishedProps): JSX.Element 
                     <th scope="row">
                       <QuestionLine stem={version?.stem} />
                     </th>
-                    <td>{topic === undefined ? '' : `${topic.exam}: ${topic.path}`}</td>
+                    <td>{topic === undefined ? '' : whereOf(topic)}</td>
                     <td>{stopped ? 'Stopped: students are not shown it' : 'Live for students'}</td>
                     <td>
                       <div className="qb-inline">
                         <button type="button" aria-expanded={open === item.itemId} aria-label={`${open === item.itemId ? 'Close' : 'Open'}: ${label}`} onClick={() => show(item)}>
                           {open === item.itemId ? 'Close' : 'Open'}
                         </button>
-                        {offered.map((deed) => (
-                          <button key={deed} type="button" aria-label={`${DEEDS[deed].button}: ${label}`} onClick={() => ask(item, deed)}>
-                            {DEEDS[deed].button}
-                          </button>
-                        ))}
+                        <Menu name={`More: ${label}`} items={offered.map((deed) => ({ label: DEEDS[deed].button, name: `${DEEDS[deed].button}: ${label}`, run: () => ask(item, deed), grave: deed === 'retire' }))} />
                       </div>
                     </td>
                   </tr>

@@ -256,6 +256,28 @@ export const AuthoringMyQuestionSchema = z.object({
 
 export type AuthoringMyQuestion = z.infer<typeof AuthoringMyQuestionSchema>;
 
+export const AuthoringSaveUnfinishedRequestSchema = z.object({
+  "itemId": z.string().optional(),
+  "draft": z.record(z.string(), z.unknown()),
+}).strict();
+
+export type AuthoringSaveUnfinishedRequest = z.infer<typeof AuthoringSaveUnfinishedRequestSchema>;
+
+export const AuthoringUnfinishedQuestionSchema = z.object({
+  "unfinishedId": z.string(),
+  "itemId": z.string().optional(),
+  "draft": z.record(z.string(), z.unknown()),
+  "updatedAt": z.string(),
+}).strict();
+
+export type AuthoringUnfinishedQuestion = z.infer<typeof AuthoringUnfinishedQuestionSchema>;
+
+export const AuthoringUnfinishedQuestionsPageSchema = z.object({
+  "questions": z.array(AuthoringUnfinishedQuestionSchema),
+}).strict();
+
+export type AuthoringUnfinishedQuestionsPage = z.infer<typeof AuthoringUnfinishedQuestionsPageSchema>;
+
 export const AuthoringMyQuestionsPageSchema = z.object({
   "questions": z.array(AuthoringMyQuestionSchema),
 }).strict();

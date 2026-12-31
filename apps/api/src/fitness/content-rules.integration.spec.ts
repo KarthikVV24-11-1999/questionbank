@@ -89,7 +89,7 @@ describe('F5 — every JSONB column in every application schema has a version si
     expect(Object.fromEntries([...jsonbBySchema].sort())).toEqual({
       ai: 3,
       assessment: 3,
-      content: 10,
+      content: 11,
       curriculum: 9,
       learning: 1,
       platform: 1,

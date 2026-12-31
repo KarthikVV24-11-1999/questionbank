@@ -15,7 +15,7 @@ export interface Remembered {
 
 /** The words of a draft and nothing about where it is kept, so that two copies of the same words have the same fingerprint. */
 export function copyHash(draft: WriteDraft): string {
-  const { itemId: _item, solutionId: _solution, steps, ...words } = draft;
+  const { itemId: _item, solutionId: _solution, unfinishedId: _unfinished, steps, ...words } = draft;
   // a step's id is made fresh each time a question is opened, so it says nothing of what the step holds
   return JSON.stringify({ ...words, steps: steps.map((step) => step.body) });
 }
