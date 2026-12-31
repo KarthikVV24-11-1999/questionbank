@@ -136,6 +136,14 @@ export interface OneTimeTokenStore {
   verifyEmail(tokenHash: Uint8Array, at: Date, audit: AuditFor): Promise<{ readonly userId: string } | null>;
 }
 
+/** The accounts an administrator makes for staff, which have no password until the person chooses one. */
+export interface InvitationStore {
+  /** Makes the account and writes its audit rows together. `false` where the address already has an account, however the race went. */
+  invite(user: User, audits: readonly AuditRecord[]): Promise<boolean>;
+  /** Spends an open invitation, once: gives the account its first password, marks its address confirmed and writes the audit row. `null` for a code that does not hold. */
+  accept(change: { readonly tokenHash: Uint8Array; readonly credential: StoredCredential; readonly at: Date; readonly audit: AuditFor }): Promise<{ readonly userId: string; readonly email: string } | null>;
+}
+
 /** Writes that change a credential and must take the user's sessions with them, atomically. */
 export interface CredentialStore {
   /** Replaces the credential and revokes every session of the user but `exceptSessionId`, in one transaction. */
@@ -168,6 +176,8 @@ export interface PersonRow {
   readonly roles: readonly string[];
   readonly subjects: readonly string[];
   readonly disabled: boolean;
+  /** Added by an administrator and no password chosen yet. */
+  readonly invited: boolean;
 }
 
 export interface RoleStore {
@@ -181,7 +191,7 @@ export interface RoleStore {
   list(): Promise<readonly PersonRow[]>;
 }
 
-export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered';
+export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered' | 'invitation';
 
 export interface MailMessage {
   readonly to: string;

@@ -3,7 +3,7 @@ import type { IdentityApi } from '../api/identity-api.js';
 import { authHref, type AuthFlags, type AuthScreen, type MessageLink } from './auth-links.js';
 import { CheckMailScreen, RecoverScreen, RegisterScreen, ResetScreen, SignInScreen, VerifyScreen, type WaitFor } from './AuthScreens.js';
 import { AppHeader } from './AppHeader.js';
-import { useRemote } from './use-remote.js';
+import { useAction, useRemote } from './use-remote.js';
 
 /**
  * Who may see the product (M8-43). A person with a session sees the app; a person without one sees the way in; a link from a message opens the screen it was sent for, session or none.
@@ -36,17 +36,37 @@ export function AuthGate(props: AuthGateProps): JSX.Element {
 }
 
 function Checked({ identity, auth, returnTo, offerSignOut, onOpen, waitFor, children }: AuthGateProps): JSX.Element {
-  const signedIn = useRemote(() => identity.signedIn());
+  const signedIn = useRemote(async () => {
+    const session = await identity.signedIn();
+    // where it cannot be asked, the app is shown as before: every screen says for itself what it cannot read
+    return { ...session, staffOnly: session.signedIn && (await identity.staffOnly().catch(() => false)) };
+  });
   if (signedIn.status === 'loading') return <p role="status" className="qb-page">Opening…</p>;
   if (signedIn.status === 'loaded' && !signedIn.value.signedIn) {
     if (auth.screen === 'register') return <RegisterScreen identity={identity} waitFor={waitFor} onOpen={onOpen} />;
     if (auth.screen === 'recover') return <RecoverScreen identity={identity} asked={auth.flags.asked === true} onOpen={onOpen} />;
     return <SignInScreen identity={identity} returnTo={returnTo} changed={auth.flags.changed === true} ended={signedIn.value.endedBy === 'another_sign_in'} waitFor={waitFor} onOpen={onOpen} />;
   }
+  // a member of staff's account is not a student's: it is never asked a student's questions, and none of a student's screens would open for it
+  if (signedIn.status === 'loaded' && signedIn.value.staffOnly) return <StaffAccount identity={identity} onOpen={onOpen} />;
   return (
     <>
       {signedIn.status === 'loaded' && offerSignOut ? <AppHeader identity={identity} address={returnTo} onOpen={onOpen} /> : null}
       {children}
     </>
+  );
+}
+
+function StaffAccount({ identity, onOpen }: { readonly identity: IdentityApi; readonly onOpen: (href: string) => void }): JSX.Element {
+  const out = useAction(() => identity.logout(), () => onOpen('/'));
+  return (
+    <main className="qb-page">
+      <h1>This account is for Studio</h1>
+      <p>It was made for a member of staff, so there is nothing for it to practise here. Sign in to Studio with it, or sign out and use a student account.</p>
+      {out.failure === null ? null : <p role="alert">{out.failure}</p>}
+      <button type="button" className="qb-button" disabled={out.busy} onClick={out.go}>
+        Sign out
+      </button>
+    </main>
   );
 }

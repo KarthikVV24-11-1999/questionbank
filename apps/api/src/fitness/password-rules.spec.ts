@@ -17,13 +17,13 @@ describe('no path sets a password without asking the screen (M8-13)', () => {
   it('looked at a real tree: the ports, the handlers that set a password, the composition, the stores file and the files it scanned', () => {
     const real = defaultPasswordScope(API_ROOT);
     expect(real.ports).toBe('src/contexts/identity/application/ports.ts');
-    expect(real.handlers.map((file) => file.split('/').at(-1)).sort()).toEqual(['credential-handlers.ts', 'role-handlers.ts', 'session-handlers.ts', 'verification-handlers.ts']);
+    expect(real.handlers.map((file) => file.split('/').at(-1)).sort()).toEqual(['credential-handlers.ts', 'invitation-handlers.ts', 'role-handlers.ts', 'session-handlers.ts', 'verification-handlers.ts']);
     expect(real.shipped.length).toBeGreaterThan(100);
     expect(real.shipped.some((file) => file.endsWith('.spec.ts') || file.startsWith('src/fitness'))).toBe(false);
   });
 
-  it('judges the three handlers that set a password in the real tree, and no others', () => {
-    expect(passwordSettingClasses(API_ROOT).sort()).toEqual(['ChangePasswordHandler', 'RegisterHandler', 'ResetPasswordHandler']);
+  it('judges the four handlers that set a password in the real tree, and no others', () => {
+    expect(passwordSettingClasses(API_ROOT).sort()).toEqual(['AcceptInvitationHandler', 'ChangePasswordHandler', 'RegisterHandler', 'ResetPasswordHandler']);
   });
 
   describe('is not red on what is fine', () => {

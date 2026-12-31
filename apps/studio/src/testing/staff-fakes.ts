@@ -22,10 +22,10 @@ export function clientAnswering(answer: (options: RequestOptions<unknown>) => un
 }
 
 export const ME = (roles: readonly string[], userId = 'u-me'): Me => ({ userId, roles: [...roles] });
-export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`, subjects: readonly string[] = []): Person => ({ userId, email, roles: [...roles], subjects: [...subjects], disabled: false });
+export const PERSON = (email: string, roles: readonly string[], userId = `u-${email}`, subjects: readonly string[] = []): Person => ({ userId, email, roles: [...roles], subjects: [...subjects], disabled: false, invited: false });
 
 /** A `StaffApi` that holds its state in memory, for the screens. */
-export function memoryStaff(options: { me?: Me | null; people?: readonly Person[]; password?: string; needsStepUp?: boolean } = {}) {
+export function memoryStaff(options: { me?: Me | null; people?: readonly Person[]; password?: string; needsStepUp?: boolean; mailDown?: boolean } = {}) {
   const calls: string[] = [];
   const state = { me: options.me === undefined ? null : options.me, people: [...(options.people ?? [])], steppedUp: options.needsStepUp !== true };
   const api: StaffApi = {
@@ -38,6 +38,22 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
     signOut: async () => (calls.push('signOut'), void (state.me = null)),
     requestRecovery: async (email) => void calls.push(`requestRecovery ${email}`),
     resetPassword: async (code, password) => void calls.push(`resetPassword ${code} ${password}`),
+    invite: async (email, roles, subjects) => {
+      calls.push(`invite ${email} ${roles.join(',')} ${subjects.join(',')}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      if (state.people.some((person) => person.email === email)) throw new Error('That address already has an account. Change their roles on their row instead.');
+      state.people = [...state.people, { ...PERSON(email, roles, `u-${email}`, subjects), invited: true }];
+      return { sent: options.mailDown !== true };
+    },
+    inviteAgain: async (userId) => {
+      calls.push(`inviteAgain ${userId}`);
+      if (!state.steppedUp) throw new PasswordNeeded();
+      return { sent: options.mailDown !== true };
+    },
+    acceptInvitation: async (code, password) => {
+      calls.push(`acceptInvitation ${code} ${password}`);
+      return { email: 'new@school.test' };
+    },
     stepUp: async (password) => {
       calls.push('stepUp');
       if (password !== (options.password ?? 'right')) throw new Error('That password is not right.');

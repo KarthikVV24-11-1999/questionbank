@@ -3,7 +3,7 @@ import type { StoredCredential } from '../domain/password-hash.js';
 import type { OneTimeTokenPurpose } from '../domain/session-policy.js';
 import type { User } from '../domain/user.js';
 import { ROLES } from '../../../platform/auth/roles.js';
-import type { AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
+import type { InvitationStore, AuditFor, AuditRecord, CredentialStore, FirstAdminOutcome, TransactionalAudit, RoleChangeOutcome, RoleOperation, RoleStore, SubjectChangeOutcome, NewSession, OneTimeTokenStore, PersonRow, SessionRecord, SessionRevocation, SessionStore, UserStore, UserWithCredential } from '../application/ports.js';
 
 /**
  * Identity's tables (M8-01). Every write that has to move together does so in one transaction: a credential that changes takes the user's sessions with it, a rotated
@@ -92,6 +92,41 @@ export class PostgresUserStore implements UserStore {
 
   async rehash(userId: string, credential: StoredCredential, at: Date): Promise<void> {
     await this.pool.query('UPDATE identity.credential SET algorithm = $2, n = $3, r = $4, p = $5, key_length = $6, salt = $7, hash = $8, changed_at = $9 WHERE user_id = $1', [userId, ...credentialColumns(credential), at]);
+  }
+}
+
+export class PostgresInvitationStore implements InvitationStore {
+  constructor(
+    private readonly pool: Pool,
+    private readonly audit: TransactionalAudit,
+  ) {}
+
+  async invite(user: User, audits: readonly AuditRecord[]): Promise<boolean> {
+    return inTransaction(this.pool, async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO identity.app_user (user_id, email, email_normalized, roles, subjects, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (email_normalized) DO NOTHING`,
+        [user.userId, user.email, user.emailNormalized, [...user.roles], [...(user.subjects ?? [])], user.createdAt],
+      );
+      if (inserted.rowCount === 0) return false;
+      for (const audit of audits) await this.audit.recordWithin(client, audit);
+      return true;
+    });
+  }
+
+  async accept(change: { readonly tokenHash: Uint8Array; readonly credential: StoredCredential; readonly at: Date; readonly audit: AuditFor }): Promise<{ readonly userId: string; readonly email: string } | null> {
+    return inTransaction(this.pool, async (client) => {
+      const spent = await consumeOn(client, change.tokenHash, 'invitation', change.at);
+      if (spent === null) return null;
+      const { rows } = await client.query<{ email: string }>('UPDATE identity.app_user SET email_verified_at = COALESCE(email_verified_at, $2) WHERE user_id = $1 AND disabled_at IS NULL RETURNING email', [spent.userId, change.at]);
+      if (rows[0] === undefined) return null;
+      const made = await client.query(
+        `INSERT INTO identity.credential (user_id, algorithm, n, r, p, key_length, salt, hash, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (user_id) DO NOTHING`,
+        [spent.userId, ...credentialColumns(change.credential), change.at],
+      );
+      if (made.rowCount === 0) return null;
+      await this.audit.recordWithin(client, change.audit(spent.userId));
+      return { userId: spent.userId, email: rows[0].email };
+    });
   }
 }
 
@@ -260,8 +295,10 @@ const FIRST_ADMIN_LOCK = 8_100_001;
 
 export class PostgresRoleStore implements RoleStore {
   async list(): Promise<readonly PersonRow[]> {
-    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null }>('SELECT user_id, email, roles, subjects, disabled_at FROM identity.app_user ORDER BY email_normalized');
-    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null }));
+    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null; invited: boolean }>(
+      `SELECT user_id, email, roles, subjects, disabled_at, NOT EXISTS (SELECT 1 FROM identity.credential c WHERE c.user_id = u.user_id) AS invited FROM identity.app_user u ORDER BY email_normalized`,
+    );
+    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null, invited: row.invited }));
   }
 
   constructor(
@@ -287,7 +324,7 @@ export class PostgresRoleStore implements RoleStore {
       if (!held) return { status: 'unchanged', userId: target.user_id, roles: target.roles };
       if (target.roles.length === 1) return { status: 'last_role' };
       if (change.role === ROLES.admin && target.disabled_at === null) {
-        const others = await client.query('SELECT 1 FROM identity.app_user WHERE $1 = ANY(roles) AND disabled_at IS NULL AND user_id <> $2 LIMIT 1', [ROLES.admin, target.user_id]);
+        const others = await client.query(`SELECT 1 FROM identity.app_user u JOIN identity.credential c USING (user_id) WHERE $1 = ANY(u.roles) AND u.disabled_at IS NULL AND u.user_id <> $2 LIMIT 1`, [ROLES.admin, target.user_id]);
         if (others.rowCount === 0) return { status: 'last_admin' };
       }
       const updated = await client.query<{ roles: string[] }>('UPDATE identity.app_user SET roles = array_remove(roles, $2) WHERE user_id = $1 RETURNING roles', [target.user_id, change.role]);

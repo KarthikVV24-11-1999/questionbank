@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -93,6 +93,25 @@ describe('being signed out is only ever the server\'s word', () => {
   it('a server that is failing shows the app too', async () => {
     const identity = new FakeIdentityApi();
     identity.refuse.signedIn = refusal(503, 'The service is unavailable. Try again shortly.');
+    open({ identity });
+    expect(await screen.findByText('The app')).toBeInTheDocument();
+  });
+});
+
+describe('a member of staff\'s account', () => {
+  it('is shown none of the student screens, and can sign out of it', async () => {
+    const identity = Object.assign(new FakeIdentityApi(), { session: true, staff: true });
+    const { onOpen } = open({ identity });
+    expect(await screen.findByRole('heading', { name: 'This account is for Studio' })).toBeInTheDocument();
+    expect(screen.queryByText('The app')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('/'));
+    expect(identity.session).toBe(false);
+  });
+
+  it('is not guessed at where who they are cannot be asked', async () => {
+    const identity = signedIn();
+    identity.refuse.staffOnly = new Error('no line');
     open({ identity });
     expect(await screen.findByText('The app')).toBeInTheDocument();
   });

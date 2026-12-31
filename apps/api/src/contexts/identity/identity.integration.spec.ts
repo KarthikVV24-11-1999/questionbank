@@ -823,7 +823,7 @@ describe('typing the password again (ADR-0067)', () => {
     const listed = await http().get('/v1/identity/people').set('Authorization', `Bearer ${boss.token}`);
     expect(listed.status).toBe(200);
     expect(listed.body.people.map((person: { email: string }) => person.email)).toContain(boss.other.email);
-    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['disabled', 'email', 'roles', 'subjects', 'userId']);
+    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['disabled', 'email', 'invited', 'roles', 'subjects', 'userId']);
     const learner = await loggedIn(boss.other.email);
     expect((await http().get('/v1/identity/people').set('Authorization', `Bearer ${learner.token}`)).status).toBe(403);
   });

@@ -42,10 +42,10 @@ describe('the parameters a password is hashed under', () => {
 });
 
 describe('how long things last', () => {
-  it('is thirty days for a session, a week idle, a minute between records of use, two days for a verification code and an hour for a recovery code', () => {
+  it('is thirty days for a session, a week idle, a minute between records of use, two days for a verification code and an hour for a recovery code, and a week for an invitation', () => {
     const hour = 3_600_000;
     expect([SESSION_LIFETIME_MS, SESSION_IDLE_MS, SESSION_TOUCH_EVERY_MS]).toEqual([30 * 24 * hour, 7 * 24 * hour, 60_000]);
-    expect(ONE_TIME_TOKEN_TTL_MS).toEqual({ email_verification: 48 * hour, password_recovery: hour });
+    expect(ONE_TIME_TOKEN_TTL_MS).toEqual({ email_verification: 48 * hour, password_recovery: hour, invitation: 7 * 24 * hour });
   });
 });
 

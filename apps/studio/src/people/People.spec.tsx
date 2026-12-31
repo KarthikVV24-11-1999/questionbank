@@ -144,3 +144,70 @@ describe('the page an administrator keeps people on', () => {
     expect(await accessibilityViolations(view.container)).toEqual([]);
   });
 });
+
+describe('adding a person', () => {
+  const form = () => screen.getByRole('form', { name: 'Add a person' });
+  const fill = async (user: ReturnType<typeof userEvent.setup>, email: string) => {
+    await user.type(within(form()).getByLabelText('Their email address'), email);
+    await user.click(within(form()).getByRole('checkbox', { name: 'Author' }));
+    await user.click(within(form()).getByRole('checkbox', { name: 'Physics' }));
+    await user.click(within(form()).getByRole('button', { name: 'Send the invitation' }));
+  };
+
+  it('invites them with their roles and subjects, and lists them as not yet having a password', async () => {
+    const user = userEvent.setup();
+    const { api, calls } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    await fill(user, 'new@school.test');
+    expect(await within(form()).findByRole('status')).toHaveTextContent('new@school.test is added and has been sent a link to choose a password.');
+    expect(calls).toContain('invite new@school.test author physics');
+    const row = await screen.findByRole('row', { name: /new@school.test/u });
+    expect(within(row).getByText('Invited, no password yet')).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Send the invitation again to new@school.test' }));
+    expect(await screen.findByText('Done: send new@school.test the invitation again.')).toBeInTheDocument();
+    expect(calls).toContain('inviteAgain u-new@school.test');
+  });
+
+  it('asks what they will do, and in which subjects where the work needs one', async () => {
+    const user = userEvent.setup();
+    const { api, calls } = memoryStaff({ people });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    await user.type(within(form()).getByLabelText('Their email address'), 'new@school.test');
+    const send = within(form()).getByRole('button', { name: 'Send the invitation' });
+    await user.click(send);
+    expect(within(form()).getByRole('alert')).toHaveTextContent('Choose what they will do.');
+    expect(within(form()).queryByRole('checkbox', { name: 'Physics' })).toBeNull();
+    await user.click(within(form()).getByRole('checkbox', { name: 'Reviewer' }));
+    await user.click(send);
+    expect(within(form()).getByRole('alert')).toHaveTextContent('Choose at least one subject');
+    // a publisher needs none, and none chosen earlier is sent for them
+    await user.click(within(form()).getByRole('checkbox', { name: 'Physics' }));
+    await user.click(within(form()).getByRole('checkbox', { name: 'Reviewer' }));
+    await user.click(within(form()).getByRole('checkbox', { name: 'Publisher' }));
+    await user.click(send);
+    await within(form()).findByRole('status');
+    expect(calls).toContain('invite new@school.test content_ops ');
+    expect(await accessibilityViolations(document.body)).toEqual([]);
+  });
+
+  it('asks for the password first, says an address is taken, and says when the message did not go', async () => {
+    const user = userEvent.setup();
+    const { api, calls } = memoryStaff({ people, needsStepUp: true, mailDown: true });
+    render(<People api={api} myUserId="u-me" />);
+    await screen.findByText('asha@example.com');
+    await fill(user, 'asha@example.com');
+    const dialog = await screen.findByRole('dialog', { name: 'Check it is you' });
+    await user.type(within(dialog).getByLabelText('Your password'), 'right');
+    await user.click(within(dialog).getByRole('button', { name: 'Go on' }));
+    expect(await within(form()).findByRole('alert')).toHaveTextContent('That address already has an account.');
+    await user.clear(within(form()).getByLabelText('Their email address'));
+    await user.type(within(form()).getByLabelText('Their email address'), 'new@school.test');
+    await user.click(within(form()).getByRole('button', { name: 'Send the invitation' }));
+    expect(await within(form()).findByRole('status')).toHaveTextContent('the message could not be sent');
+    await user.click(await screen.findByRole('button', { name: 'Send the invitation again to new@school.test' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The message could not be sent.');
+    expect(calls.filter((one) => one === 'stepUp')).toHaveLength(1);
+  });
+});

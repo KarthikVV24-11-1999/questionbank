@@ -34,6 +34,13 @@ export class FakeIdentityApi implements IdentityApi {
     this.record('logout');
     this.session = false;
   }
+  /** Set where the account signed in is a member of staff's alone. */
+  staff = false;
+  async staffOnly(): Promise<boolean> {
+    const refusal = this.refuse.staffOnly;
+    if (refusal !== undefined) throw refusal;
+    return this.staff;
+  }
   async resendVerification(): Promise<void> {
     this.record('resendVerification');
   }

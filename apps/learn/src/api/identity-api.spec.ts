@@ -144,3 +144,14 @@ describe('a busy refusal is waited out, and only that (M8-57, D129)', () => {
     expect(forgotten).toBeTypeOf('function');
   });
 });
+
+describe('whose account it is', () => {
+  const holding = (roles: string[]) => rig(() => ({ userId: 'u', roles })).api.staffOnly();
+
+  it('is a member of staff\'s only where it holds roles and none of them is the student one', async () => {
+    expect(await holding(['author', 'reviewer'])).toBe(true);
+    expect(await holding(['learner', 'author'])).toBe(false);
+    expect(await holding(['learner'])).toBe(false);
+    expect(await holding([])).toBe(false);
+  });
+});

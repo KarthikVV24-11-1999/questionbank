@@ -24,8 +24,11 @@ export const NO_STAFF_ROLE = 'You are signed in, but this account has no role in
 /** The code of a link to choose a new password, from the part of the address after `#`, which a browser sends to no server. */
 const resetCodeOf = (hash: string): string | null => /^#reset=([A-Za-z0-9_-]{8,256})$/u.exec(hash)?.[1] ?? null;
 
+const inviteCodeOf = (hash: string): string | null => /^#invite=([A-Za-z0-9_-]{8,256})$/u.exec(hash)?.[1] ?? null;
+
 export function Access({ api, children }: AccessProps): JSX.Element {
   const [code, setCode] = useState(() => resetCodeOf(window.location.hash));
+  const [invitation, setInvitation] = useState(() => inviteCodeOf(window.location.hash));
   const [changed, setChanged] = useState(false);
   const [state, setState] = useState<State>({ kind: 'opening' });
   const [tries, setTries] = useState(0);
@@ -54,6 +57,16 @@ export function Access({ api, children }: AccessProps): JSX.Element {
     );
   }, [api]);
 
+  if (invitation !== null) {
+    const leave = (signedIn: boolean): void => {
+      window.history.replaceState(null, '', '/');
+      setInvitation(null);
+      setSignedInHere(signedIn);
+      setState({ kind: 'opening' });
+      setTries(tries + 1);
+    };
+    return <Welcome api={api} code={invitation} onDone={() => leave(true)} onBack={() => leave(false)} />;
+  }
   if (code !== null) {
     const leave = (done: boolean): void => {
       window.history.replaceState(null, '', '/');
@@ -208,6 +221,47 @@ function NewPassword({ api, code, onDone, onBack }: { readonly api: StaffApi; re
         {problem === null ? null : <p role="alert">{problem}</p>}
         <button type="submit" className="qb-button--main" disabled={busy}>
           Change my password
+        </button>
+      </form>
+      <button type="button" className="qb-button--quiet" onClick={onBack}>
+        Back to sign in
+      </button>
+    </main>
+  );
+}
+
+/** Where an invitation's link lands: the person chooses a password and is signed in with it. */
+function Welcome({ api, code, onDone, onBack }: { readonly api: StaffApi; readonly code: string; readonly onDone: () => void; readonly onBack: () => void }): JSX.Element {
+  const passwordId = useId();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    api.acceptInvitation(code, password).then(
+      // the password is chosen whether or not signing in with it now works: where it does not, the sign-in form is what comes next
+      ({ email }) => api.signIn(email, password).then(onDone, onBack),
+      (error: unknown) => {
+        setBusy(false);
+        setProblem(error instanceof Error ? error.message : 'Your password could not be set.');
+      },
+    );
+  };
+
+  return (
+    <main className="qb-studio-access">
+      <h1>Welcome to the Studio</h1>
+      <p>Choose a password. You will sign in with it and your email address.</p>
+      <form onSubmit={submit}>
+        <label htmlFor={passwordId}>Password, at least 12 characters</label>
+        <input id={passwordId} type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
+        {problem === null ? null : <p role="alert">{problem}</p>}
+        <button type="submit" className="qb-button--main" disabled={busy}>
+          Set my password
         </button>
       </form>
       <button type="button" className="qb-button--quiet" onClick={onBack}>

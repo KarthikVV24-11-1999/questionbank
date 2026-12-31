@@ -52,9 +52,9 @@ describe('the Studio\'s session calls', () => {
   });
 
   it('lists the people and changes roles on the identity routes', async () => {
-    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/people') ? { people: [{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false }] } : {}));
+    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/people') ? { people: [{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false }] } : {}));
     const api = createStaffApi(client);
-    expect(await api.people()).toEqual([{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false }]);
+    expect(await api.people()).toEqual([{ userId: 'u', email: 'a@example.com', roles: ['author'], disabled: false, invited: false }]);
     await api.assign('a@example.com', 'reviewer');
     await api.remove('a@example.com', 'author');
     expect(asked.map((call) => `${call.method ?? 'GET'} ${call.path}`)).toEqual(['GET /v1/identity/people', 'POST /v1/identity/roles/assign', 'POST /v1/identity/roles/remove']);
@@ -67,5 +67,22 @@ describe('the Studio\'s session calls', () => {
       const source = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
       expect(source, file).not.toMatch(/localStorage|sessionStorage|readDevToken|decodeSubject|qb-dev-token|atob\(/u);
     }
+  });
+});
+
+describe('the calls an invitation makes', () => {
+  it('sends each to its own route, and turns a refusal into a sentence', async () => {
+    const { client, asked } = clientAnswering((options) => (options.path.endsWith('/accept') ? { email: 'new@school.test' } : { sent: true }));
+    const api = createStaffApi(client);
+    expect(await api.invite('new@school.test', ['author'], ['physics'])).toEqual({ sent: true });
+    expect(await api.inviteAgain('u-1')).toEqual({ sent: true });
+    expect(await api.acceptInvitation('code', 'a long new password')).toEqual({ email: 'new@school.test' });
+    expect(asked.map((one) => [one.path, one.body])).toEqual([
+      ['/v1/identity/invitations', { email: 'new@school.test', roles: ['author'], subjects: ['physics'] }],
+      ['/v1/identity/invitations/again', { userId: 'u-1' }],
+      ['/v1/identity/invitations/accept', { token: 'code', newPassword: 'a long new password' }],
+    ]);
+    const refusing = createStaffApi(clientAnswering(() => Promise.reject(problem(409, 'ACCOUNT_EXISTS'))).client);
+    await expect(refusing.invite('a@b.test', ['author'], [])).rejects.toThrow('That address already has an account.');
   });
 });

@@ -199,7 +199,8 @@ export class RequestPasswordRecoveryHandler {
     const email = normalizeEmail(command.email);
     const found = email.ok ? await this.deps.users.findByEmail(email.value) : null;
     const now = this.deps.clock.now();
-    if (found !== null && found.user.disabledAt === null) {
+    // an account with no password yet is an invitation not taken up: it is sent again by an administrator, and nothing is mailed from here
+    if (found !== null && found.user.disabledAt === null && found.credential !== null) {
       // the link opens where it was asked from, and "where" is one of the two addresses this service is set up with: nothing a caller sends is ever put in a message
       const publicUrl = command.from === 'studio' ? (this.deps.studioUrl ?? this.deps.publicUrl) : this.deps.publicUrl;
       await issueAndMail({ ...this.deps, publicUrl }, found.user, 'password_recovery', now, { report: this.deps.mailFailed, correlationId: context.correlationId });

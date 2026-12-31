@@ -28,12 +28,13 @@ export function sessionState(session: SessionFacts, now: Date): SessionState {
 }
 
 /** What a one-time token is for, and how long it is good for. */
-export const ONE_TIME_TOKEN_PURPOSES = ['email_verification', 'password_recovery'] as const;
+export const ONE_TIME_TOKEN_PURPOSES = ['email_verification', 'password_recovery', 'invitation'] as const;
 export type OneTimeTokenPurpose = (typeof ONE_TIME_TOKEN_PURPOSES)[number];
 
 export const ONE_TIME_TOKEN_TTL_MS: Readonly<Record<OneTimeTokenPurpose, number>> = Object.freeze({
   email_verification: 48 * 3_600_000,
   password_recovery: 3_600_000,
+  invitation: 7 * 24 * 3_600_000,
 });
 
 export interface OneTimeTokenFacts {

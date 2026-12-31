@@ -133,6 +133,23 @@ export class IdentityController {
     await this.run(response, headers, this.handlers.listPeople, {}, 200, 'session', null, ip);
   }
 
+  /** Admin only, with the password typed again: an account for a member of staff, who is sent a link to choose a password. */
+  @Post('/v1/identity/invitations')
+  async invite(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.invitePerson, { email: field(body, 'email'), roles: field(body, 'roles'), subjects: field(body, 'subjects') }, 200, 'session', null, ip);
+  }
+
+  @Post('/v1/identity/invitations/again')
+  async inviteAgain(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.sendInvitationAgain, { userId: field(body, 'userId') }, 200, 'session', null, ip);
+  }
+
+  /** The invited person, who has no session yet: the code in their message is what says who they are. */
+  @Post('/v1/identity/invitations/accept')
+  async acceptInvitation(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.acceptInvitation, { token: field(body, 'token'), newPassword: field(body, 'newPassword') }, 200, 'anonymous', { route: 'reset', action: 'reset', subject: null }, ip);
+  }
+
   @Post('/v1/identity/roles/assign')
   async assignRole(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
     await this.run(response, headers, this.handlers.assignRole, { email: field(body, 'email'), role: field(body, 'role') }, 200, 'session', null, ip);

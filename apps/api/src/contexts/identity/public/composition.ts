@@ -6,6 +6,7 @@ import { IdentityModule } from '../api/identity.module.js';
 import type { PrincipalResolver } from '../api/identity.controller.js';
 import { ChangePasswordHandler, LoginHandler, RegisterHandler, type MailFailureReport, RequestPasswordRecoveryHandler, ResetPasswordHandler } from '../application/handlers/credential-handlers.js';
 import { AssignRoleHandler, AssignSubjectHandler, BootstrapFirstAdminHandler, ListPeopleHandler, RemoveRoleHandler, RemoveSubjectHandler } from '../application/handlers/role-handlers.js';
+import { AcceptInvitationHandler, InvitePersonHandler, SendInvitationAgainHandler } from '../application/handlers/invitation-handlers.js';
 import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler, StepUpHandler, WhoAmIHandler } from '../application/handlers/session-handlers.js';
 import { RequestEmailVerificationHandler, VerifyEmailHandler } from '../application/handlers/verification-handlers.js';
 import type { TransactionalAudit, BoundedRunner, BreachedPasswords, Clock, IdentifierFactory, MailPort, PasswordHasher, RateLimiter } from '../application/ports.js';
@@ -19,7 +20,7 @@ export { sessionCookies } from '../api/session-cookies.js';
 import { BundledPasswordList } from '../infrastructure/bundled-password-list.js';
 import { BoundedPasswordHasher } from '../infrastructure/bounded-password-hasher.js';
 import { ScryptPasswordHasher } from '../infrastructure/scrypt-password-hasher.js';
-import { PostgresCredentialStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
+import { PostgresCredentialStore, PostgresInvitationStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
 import { PostgresPrincipalResolver, SessionResolutions, sessionAuthentication, type AuthLogger } from '../infrastructure/session-principals.js';
 import { CryptoTokenFactory } from '../infrastructure/token-factory.js';
 
@@ -121,6 +122,9 @@ export interface IdentityHandlers {
   readonly removeRole: RemoveRoleHandler;
   readonly assignSubject: AssignSubjectHandler;
   readonly removeSubject: RemoveSubjectHandler;
+  readonly invitePerson: InvitePersonHandler;
+  readonly sendInvitationAgain: SendInvitationAgainHandler;
+  readonly acceptInvitation: AcceptInvitationHandler;
 }
 
 export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandlers {
@@ -143,7 +147,12 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
   // a send that did not go leaves one warning with the purpose and the correlation id: no address, no body, no code
   const mailFailed: MailFailureReport = ({ purpose, correlationId, reason }) =>
     deps.refusals?.log({ level: 'warn', message: 'a message was not sent', correlationId, context: 'identity.mail', attributes: { errorCode: 'MAIL_SEND_FAILED', reason: `${purpose}: ${reason}`, route: purpose } });
+  const invitations = new PostgresInvitationStore(deps.pool, deps.audit);
+  const sending = { oneTime, tokens: common.tokens, identifiers: deps.identifiers, mail: deps.mail, mailFailed, studioUrl: deps.studioUrl ?? deps.publicUrl };
   return {
+    invitePerson: new InvitePersonHandler({ ...sending, invitations, clock: deps.clock }),
+    sendInvitationAgain: new SendInvitationAgainHandler({ ...sending, users, clock: deps.clock }),
+    acceptInvitation: new AcceptInvitationHandler({ ...common, invitations }),
     register: new RegisterHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, mailFailed }),
     login: new LoginHandler({ ...common, sessions, maxSessionsPerUser: deps.maxSessionsPerUser }),
     requestPasswordRecovery: new RequestPasswordRecoveryHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, studioUrl: deps.studioUrl, mailFailed }),

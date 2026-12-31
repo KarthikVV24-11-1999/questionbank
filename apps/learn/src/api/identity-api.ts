@@ -8,6 +8,8 @@ import { z } from 'zod';
 export interface IdentityApi {
   /** Whether a session is in force, and if it was ended by a later sign-in, that. An error for anything but the server's answer, so a lost connection is not read as being signed out. */
   signedIn(): Promise<SessionStatus>;
+  /** Whether the signed-in account is a member of staff's and not a student's: it holds roles and `learner` is not one of them. */
+  staffOnly(): Promise<boolean>;
   register(email: string, password: string): Promise<void>;
   login(email: string, password: string): Promise<void>;
   logout(): Promise<void>;
@@ -22,6 +24,7 @@ export interface IdentityApi {
 const answered = z.object({}).passthrough();
 const sessionStatus = z.object({ signedIn: z.boolean(), endedBy: z.literal('another_sign_in').nullable() });
 export type SessionStatus = z.infer<typeof sessionStatus>;
+const holder = z.object({ roles: z.array(z.string()) });
 
 /**
  * A refusal for being busy is the password hasher's queue being full (a derive takes 160 to 220 ms of CPU, and a class signing in together is a queue, D129): the server answers 503 and says it is
@@ -57,6 +60,7 @@ export function createIdentityApi(client: ApiClient, pause: (ms: number) => Prom
   const verified = new Map<string, Promise<void>>();
   return {
     signedIn: () => client.request({ path: '/v1/identity/session', responseSchema: sessionStatus }),
+    staffOnly: () => client.request({ path: '/v1/identity/me', responseSchema: holder }).then((me) => me.roles.length > 0 && !me.roles.includes('learner')),
     register: (email, password) => whileBusy(() => post('/register', { email, password }), pause, random),
     login: (email, password) => whileBusy(() => post('/login', { email, password }), pause, random),
     logout: () => post('/logout'),

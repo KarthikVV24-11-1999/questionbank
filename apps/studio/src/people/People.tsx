@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type JSX } from 'react';
 import type { Person } from '@questionbank/contracts/staff-identity';
 import { PasswordNeeded, type StaffApi } from '../session/staff-api.js';
+import { AddPerson } from './AddPerson.js';
 
 /**
  * The page an administrator keeps people on: who has an account, which roles and subjects each holds, and giving or taking one away. Changing a role or a subject asks for the password
@@ -34,7 +35,7 @@ const subjectName = (subject: string): string => SUBJECTS.find(([id]) => id === 
 const NEEDS_SUBJECT = ['author', 'reviewer'];
 
 interface Change {
-  readonly kind: 'assign' | 'remove' | 'assignSubject' | 'removeSubject';
+  readonly kind: 'assign' | 'remove' | 'assignSubject' | 'removeSubject' | 'inviteAgain';
   readonly email: string;
   readonly value: string;
 }
@@ -45,6 +46,8 @@ const describe = (change: Change): string => {
       return `give the ${nameOf(change.value).toLowerCase()} role`;
     case 'remove':
       return `take away the ${nameOf(change.value).toLowerCase()} role`;
+    case 'inviteAgain':
+      return `send ${change.email} the invitation again`;
     case 'assignSubject':
       return `give the subject ${subjectName(change.value).toLowerCase()}`;
     default:
@@ -77,6 +80,10 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
         return api.assign(change.email, change.value);
       case 'remove':
         return api.remove(change.email, change.value);
+      case 'inviteAgain':
+        return api.inviteAgain(change.value).then(({ sent }) => {
+          if (!sent) throw new Error('The message could not be sent. Try again in a moment.');
+        });
       case 'assignSubject':
         return api.assignSubject(change.email, change.value);
       default:
@@ -194,6 +201,8 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
         <button type="submit">Give the role</button>
       </form>
 
+      <AddPerson api={api} onAdded={load} />
+
       {people === null ? (
         problem === null ? <p role="status">Opening the list…</p> : null
       ) : (
@@ -230,6 +239,14 @@ function PersonRow({ person, mine, run }: { readonly person: Person; readonly mi
       <th scope="row">
         {person.email}
         {mine ? ' (you)' : ''}
+        {person.invited ? (
+          <>
+            <span className="qb-muted"> Invited, no password yet </span>
+            <button type="button" aria-label={`Send the invitation again to ${person.email}`} onClick={() => run({ kind: 'inviteAgain', email: person.email, value: person.userId })}>
+              Send again
+            </button>
+          </>
+        ) : null}
       </th>
       <td>
         <ul aria-label={`Roles of ${person.email}`} className="qb-plain">

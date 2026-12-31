@@ -7,9 +7,14 @@ import { z } from 'zod';
 export const MeSchema = z.object({ userId: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional() });
 export type Me = z.infer<typeof MeSchema>;
 
-export const PersonSchema = z.object({ userId: z.string(), email: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional(), disabled: z.boolean() });
+export const PersonSchema = z.object({ userId: z.string(), email: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional(), disabled: z.boolean(), invited: z.boolean() });
 export type Person = z.infer<typeof PersonSchema>;
 export const PeopleSchema = z.object({ people: z.array(PersonSchema) });
+
+/** An invitation: whether its message went. */
+export const InvitedSchema = z.object({ sent: z.boolean() });
+/** Whose invitation was taken up, so that the page can sign them in. */
+export const AcceptedSchema = z.object({ email: z.string() });
 
 /** A call whose answer is read for nothing but that it came. */
 export const AnsweredSchema = z.object({}).passthrough();
