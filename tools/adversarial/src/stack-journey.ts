@@ -278,7 +278,7 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
     if (REPORT !== undefined) await writeFile(REPORT, JSON.stringify({ totalMs: total, steps, topic, text }, null, 2));
     expect(problems.filter((problem) => !/Failed to load resource/u.test(problem)), 'the page logged errors').toEqual([]);
   });
-  it.skipIf(STUDIO === undefined || STUDIO_ADMIN_FILE === undefined)('an administrator signs in to Studio on its own address, in a real browser, and is shown the sections', async () => {
+  it.skipIf(STUDIO === undefined || STUDIO_ADMIN_FILE === undefined)('an administrator signs in to Studio on its own address, in a real browser, and is shown the people', async () => {
     const who = JSON.parse(await readFile(STUDIO_ADMIN_FILE as string, 'utf8')) as { email: string; password: string };
     // the first run's browser is closed and its profile removed before this one starts its own
     await chrome?.close().catch(() => undefined);
@@ -294,7 +294,8 @@ describe('a stranger reaches a first named recommendation in a real browser', ()
       await page.getByLabel('Email').fill(who.email);
       await page.getByLabel('Password').fill(who.password);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      await page.getByRole('navigation', { name: 'Studio sections' }).waitFor({ timeout: WAIT });
+      // the first administrator has one place to be, so there is no sidebar to wait for: the page of people is what they land on
+      await page.getByRole('heading', { name: 'People', exact: true }).waitFor({ timeout: WAIT });
     } catch (error) {
       throw new Error(`${error instanceof Error ? error.message : String(error)}\n${await describePage(page)}`);
     }
