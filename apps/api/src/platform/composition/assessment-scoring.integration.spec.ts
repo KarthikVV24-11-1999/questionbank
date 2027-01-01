@@ -712,9 +712,12 @@ describe('from a finding to a started practice run, in one action (M7-58)', () =
 });
 
 describe('the scheduler in the composed application (M6-42, D36)', () => {
+  // the scheduler remembers when each job last ran, and a test above has run it on the real clock: these ticks are days after
+  // today, whenever today is, so a job is due at each. A date written out here stops being in the future
+  const daysFromToday = (days: number) => new Date(Date.now() + days * 86_400_000);
   it('is built, not started: creating the application scheduled nothing, and a tick with the moment supplied runs every job', async () => {
     expect(background.scheduler.names).toEqual(['outbox.drain', 'rate-counters.reap', 'assessment.sweep-windows', 'assessment.submit-expired', 'content.review-ageing', 'identity.unconfirmed-accounts.remove']);
-    const report = await background.scheduler.tick(new Date('2027-01-01T00:00:00.000Z'));
+    const report = await background.scheduler.tick(daysFromToday(1));
     expect(report.jobs.map((job) => job.outcome)).toEqual(['ran', 'ran', 'ran', 'ran', 'ran', 'ran']);
   });
 
@@ -725,7 +728,7 @@ describe('the scheduler in the composed application (M6-42, D36)', () => {
     const attemptId = created.body.attempt.attemptId as string;
     now = '2026-10-21T12:30:00.000Z';
     appClock = () => new Date(now);
-    const report = await background.scheduler.tick(new Date('2027-02-01T00:00:00.000Z'));
+    const report = await background.scheduler.tick(daysFromToday(2));
     expect(report.jobs.filter((job) => job.outcome === 'failed')).toEqual([]);
     const { rows } = await database.pool.query<{ state: string }>('SELECT state FROM assessment.attempt WHERE attempt_id = $1', [attemptId]);
     expect(rows[0]!.state).toBe('abandoned');
