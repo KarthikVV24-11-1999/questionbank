@@ -22,6 +22,8 @@ import { createReviewApi } from './review/review-api.js';
 import { Publish } from './publish/Publish.js';
 import { NeededTopics } from './needed/NeededTopics.js';
 import { createPublishApi } from './publish/publish-api.js';
+import { Generate } from './generate/Generate.js';
+import { createGenerateApi, originOf } from './generate/generate-api.js';
 import { forgetWhatWasWritten, somethingWouldBeLost } from './write/remembered.js';
 import { createWriteApi } from './write/write-api.js';
 
@@ -42,7 +44,8 @@ const client = createClient({ baseUrl: window.location.origin, getToken: () => n
 const staff = createStaffApi(client);
 const write = createWriteApi(client);
 const upload = createUploadApi(client);
-const review = createReviewApi(client);
+const review = createReviewApi(client, (itemId) => originOf(client, itemId));
+const generate = createGenerateApi(client);
 const publish = createPublishApi(client);
 
 function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly myUserId: string; readonly roles: readonly string[]; readonly subjects: readonly string[]; readonly signedInHere: boolean; readonly signOut: () => void }): JSX.Element {
@@ -81,9 +84,10 @@ function App({ myUserId, roles, subjects, signedInHere, signOut }: { readonly my
       {shown === 'my-questions' ? <MyQuestions key={new URLSearchParams(search).get('upload') ?? 'all'} api={write} userId={myUserId} upload={new URLSearchParams(search).get('upload')} onOpen={(itemId) => navigate('write', { search: `?question=${encodeURIComponent(itemId)}` })} onOpenUnfinished={(id) => navigate('write', { search: `?unfinished=${encodeURIComponent(id)}` })} onWrite={() => navigate('write')} /> : null}
       {shown === 'review-queue' ? <Review api={review} subjects={subjects} topics={write.topics} onWaiting={(total) => setCount('review-queue', total)} {...(offered.some((destination) => destination.id === 'publish') ? { onPublish: () => navigate('publish') } : {})} /> : null}
       {shown === 'publish' ? <Publish api={publish} stepUp={staff.stepUp} topics={write.topics} onWaiting={(total) => setCount('publish', total)} /> : null}
+      {shown === 'generate' ? <Generate api={generate} topics={write.topics} runId={new URLSearchParams(search).get('run')} onOpenRun={(runId) => navigate('generate', runId === null ? undefined : { search: `?run=${encodeURIComponent(runId)}` })} /> : null}
       {shown === 'needed-topics' ? <NeededTopics shortTopics={publish.shortTopics} {...(offered.some((destination) => destination.id === 'write') ? { onWrite: () => navigate('write') } : {})} /> : null}
       {shown === 'authoring' ? <Authoring myUserId={myUserId} /> : null}
-      {shown === 'people' ? <People api={staff} myUserId={myUserId} /> : null}
+      {shown === 'people' ? <People api={staff} myUserId={myUserId} onOwnChanged={() => window.location.reload()} /> : null}
       {shown === null && !atTheDoor && !astray ? (
         <div role="alert">
           <h2>Page not found</h2>

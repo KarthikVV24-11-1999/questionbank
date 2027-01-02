@@ -9,6 +9,7 @@ import {
   type AuthoringSolutionForQuestion,
 } from '@questionbank/contracts/content-schemas';
 import { z } from 'zod';
+import type { WrittenBy } from '../generate/generate-api.js';
 import type { Version } from '../questions/QuestionView.js';
 
 export interface Claim {
@@ -31,6 +32,8 @@ export interface ToReview {
   readonly version: Version;
   readonly solution: AuthoringSolutionForQuestion | null;
   readonly similar: readonly Similar[];
+  /** Present when a model wrote the question. */
+  readonly writtenBy?: WrittenBy | undefined;
 }
 
 export type Decision =
@@ -91,7 +94,7 @@ export function said(error: unknown, holding = false): Error {
 
 const Done = z.object({}).passthrough();
 
-export function createReviewApi(client: ApiClient): ReviewApi {
+export function createReviewApi(client: ApiClient, originOf: (itemId: string) => Promise<WrittenBy | undefined> = async () => undefined): ReviewApi {
   const guard = <T>(promise: Promise<T>): Promise<T> => promise.then((value) => value, (error: unknown) => Promise.reject(said(error, true)));
   return {
     waiting: () => client.request({ path: '/v1/authoring/review/waiting', responseSchema: AuthoringWaitingForReviewSchema }).catch((error: unknown) => Promise.reject(said(error))),
@@ -103,12 +106,13 @@ export function createReviewApi(client: ApiClient): ReviewApi {
     read: (claim) =>
       guard(
         (async (): Promise<ToReview> => {
-          const [version, solution, duplicates] = await Promise.all([
+          const [version, solution, duplicates, writtenBy] = await Promise.all([
             client.request({ path: `/v1/authoring/items/${claim.itemId}/versions/${claim.itemVersionId}`, responseSchema: AuthoringItemVersionSchema }),
             client
               .request({ path: `/v1/authoring/items/${claim.itemId}/versions/${claim.itemVersionId}/solution`, responseSchema: AuthoringSolutionForQuestionSchema })
               .catch((error: unknown) => (error instanceof ApiProblemError && error.problem.status === 404 ? null : Promise.reject(error))),
             client.request({ path: `/v1/authoring/review/item-versions/${claim.itemVersionId}/duplicate-candidates`, responseSchema: DuplicateCandidatesResultSchema }),
+            originOf(claim.itemId),
           ]);
           const seen = new Map<string, { itemId: string; itemVersionId: string }>();
           for (const one of [...duplicates.exactMatches, ...duplicates.skeletonMatches, ...duplicates.trigramMatches]) if (!seen.has(one.itemId)) seen.set(one.itemId, { itemId: one.itemId, itemVersionId: one.itemVersionId });
@@ -120,7 +124,7 @@ export function createReviewApi(client: ApiClient): ReviewApi {
                 .then((found) => found as unknown as Version, () => null),
             })),
           );
-          return { claim, version: version as unknown as Version, solution, similar };
+          return { claim, version: version as unknown as Version, solution, similar, writtenBy };
         })(),
       ),
     decide: (toReview, decision) =>

@@ -12,8 +12,8 @@ import type { AccountChange, ApplicationContext, Clock, PersonRow, RoleOperation
  *
  * **What.** The roles a person can hold: the human ones. `guest` is what nobody has logged in is, and `system` and `generation_pipeline` are machines; none of them is assigned to a
  * person, so the command refuses them as it refuses a word that is not a role. Taking a person's last role is refused (the table requires one), and so is taking the last enabled
- * `admin`: the one change that leaves nobody able to make another. Nobody changes their own roles (docs/SECURITY-ARCHITECTURE.md §4: no role can alter its own role set), so a stolen
- * session cannot widen its own reach; it needs a second administrator.
+ * `admin`: the one change that leaves nobody able to make another. An administrator may add to their own roles, with the password typed again, and takes nothing
+ * from them (DEC-M8-59): they keep their Administrator role until another administrator removes it.
  *
  * **When it takes effect.** At the person's next request. A session does not carry the roles it was made with; `SessionAuthenticator` reads the user on every request, so a revoked
  * `admin` acts as one for no longer than the request in flight when it was revoked (DEC-M8-5 in docs/IMPLEMENTATION-DECISIONS.md).
@@ -76,7 +76,7 @@ async function change(deps: Deps, operation: RoleOperation, command: { readonly 
     case 'not_found':
       return err(applicationError('NotFound', 'USER_NOT_FOUND', 'There is no one with that address.'));
     case 'self':
-      return err(applicationError('RuleViolation', 'OWN_ROLES', 'Your own roles are changed by another administrator.'));
+      return err(applicationError('RuleViolation', 'OWN_ROLES', 'Another administrator takes a role or a subject from your own account.'));
     case 'last_role':
       return err(applicationError('RuleViolation', 'LAST_ROLE', 'A person must keep at least one role.'));
     case 'last_admin':
@@ -118,8 +118,8 @@ export interface SubjectChanged {
 
 /**
  * Giving a person a subject to write or review in, and taking it away. A subject is not a role: it grants nothing and narrows `author` and `reviewer` to the papers they may
- * touch, so a person with a subject and no role can do nothing with it. It is chosen from a closed list, needs the password typed again, is audited like a role, and is no more one's
- * own to change than a role is. It reaches the content policies at the person's next request, as a `subject:` entry beside their roles.
+ * touch, so a person with a subject and no role can do nothing with it. It is chosen from a closed list, needs the password typed again, is audited like a role, and is added to one's
+ * own account, and not taken from it, as a role is. It reaches the content policies at the person's next request, as a `subject:` entry beside their roles.
  */
 async function changeSubject(deps: Deps, operation: RoleOperation, command: { readonly email: unknown; readonly subject: unknown }, context: ApplicationContext, declared: typeof ASSIGN_SUBJECT_POLICY): Promise<Result<SubjectChanged, ApplicationError>> {
   const permitted = authorize(declared, context);
@@ -149,7 +149,7 @@ async function changeSubject(deps: Deps, operation: RoleOperation, command: { re
     case 'not_found':
       return err(applicationError('NotFound', 'USER_NOT_FOUND', 'There is no one with that address.'));
     case 'self':
-      return err(applicationError('RuleViolation', 'OWN_ROLES', 'Your own roles are changed by another administrator.'));
+      return err(applicationError('RuleViolation', 'OWN_ROLES', 'Another administrator takes a role or a subject from your own account.'));
     case 'unchanged':
       return ok({ userId: outcome.userId, subjects: outcome.subjects, changed: false });
     case 'changed':

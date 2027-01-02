@@ -429,7 +429,8 @@ export class PostgresRoleStore implements RoleStore {
       const { rows } = await client.query<{ user_id: string; roles: string[]; disabled_at: Date | null }>('SELECT user_id, roles, disabled_at FROM identity.app_user WHERE email_normalized = $1 FOR UPDATE', [change.email]);
       const target = rows[0];
       if (target === undefined) return { status: 'not_found' };
-      if (target.user_id === change.actorId) return { status: 'self' };
+      // what is one's own may be added to and never taken from
+      if (target.user_id === change.actorId && change.operation === 'remove') return { status: 'self' };
       const held = target.roles.includes(change.role);
       if (change.operation === 'assign') {
         if (held) return { status: 'unchanged', userId: target.user_id, roles: target.roles };
@@ -454,7 +455,7 @@ export class PostgresRoleStore implements RoleStore {
       const { rows } = await client.query<{ user_id: string; subjects: string[] }>('SELECT user_id, subjects FROM identity.app_user WHERE email_normalized = $1 FOR UPDATE', [change.email]);
       const target = rows[0];
       if (target === undefined) return { status: 'not_found' };
-      if (target.user_id === change.actorId) return { status: 'self' };
+      if (target.user_id === change.actorId && change.operation === 'remove') return { status: 'self' };
       const held = target.subjects.includes(change.subject);
       if (held === (change.operation === 'assign')) return { status: 'unchanged', userId: target.user_id, subjects: target.subjects };
       const updated = await client.query<{ subjects: string[] }>(

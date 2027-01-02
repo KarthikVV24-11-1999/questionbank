@@ -41,6 +41,8 @@ export const DESTINATIONS: readonly Destination[] = Object.freeze([
   // the reviewer's screen, and Content operations' screen for what is approved
   { id: 'review-queue', label: 'Review', path: '/review', enabled: true, live: true, roles: ['reviewer'] },
   { id: 'publish', label: 'Publish', path: '/publish', enabled: true, live: true, roles: ['content_ops'] },
+  // questions written by a model on a topic asked for, which the Publisher reads before they go to review
+  { id: 'generate', label: 'Generate', path: '/generate', enabled: true, live: true, roles: ['content_ops'] },
   // what students need more questions on, for those who write them and those who publish them
   { id: 'needed-topics', label: 'Topics to write', path: '/topics-to-write', enabled: true, live: true, roles: ['author', 'content_ops'] },
   { id: 'queue-management', label: 'Queue Management', path: '/review/queue-management', enabled: true, live: false, roles: ['content_ops'] },

@@ -66,15 +66,23 @@ describe('assigning a role', () => {
 });
 
 describe('changing one\'s own roles', () => {
-  it('is refused, either way, and changes nothing: the store is told who is asking', async () => {
+  it('adds a role, and never takes one: the store is told who is asking', async () => {
     const who = await person({ roles: [ROLES.learner, ROLES.admin] });
     await person({ roles: [ROLES.learner, ROLES.admin] });
-    expect(await store().change({ actorId: who.userId, email: who.email, role: ROLES.author, operation: 'assign', audit: AUDIT('RoleAssigned') })).toEqual({ status: 'self' });
-    expect(await store().change({ actorId: who.userId, email: who.email, role: ROLES.admin, operation: 'remove', audit: AUDIT('RoleRemoved') })).toEqual({ status: 'self' });
-    expect(await rolesOf(who.userId)).toEqual([ROLES.learner, ROLES.admin]);
+    expect(await store().change({ actorId: who.userId, email: who.email, role: ROLES.contentOps, operation: 'assign', audit: AUDIT('RoleAssigned') })).toMatchObject({ status: 'changed' });
+    for (const role of [ROLES.admin, ROLES.contentOps]) {
+      expect(await store().change({ actorId: who.userId, email: who.email, role, operation: 'remove', audit: AUDIT('RoleRemoved') })).toEqual({ status: 'self' });
+    }
+    expect(await rolesOf(who.userId)).toEqual([ROLES.learner, ROLES.admin, ROLES.contentOps]);
   });
 
-  it('is refused only for the asker\'s own row: another person\'s is changed as usual', async () => {
+  it('adds a subject the same way, and never takes one', async () => {
+    const who = await person({ roles: [ROLES.learner, ROLES.admin] });
+    expect(await store().changeSubject({ actorId: who.userId, email: who.email, subject: 'physics', operation: 'assign', audit: AUDIT('SubjectAssigned') })).toMatchObject({ status: 'changed', subjects: ['physics'] });
+    expect(await store().changeSubject({ actorId: who.userId, email: who.email, subject: 'physics', operation: 'remove', audit: AUDIT('SubjectRemoved') })).toEqual({ status: 'self' });
+  });
+
+  it('is limited only for the asker\'s own row: another person\'s is changed as usual', async () => {
     const [asker, other] = [await person({ roles: [ROLES.learner, ROLES.admin] }), await person()];
     expect(await store().change({ actorId: asker.userId, email: other.email, role: ROLES.author, operation: 'assign', audit: AUDIT('RoleAssigned') })).toMatchObject({ status: 'changed' });
   });
@@ -207,9 +215,9 @@ describe('subjects', () => {
     expect((await database.pool.query("SELECT count(*)::int AS n FROM platform.audit_record WHERE target_type = 'UserSubject' AND target_id LIKE $1", [`${who.userId}%`])).rows[0].n).toBe(before);
   });
 
-  it('are not the asker\'s own to change, and an unknown address touches nobody', async () => {
+  it('are not the asker\'s own to take away, and an unknown address touches nobody', async () => {
     const who = await person();
-    expect(await change(who.email, 'physics', 'assign', who.userId)).toEqual({ status: 'self' });
+    expect(await change(who.email, 'physics', 'remove', who.userId)).toEqual({ status: 'self' });
     expect(await change('nobody@example.com', 'physics', 'assign')).toEqual({ status: 'not_found' });
     expect(await subjectsOf(who.userId)).toEqual([]);
   });

@@ -111,7 +111,7 @@ Roles are additive; scope narrows them (subject, tenant, ownership). Evaluated s
 | **Support holds no mutation capability in Content, Assessment, or Scoring** (INV-09) | Academic records must not be alterable by the role most exposed to social engineering. |
 | Every Support access to a user record is logged, **including reads** | Read access to a minor's record is itself a privacy event. |
 | Reviewers are excluded from their own content at assignment *and* re-checked at decision | A single check is a single bug away from failing. |
-| No role can alter its own role set | Removes self-escalation entirely. |
+| Only an administrator alters a role set, and takes nothing from their own | An administrator may add to their own, with the password typed again and an audit record (DEC-M8-59); everything else is another person's to give or take. |
 
 ---
 

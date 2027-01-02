@@ -53,7 +53,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   PASSWORD_TOO_SHORT: 'Use at least 12 characters.',
   PASSWORD_BREACHED: 'That password is too well known. Choose another.',
   USER_NOT_FOUND: 'There is no one with that address.',
-  OWN_ROLES: 'Your own roles are changed by another administrator.',
+  OWN_ROLES: 'Another administrator takes a role or a subject from your own account.',
   LAST_ROLE: 'A person must keep at least one role.',
   LAST_ADMIN: 'The last administrator cannot be removed.',
   ROLE_NOT_ASSIGNABLE: 'That is not a role a person can hold.',

@@ -906,3 +906,7 @@ This replaces the accepting half of ADR-0029. Questions are now asked for by the
 **Chosen:** "9.80" agrees with a key of 9.8, and an answer within the key's absolute or relative tolerance agrees with it. **Rejected:** comparing the text, which failed right answers written with another digit.
 → `apps/api/src/contexts/generation/application/prechecks/verification-check.ts`
 
+
+### DEC-M8-59 — An administrator may add a role or a subject to their own account, and take nothing from it
+The site's first administrator has to be its Publisher too, and nobody else can make them one. **Chosen:** adding to one's own account is allowed, behind the same typed password and audit record as any grant; removing from it stays another administrator's, so nobody drops their own Administrator role. This gives up that no role alters its own set: a stolen administrator session with the password could already grant a second account anything. **Rejected:** a command on the machine for each role.
+→ `apps/api/src/contexts/identity/application/handlers/role-handlers.ts`

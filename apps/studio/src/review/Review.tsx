@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type JSX } from 'react';
 import { reasonsFor } from '@questionbank/contracts/review-taxonomy';
+import { Checks } from '../generate/checks.js';
 import { About, Answer, AsAStudentSees, useTopics } from '../questions/QuestionView.js';
 import type { Topic } from '../write/write-api.js';
 import { reasonWords } from '../write/review-words.js';
@@ -269,6 +270,13 @@ function Deciding({ item, topics, busy, onDecide, onSkip }: { readonly item: ToR
       <h2 ref={heading} tabIndex={-1}>
         The question, with the right answer marked
       </h2>
+      {item.writtenBy === undefined ? null : (
+        <section aria-labelledby="qb-written-with" className="qb-card">
+          <h3 id="qb-written-with">Written with AI</h3>
+          <p className="qb-muted">A model wrote this and a Publisher chose to send it. The checks below are a machine’s, and can be wrong.</p>
+          <Checks checks={item.writtenBy.checks} label="What the checks said" />
+        </section>
+      )}
       <About version={item.version} topics={topics} />
       <AsAStudentSees version={item.version} label="The question as a student sees it" marked={{ solution: item.solution }} />
       <Answer version={item.version} solution={item.solution} marked />

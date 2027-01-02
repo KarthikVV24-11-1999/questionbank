@@ -37,7 +37,7 @@ describe('the Studio\'s session calls', () => {
       [problem(429), /Too many tries/u],
       [problem(503), /busy/u],
       [problem(404, 'USER_NOT_FOUND'), /no one with that address/u],
-      [problem(422, 'OWN_ROLES'), /another administrator/u],
+      [problem(422, 'OWN_ROLES'), /Another administrator/u],
       [problem(422, 'LAST_ADMIN'), /last administrator/u],
       [problem(403), /not allowed/u],
       [problem(422), /could not be done/u],

@@ -686,9 +686,9 @@ describe('the whole path of a question, in a browser, through both apps as they 
     expect(await listed.innerText()).toContain('Written by a former staff member');
     await ops.context.close();
 
-    // ---- the last administrator: nothing to press on their own row, and the server refuses it ----
+    // ---- the last administrator: only Edit on their own row, which adds and never takes away, and the server refuses the rest ----
     const own = boss.page.getByRole('row', { name: new RegExp(admin.email, 'u') });
-    expect(await own.getByRole('button').count()).toBe(0);
+    expect(await own.getByRole('button').allInnerTexts()).toEqual(['Edit']);
     expect(await own.locator('summary').count()).toBe(0);
     for (const [path, body] of [['block', { userId: admin.userId }], ['delete', { userId: admin.userId, email: admin.email }]] as const) {
       const refused = await http().post(`/v1/identity/people/${path}`).set(asBoss).send(body);

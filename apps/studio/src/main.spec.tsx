@@ -98,7 +98,7 @@ describe('main.tsx — the mounted tree', () => {
     window.history.replaceState(null, '', '/');
     const root = await mount();
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Review'));
-    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Review', 'Publish', 'Topics to write']);
+    expect([...root.querySelectorAll('nav button')].map((button) => button.textContent)).toEqual(['Review', 'Publish', 'Generate', 'Topics to write']);
     expect(window.location.pathname).toBe('/review');
   });
 

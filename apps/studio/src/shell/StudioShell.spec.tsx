@@ -123,6 +123,8 @@ describe('the sidebar (FRONTEND §2)', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();
     await user.tab();
+    expect(screen.getByRole('button', { name: 'Generate' })).toHaveFocus();
+    await user.tab();
     expect(screen.getByRole('button', { name: 'Topics to write' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Queue Management' })).toHaveFocus();
@@ -310,9 +312,9 @@ describe('what a person is offered', () => {
   it('is only what has a screen behind it and a role of theirs allows, and nothing greyed out', () => {
     expect(ids(['author'])).toEqual(['write', 'upload', 'my-questions', 'needed-topics']);
     expect(ids(['reviewer'])).toEqual(['review-queue']);
-    expect(ids(['content_ops'])).toEqual(['publish', 'needed-topics']);
+    expect(ids(['content_ops'])).toEqual(['publish', 'generate', 'needed-topics']);
     // a person with several roles sees every screen their roles open, once
-    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'upload', 'my-questions', 'review-queue', 'publish', 'needed-topics']);
+    expect(ids(['author', 'reviewer', 'content_ops'])).toEqual(['write', 'upload', 'my-questions', 'review-queue', 'publish', 'generate', 'needed-topics']);
     expect(ids(['curriculum_curator'])).toEqual([]);
     expect(ids(['admin'])).toEqual(['people']);
     expect(ids(['admin', 'author'])).toEqual(['write', 'upload', 'my-questions', 'needed-topics', 'people']);
@@ -326,12 +328,12 @@ describe('what a person is offered', () => {
   it('lists in the sidebar and the palette only what it is given, and puts the account where the page can see it', async () => {
     renderShell({ destinations: visibleDestinations(['content_ops']), activeDestinationId: 'publish', account: <button type="button">Sign out</button> });
     const sidebar = screen.getByRole('navigation', { name: 'Studio sections' });
-    expect(within(sidebar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Topics to write']);
+    expect(within(sidebar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Generate', 'Topics to write']);
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Content Health' })).toBeNull();
     await userEvent.keyboard('{Control>}k{/Control}');
     const palette = screen.getByRole('dialog', { name: 'Command palette' });
-    expect(within(palette).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Topics to write']);
+    expect(within(palette).getAllByRole('button').map((button) => button.textContent)).toEqual(['Publish', 'Generate', 'Topics to write']);
   });
 
   it('scans clean with only what is offered', async () => {

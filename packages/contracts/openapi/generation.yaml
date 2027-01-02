@@ -382,6 +382,9 @@ components:
           type: boolean
           description: Explicit on every error. Clients must not infer it (§8).
         correlationId: { type: string }
+        reason:
+          type: string
+          description: The specific refusal, such as RUN_EXCEEDS_BUDGET. Absent when it is only the kind.
 
     StartGenerationRunRequest:
       type: object

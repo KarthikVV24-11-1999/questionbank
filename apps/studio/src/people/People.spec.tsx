@@ -30,14 +30,14 @@ const typePassword = async (user: User) => {
 };
 
 describe('the page an administrator keeps people on', () => {
-  it('lists staff first, in plain words and with no buttons among the words, and nothing to change on the administrator\'s own row', async () => {
+  it('lists staff first, in plain words and with no buttons among the words, and only Edit on the administrator\'s own row', async () => {
     await open();
     expect(rows()).toEqual(['boss@example.com (you)', 'priya@example.com', 'ravi@example.com', 'new@example.com']);
     expect(screen.getByText('4 people')).toBeInTheDocument();
     expect(cells(/priya@example.com/u).slice(0, 4)).toEqual(['Author', 'Chemistry', 'Active', '20 Dec 2026, ' + new Date('2026-12-20T09:30:00.000Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })]);
     expect(cells(/ravi@example.com/u).slice(0, 4)).toEqual(['Student, Publisher, Syllabus editor', '', 'Blocked', 'Never']);
     expect(cells(/new@example.com/u)[2]).toBe('Invited, not accepted yet');
-    expect(within(screen.getByRole('row', { name: /boss@example.com/u })).queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('row', { name: /boss@example.com/u })).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Edit boss@example.com']);
     expect(await accessibilityViolations(document.body)).toEqual([]);
   });
 
@@ -68,6 +68,24 @@ describe('the page an administrator keeps people on', () => {
     await user.type(screen.getByRole('searchbox'), 'zzz');
     expect(screen.getByText('0 people')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('lets an administrator add to their own account and take nothing from it, and reads the page again afterwards', async () => {
+    const user = userEvent.setup();
+    const fake = memoryStaff({ people });
+    let reread = 0;
+    render(<People api={fake.api} myUserId="u-me" onOwnChanged={() => (reread += 1)} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit boss@example.com' }));
+    const panel = screen.getByRole('dialog', { name: 'Edit boss@example.com' });
+    expect(within(panel).getByRole('checkbox', { name: 'Administrator' })).toBeDisabled();
+    expect(within(panel).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    expect(within(panel).getByText(/This is your own account/u)).toBeInTheDocument();
+    await user.click(within(panel).getByRole('checkbox', { name: 'Publisher' }));
+    expect(await accessibilityViolations(document.body)).toEqual([]);
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    await typePassword(user);
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved. boss@example.com: + Publisher');
+    expect(reread).toBe(1);
   });
 
   it('changes roles and subjects from the row, saying what Save would do and asking the password once for all of it', async () => {

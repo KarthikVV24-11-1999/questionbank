@@ -6,6 +6,7 @@ import { GONE, memoryReview, toReview } from '../testing/review-fakes.js';
 import { ClaimGone } from './review-api.js';
 import { TOPICS } from '../testing/write-fakes.js';
 import { Review } from './Review.js';
+import { whereFrom } from '../questions/QuestionView.js';
 
 const NO_CODES = /[A-Z]{3,}_[A-Z]{3,}|DUPLICATE\b|\bR-\d+/u;
 
@@ -260,5 +261,29 @@ describe('Review', () => {
     release();
     await screen.findByRole('region', { name: 'The question as a student sees it' });
     expect(fake.calls.filter((one) => one.startsWith('claim'))).toHaveLength(1);
+  });
+});
+
+describe('a question a model wrote', () => {
+  it('is said to be written with AI, with what the checks said, and a teacher’s is not', async () => {
+    const user = userEvent.setup();
+    const written = { model: 'claude', checks: [{ check: 'syllabus_scope', outcome: 'pass' as const, blocking: true }] };
+    const { unmount } = render(<Review api={memoryReview({ held: { ...toReview(), writtenBy: written } }).api} subjects={['physics']} />);
+    await user.click(await screen.findByRole('button', { name: 'Review the next question' }));
+    expect(await screen.findByRole('heading', { name: 'Written with AI' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'What the checks said' })).toHaveTextContent('✓ Passed: It is inside the syllabus');
+    expect(await accessibilityViolations(document.body)).toEqual([]);
+    unmount();
+    render(<Review api={memoryReview().api} subjects={['physics']} />);
+    await user.click(await screen.findByRole('button', { name: 'Review the next question' }));
+    await screen.findByRole('region', { name: 'The question as a student sees it' });
+    expect(screen.queryByText('Written with AI')).toBeNull();
+  });
+});
+
+describe('where a question a model wrote is said to have come from', () => {
+  it('is said to be AI’s, never a licence from someone else', () => {
+    const version = { ...toReview().version, provenance: { sourceType: 'ai_generated' as const }, licensing: { status: 'owned' as const } };
+    expect(whereFrom(version as never)).toBe('Written with AI, and chosen by a Publisher to be sent for review.');
   });
 });

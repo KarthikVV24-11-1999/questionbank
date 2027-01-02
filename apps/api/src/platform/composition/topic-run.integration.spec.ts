@@ -116,6 +116,7 @@ describe('a month with no limit, and one too small for what is asked', () => {
     expect((await setLimit(1)).body).toEqual({ limitDollars: 1 });
     const refused = await post('generation-requests', { ...ASKED, count: 2 });
     expect(refused.status).toBe(412);
+    expect(refused.body.reason).toBe('RUN_EXCEEDS_BUDGET');
     expect((await database.pool.query('SELECT 1 FROM ai.generation_run')).rowCount).toBe(0);
   });
 });

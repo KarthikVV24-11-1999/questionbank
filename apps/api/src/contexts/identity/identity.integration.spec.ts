@@ -666,13 +666,15 @@ describe('assigning and removing a role (M8-12)', () => {
     expect(await learnerStatus(person.token)).toBe(200);
   });
 
-  it('will not let anyone change their own roles, in either direction, and says so', async () => {
+  it('lets an administrator add to their own roles, never take from them, and says so', async () => {
     const boss = await admin();
     const removed = await post('/roles/remove', { email: boss.email, role: 'admin' }, boss.token);
     expect([removed.status, removed.body.reason]).toEqual([422, 'OWN_ROLES']);
-    const given = await post('/roles/assign', { email: boss.email, role: 'author' }, boss.token);
-    expect([given.status, given.body.reason]).toEqual([422, 'OWN_ROLES']);
-    expect(await rolesOf(boss.userId)).toEqual(['learner', 'admin']);
+    const given = await post('/roles/assign', { email: boss.email, role: 'content_ops' }, boss.token);
+    expect(given.status).toBe(200);
+    const taken = await post('/roles/remove', { email: boss.email, role: 'content_ops' }, boss.token);
+    expect([taken.status, taken.body.reason]).toEqual([422, 'OWN_ROLES']);
+    expect(await rolesOf(boss.userId)).toEqual(['learner', 'admin', 'content_ops']);
   });
 
   it('refuses a role a person cannot hold, an address nobody has, and a role already held, each in its own way', async () => {

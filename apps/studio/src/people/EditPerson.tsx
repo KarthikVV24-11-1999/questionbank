@@ -27,8 +27,8 @@ function differences(person: Person, roles: readonly string[], subjects: readonl
 
 const toggled = (held: readonly string[], one: string): readonly string[] => (held.includes(one) ? held.filter((other) => other !== one) : [...held, one]);
 
-/** One person's roles and subjects, changed together and saved once, with the password typed once for all of it. */
-export function EditPerson({ api, person, onClose, onSaved }: { readonly api: StaffApi; readonly person: Person; readonly onClose: () => void; readonly onSaved: (said: string, problem: string | null) => void }): JSX.Element {
+/** One person's roles and subjects, changed together and saved once, with the password typed once for all of it. On one's own account, what is held stays ticked: it can only be added to. */
+export function EditPerson({ api, person, mine = false, onClose, onSaved }: { readonly api: StaffApi; readonly person: Person; readonly mine?: boolean; readonly onClose: () => void; readonly onSaved: (said: string, problem: string | null) => void }): JSX.Element {
   const [roles, setRoles] = useState<readonly string[]>(person.roles);
   const [subjects, setSubjects] = useState<readonly string[]>(person.subjects ?? []);
   const [confirming, setConfirming] = useState(false);
@@ -64,7 +64,7 @@ export function EditPerson({ api, person, onClose, onSaved }: { readonly api: St
           <legend>Roles</legend>
           {offered.map((role) => (
             <label key={role} className="qb-choice">
-              <input type="checkbox" checked={roles.includes(role)} onChange={() => setRoles(toggled(roles, role))} />
+              <input type="checkbox" checked={roles.includes(role)} disabled={mine && person.roles.includes(role)} onChange={() => setRoles(toggled(roles, role))} />
               {roleName(role)}
             </label>
           ))}
@@ -73,11 +73,12 @@ export function EditPerson({ api, person, onClose, onSaved }: { readonly api: St
           <legend>Subjects they write or review in</legend>
           {SUBJECTS.map(([id, label]) => (
             <label key={id} className="qb-choice">
-              <input type="checkbox" checked={subjects.includes(id)} onChange={() => setSubjects(toggled(subjects, id))} />
+              <input type="checkbox" checked={subjects.includes(id)} disabled={mine && (person.subjects ?? []).includes(id)} onChange={() => setSubjects(toggled(subjects, id))} />
               {label}
             </label>
           ))}
         </fieldset>
+        {mine ? <p>This is your own account. You can add to it; another administrator takes things away.</p> : null}
         <p role="status">{unfit ?? (changes.length === 0 ? 'No changes yet.' : summary)}</p>
         <div className="qb-inline">
           <button type="submit" className="qb-button--main" disabled={saving || changes.length === 0 || unfit !== null}>

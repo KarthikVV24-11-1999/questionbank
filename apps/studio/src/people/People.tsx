@@ -37,7 +37,7 @@ interface Act {
  * The page an administrator keeps people on: who has an account, what each may do, and what has been changed. A person is added by invitation, and one who is here is changed
  * from their own row, never by typing an address, where a slip would fail or change somebody else.
  */
-export function People({ api, myUserId }: { readonly api: StaffApi; readonly myUserId: string }): JSX.Element {
+export function People({ api, myUserId, onOwnChanged }: { readonly api: StaffApi; readonly myUserId: string; readonly onOwnChanged?: () => void }): JSX.Element {
   const [people, setPeople] = useState<readonly Person[] | null>(null);
   const [changes, setChanges] = useState<readonly AccountChange[]>([]);
   const [filter, setFilter] = useState<Filter>('staff');
@@ -161,14 +161,12 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
                       <td>{statusOf(person)}</td>
                       <td>{person.lastSignedInAt === null ? 'Never' : when(person.lastSignedInAt)}</td>
                       <td>
-                        {mine ? null : (
-                          <div className="qb-inline">
-                            <button type="button" aria-label={`Edit ${person.email}`} onClick={() => setEditing(person)}>
-                              Edit
-                            </button>
-                            <Menu name={`More for ${person.email}`} items={menu} />
-                          </div>
-                        )}
+                        <div className="qb-inline">
+                          <button type="button" aria-label={`Edit ${person.email}`} onClick={() => setEditing(person)}>
+                            Edit
+                          </button>
+                          {mine ? null : <Menu name={`More for ${person.email}`} items={menu} />}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -185,8 +183,11 @@ export function People({ api, myUserId }: { readonly api: StaffApi; readonly myU
         <EditPerson
           api={api}
           person={editing}
+          mine={editing.userId === myUserId}
           onClose={() => setEditing(null)}
           onSaved={(said, failed) => {
+            // what the sidebar offers follows one's own roles, which were read when the page opened
+            if (editing.userId === myUserId && failed === null) onOwnChanged?.();
             setEditing(null);
             setDone(failed === null ? said : null);
             setProblem(failed);

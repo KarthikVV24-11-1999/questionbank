@@ -60,6 +60,7 @@ export function answerWords(version: Version): string {
 
 export function whereFrom(version: Version): string {
   if (version.provenance.sourceType === 'original') return 'The author’s own work.';
+  if (version.provenance.sourceType === 'ai_generated') return 'Written with AI, and chosen by a Publisher to be sent for review.';
   const reference = version.licensing.licenseRef === undefined ? '' : ` Licence or permission: ${version.licensing.licenseRef}.`;
   const credit = version.licensing.attribution === undefined ? '' : ` Credit: ${version.licensing.attribution}.`;
   return `Licensed from someone else.${reference}${credit}`;

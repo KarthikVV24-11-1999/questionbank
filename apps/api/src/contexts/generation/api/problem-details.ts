@@ -45,6 +45,8 @@ export interface ProblemDetails {
   readonly retryable: boolean;
   readonly correlationId: string;
   readonly instance?: string;
+  /** The specific refusal, such as `RUN_EXCEEDS_BUDGET`; absent when it is only the kind. */
+  readonly reason?: string;
 }
 
 export function statusForKind(kind: string): number {
@@ -65,6 +67,7 @@ export function toProblemDetails(
     // Explicit on every error. A client must never infer it (§8).
     retryable: RETRYABLE_KINDS.has(error.kind),
     correlationId,
+    ...(error.code === error.kind ? {} : { reason: error.code }),
     ...(instance !== undefined ? { instance } : {}),
   };
 }
