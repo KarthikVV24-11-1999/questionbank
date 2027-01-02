@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { toProblemDetails } from '../contexts/generation/api/problem-details.js';
-import { startGenerationRunSchema, runIdSchema, candidateIdSchema } from '../contexts/generation/api/dto/generation-schemas.js';
+import { candidateIdSchema, itemIdSchema, monthlyLimitSchema, rejectCandidateSchema, requestTopicQuestionsSchema, runIdSchema, startGenerationRunSchema } from '../contexts/generation/api/dto/generation-schemas.js';
 import { GENERATION_POLICIES } from '../contexts/generation/application/policies.js';
 import { HandlerRegistry, type Handler } from '../contexts/generation/application/handler-registry.js';
 import { CANDIDATE_STATES, VERDICT_OUTCOMES } from '../contexts/generation/domain/generation-candidate.js';
@@ -38,9 +38,21 @@ function authoringRouteDrift(spec: Pick<OpenApi, 'paths' | 'x-authoring-routes'>
 }
 
 describe('F15 — every endpoint reconciles with a real handler', () => {
-  it('names a handler on every operation, and exactly these five', () => {
-    expect(Object.values(SPEC.paths).flatMap((item) => Object.keys(item))).toHaveLength(5);
-    expect([...declaredHandlers].sort()).toEqual(['AcceptCandidate', 'GetCandidate', 'ListRunCandidates', 'RejectCandidate', 'StartGenerationRun']);
+  it('names a handler on every operation, and exactly these eleven', () => {
+    expect(Object.values(SPEC.paths).flatMap((item) => Object.keys(item))).toHaveLength(11);
+    expect([...declaredHandlers].sort()).toEqual([
+      'AcceptCandidate',
+      'GetCandidate',
+      'GetGenerationOfQuestion',
+      'GetGenerationOverview',
+      'GetGenerationRun',
+      'ListGenerationRuns',
+      'ListRunCandidates',
+      'RejectCandidate',
+      'RequestTopicQuestions',
+      'SetMonthlyLimit',
+      'StartGenerationRun',
+    ]);
   });
 
   it('names only handlers that exist and declare a policy (F36)', () => {
@@ -57,7 +69,7 @@ describe('F15 — every endpoint reconciles with a real handler', () => {
   });
 
   it('serves exactly the document’s paths and methods: the controller’s routes, set against the document’s', () => {
-    const served = [...CONTROLLER.matchAll(/@(Get|Post)\('([^']+)'\)/gu)].map(
+    const served = [...CONTROLLER.matchAll(/@(Get|Post|Put)\('([^']+)'\)/gu)].map(
       (match) => `${(match[1] as string).toLowerCase()} ${(match[2] as string).replaceAll(/:(\w+)/gu, '{$1}')}`,
     );
     const documented = Object.entries(SPEC.paths).flatMap(([path, item]) => Object.keys(item).map((method) => `${method} ${path}`));
@@ -72,12 +84,12 @@ describe('F15 — every endpoint reconciles with a real handler', () => {
         return { ok: true as const, value: undefined };
       },
     }));
-    expect(HandlerRegistry.of(handlers as unknown as Handler<never, unknown>[]).names).toHaveLength(5);
+    expect(HandlerRegistry.of(handlers as unknown as Handler<never, unknown>[]).names).toHaveLength(11);
   });
 });
 
 describe('F33 — no live inference behind a request path', () => {
-  // The handlers the context declares that have no route, asserted as a set: a tenth handler
+  // The handlers the context declares that have no route, asserted as a set: a new handler
   // with no routing decision fails here, so every handler is routed or deliberately not.
   it('leaves exactly the six handlers that call a model, write a verdict, set a budget, record an evaluation, or act on the battery, without a route', () => {
     const unrouted = GENERATION_POLICIES.map((entry) => entry.name).filter((name) => !declaredHandlers.includes(name));
@@ -104,6 +116,9 @@ describe('INV-01 — what the pipeline may and may not reach over HTTP', () => {
   it('lets only Content Ops read a candidate, because it carries the answer key', () => {
     expect([...POLICY_BY_NAME['GetCandidate']!.allowedRoles]).toEqual([ROLES.contentOps]);
     expect([...POLICY_BY_NAME['ListRunCandidates']!.allowedRoles]).toEqual([ROLES.contentOps]);
+    expect([...POLICY_BY_NAME['GetGenerationRun']!.allowedRoles]).toEqual([ROLES.contentOps]);
+    // A reviewer sees the checks of the question in front of them, never a run’s proposals.
+    expect([...POLICY_BY_NAME['GetGenerationOfQuestion']!.allowedRoles].sort()).toEqual([ROLES.contentOps, ROLES.reviewer].sort());
   });
 
   it('puts the manual override with Content Ops alone, and the pipeline’s disposition with the pipeline alone (ADR-0029)', () => {
@@ -190,6 +205,19 @@ describe('boundary validation accepts what the document says and refuses what it
     ]) {
       expect(startGenerationRunSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('a topic request, a limit and a rejection take what the document says and no more', () => {
+    const asked = { taxonomyVersionId: ID, conceptIdentityId: ID, itemType: 'NUMERIC', difficulty: 'moderate', count: 5 };
+    expect(requestTopicQuestionsSchema.safeParse(asked).success).toBe(true);
+    for (const bad of [{ ...asked, count: 0 }, { ...asked, count: 11 }, { ...asked, count: 1.5 }, { ...asked, itemType: 'ESSAY' }, { ...asked, difficulty: 'easy' }, { ...asked, budgetTokens: 1 }]) {
+      expect(requestTopicQuestionsSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(monthlyLimitSchema.safeParse({ dollars: 25 }).success).toBe(true);
+    for (const dollars of [0, 100_001, '25']) expect(monthlyLimitSchema.safeParse({ dollars }).success, String(dollars)).toBe(false);
+    expect(rejectCandidateSchema.safeParse({ candidateId: ID, reason: 'The key is wrong.' }).success).toBe(true);
+    for (const reason of [undefined, '   ', 'x'.repeat(1001)]) expect(rejectCandidateSchema.safeParse({ candidateId: ID, reason }).success).toBe(false);
+    expect(itemIdSchema.safeParse({ itemId: 'nope' }).success).toBe(false);
   });
 
   it('a path identifier is a UUID', () => {

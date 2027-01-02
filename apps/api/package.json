@@ -12,7 +12,8 @@
     "start": "vite-node src/main.ts",
     "bootstrap-admin": "vite-node src/bootstrap-admin.ts",
     "mail-smoke": "vite-node src/mail-smoke.ts",
-    "generation:try": "vite-node src/generation-try.ts"
+    "generation:try": "vite-node src/generation-try.ts",
+    "evaluate-generation": "vite-node src/evaluate-generation.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

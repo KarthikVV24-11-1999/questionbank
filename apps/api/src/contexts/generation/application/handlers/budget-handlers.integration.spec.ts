@@ -210,6 +210,16 @@ describe('a run is admitted against its period’s budget at enqueue', () => {
   });
 });
 
+describe('a declaration that cannot be saved', () => {
+  it('is refused with the repository’s reason and audits nothing', async () => {
+    const audit = new RecordingAudit();
+    const failing = { declare: async () => ({ ok: false as const, error: { kind: 'Conflict' as const, code: 'CONFLICT', message: 'not saved' } }) };
+    const handler = new DeclareAIBudgetHandler({ budgets: failing as never, clock: { now: () => new Date('2026-10-16T09:30:00.000Z') }, audit });
+    expect(expectError(await handler.handle({ feature: 'generation', period: '2026-10', ceilingTokens: 10 }, contextFor(principalWith(['content_ops'])))).code).toBe('CONFLICT');
+    expect(audit.entries).toEqual([]);
+  });
+});
+
 describe('DeclareAIBudget', () => {
   const declaring = (clock: Clock) => {
     const audit = new RecordingAudit();
@@ -235,12 +245,15 @@ describe('DeclareAIBudget', () => {
     expect(expectValue(await budgets.find('generation', period))).toBeUndefined();
   });
 
-  it('declares a period once: a second declaration is a conflict, and the first ceiling stands (D48)', async () => {
+  it('takes a later declaration for the same month as the ceiling, keeping the earlier one on record', async () => {
     const { period, clock } = nextMonth();
-    const { handler } = declaring(clock);
-    expectValue(await handler.handle({ feature: 'generation', period, ceilingTokens: 5_000 }, contextFor(ops)));
-    expect(expectError(await handler.handle({ feature: 'generation', period, ceilingTokens: 9_000 }, contextFor(ops))).kind).toBe('Conflict');
-    expect(expectValue(await budgets.find('generation', period))?.ceilingTokens).toBe(5_000);
+    expectValue(await declaring(clock).handler.handle({ feature: 'generation', period, ceilingTokens: 5_000 }, contextFor(ops)));
+    const later = { now: () => new Date(clock.now().getTime() + 1000) };
+    expectValue(await declaring(later).handler.handle({ feature: 'generation', period, ceilingTokens: 9_000 }, contextFor(ops)));
+
+    expect(expectValue(await budgets.find('generation', period))?.ceilingTokens).toBe(9_000);
+    const kept = await database.pool.query('SELECT ceiling_tokens::int AS ceiling FROM ai.ai_budget WHERE feature = $1 AND period = $2 ORDER BY declared_at', ['generation', period]);
+    expect(kept.rows).toEqual([{ ceiling: 5_000 }, { ceiling: 9_000 }]);
   });
 
   it('refuses a blank feature, a period that is not a month, and a ceiling that is not a positive whole number', async () => {

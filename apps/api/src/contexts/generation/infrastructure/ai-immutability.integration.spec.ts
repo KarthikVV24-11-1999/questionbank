@@ -38,6 +38,10 @@ afterAll(async () => {
   await database.close();
 });
 
+/** The one table that changes: where a run's background work has got to. Everything a run produced, and what it cost, is in the tables above. */
+const PROGRESS_TABLE = 'generation_job';
+const SCHEMA_TABLES = [...AI_TABLES, PROGRESS_TABLE].sort();
+
 async function rows<T>(query: string, params: readonly unknown[] = []): Promise<T[]> {
   const result = await database.pool.query(query, [...params]);
   return result.rows as T[];
@@ -128,7 +132,7 @@ describe('the row triggers refuse a rewrite, from every role including the owner
     const tables = await rows<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'ai' ORDER BY table_name`,
     );
-    expect(tables.map((row) => row.table_name)).toEqual(AI_TABLES);
+    expect(tables.map((row) => row.table_name)).toEqual(SCHEMA_TABLES);
     expect(MUTATIONS.map(([table]) => table).sort()).toEqual(AI_TABLES);
   });
 
@@ -218,7 +222,7 @@ describe('the application role holds no privilege to try', () => {
       [APP_ROLE],
     );
     const held = privileges.filter((row) => row.held).map((row) => `${row.table_name}:${row.privilege}`);
-    expect(held).toEqual(AI_TABLES.flatMap((table) => [`${table}:INSERT`, `${table}:SELECT`]));
+    expect(held).toEqual(SCHEMA_TABLES.flatMap((table) => [`${table}:INSERT`, `${table}:SELECT`, ...(table === PROGRESS_TABLE ? [`${table}:UPDATE`] : [])]));
   });
 
   it('holds USAGE on the schema, so the grants above are reachable at all', async () => {
@@ -255,7 +259,7 @@ describe('F40 — the shared judgement, over the ai catalogue', () => {
   }
 
   it('finds no UPDATE, DELETE or TRUNCATE held by the application role, over a catalogue that is not empty', async () => {
-    const grants = await grantRows();
+    const grants = (await grantRows()).filter((grant) => grant.table !== PROGRESS_TABLE);
     expect(new Set(grants.filter((grant) => grant.grantee === APP_ROLE).map((grant) => grant.table))).toEqual(
       new Set(AI_TABLES),
     );
@@ -273,7 +277,7 @@ describe('F40 — the shared judgement, over the ai catalogue', () => {
         `SELECT table_name AS "table", privilege_type AS "privilege", grantee AS "grantee"
            FROM information_schema.role_table_grants WHERE table_schema = 'ai'`,
       );
-      expect(checkNoWriteGrantOnAppendOnlyTable(planted, [APP_ROLE])).toEqual([
+      expect(checkNoWriteGrantOnAppendOnlyTable(planted.filter((grant) => grant.table !== PROGRESS_TABLE), [APP_ROLE])).toEqual([
         { rule: 'F40_WRITE_GRANT_ON_AN_APPEND_ONLY_TABLE', subject: 'candidate_verdict', detail: `${APP_ROLE} holds UPDATE` },
       ]);
     } finally {

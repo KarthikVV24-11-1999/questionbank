@@ -17,7 +17,8 @@ const OWNER: PrincipalRef = { kind: 'human', id: randomUUID(), roleContext: ['ex
  */
 export async function aTaxonomy(
   database: TestDatabase,
-  options: { readonly versionId: string; readonly conceptIdentityId: string; readonly displayName: string; readonly publish: boolean },
+  /** `under` puts the concept below a subject branch of that name, as a published syllabus does. */
+  options: { readonly versionId: string; readonly conceptIdentityId: string; readonly displayName: string; readonly publish: boolean; readonly under?: string },
 ): Promise<void> {
   const versions = new DrizzleTaxonomyVersionRepository(database.db);
   const identities = new DrizzleConceptIdentityRepository(database.db);
@@ -33,20 +34,15 @@ export async function aTaxonomy(
     }),
   );
   expectValue(await identities.insert(identity));
-  version = expectValue(
-    version.addConceptNode(
-      expectValue(
-        ConceptNode.createRoot({
-          conceptNodeId: randomUUID(),
-          conceptIdentityId: identity.conceptIdentityId,
-          displayName: options.displayName,
-          examWeight: 1,
-          estimatedTeachingHours: 20,
-        }),
-      ),
-      identity,
-    ),
-  );
+  const node = { conceptNodeId: randomUUID(), conceptIdentityId: identity.conceptIdentityId, displayName: options.displayName, examWeight: 1, estimatedTeachingHours: 20 };
+  let parent: ConceptNode | undefined;
+  if (options.under !== undefined) {
+    const branch = expectValue(ConceptIdentity.create({ conceptIdentityId: randomUUID(), canonicalName: options.under, subjectDomain: 'physics', createdInVersion: options.versionId }));
+    expectValue(await identities.insert(branch));
+    parent = expectValue(ConceptNode.createRoot({ ...node, conceptNodeId: randomUUID(), conceptIdentityId: branch.conceptIdentityId, displayName: options.under }));
+    version = expectValue(version.addConceptNode(parent, branch));
+  }
+  version = expectValue(version.addConceptNode(expectValue(parent === undefined ? ConceptNode.createRoot(node) : ConceptNode.createUnder(parent, node)), identity));
   expectValue(await versions.update(version, 1));
   if (options.publish) {
     expectValue(await versions.update(expectValue(version.publish(OWNER, new Date('2026-08-05T08:00:00.000Z'))), 2));

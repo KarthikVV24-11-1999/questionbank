@@ -45,7 +45,7 @@ export interface GenerationRunRepository {
 }
 
 export interface AIBudgetRepository {
-  /** Declares a period's ceiling once. A second declaration for the same feature and period is a `CONFLICT`. */
+  /** Declares a period's ceiling. Every declaration is kept, and the latest one for a feature and period holds. */
   declare(
     budget: AIBudget,
     declaredBy: { readonly kind: string; readonly id: string },

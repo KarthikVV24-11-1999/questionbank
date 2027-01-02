@@ -33,6 +33,8 @@ interface VerdictRow {
 interface DecisionRow {
   readonly candidate_id: string;
   readonly decision: Exclude<CandidateState, 'proposed'>;
+  readonly reason: string | null;
+  readonly content_item_id: string | null;
 }
 
 const CANDIDATE_COLUMNS = 'candidate_id, run_id, model_version_id, prompt_version_id, item_type, body, confidence';
@@ -152,7 +154,12 @@ export class PostgresGenerationCandidateRepository implements GenerationCandidat
       return err(conflict(`candidate ${candidateId} was already ${storedDecision}`, 'state'));
     }
     if (storedDecision === undefined && decision !== undefined) {
-      await client.query(`INSERT INTO ai.candidate_decision (candidate_id, decision) VALUES ($1, $2)`, [candidateId, decision]);
+      await client.query(`INSERT INTO ai.candidate_decision (candidate_id, decision, reason, content_item_id) VALUES ($1, $2, $3, $4)`, [
+        candidateId,
+        decision,
+        candidate.rejectionReason ?? null,
+        candidate.contentItemId ?? null,
+      ]);
     }
 
     return ok(candidate);
@@ -194,10 +201,10 @@ export class PostgresGenerationCandidateRepository implements GenerationCandidat
       const decisions = new Map(
         (
           await this.#pool.query<DecisionRow>(
-            `SELECT candidate_id, decision FROM ai.candidate_decision WHERE candidate_id = ANY($1::uuid[])`,
+            `SELECT candidate_id, decision, reason, content_item_id FROM ai.candidate_decision WHERE candidate_id = ANY($1::uuid[])`,
             [ids],
           )
-        ).rows.map((row) => [row.candidate_id, row.decision] as const),
+        ).rows.map((row) => [row.candidate_id, row] as const),
       );
 
       const restored: GenerationCandidate[] = [];
@@ -214,7 +221,9 @@ export class PostgresGenerationCandidateRepository implements GenerationCandidat
                 ? { check: verdict.check_id, outcome: verdict.outcome }
                 : { check: verdict.check_id, outcome: verdict.outcome, detail: verdict.detail },
             ),
-          state: decisions.get(row.candidate_id) ?? 'proposed',
+          state: decisions.get(row.candidate_id)?.decision ?? 'proposed',
+          ...(decisions.get(row.candidate_id)?.reason ? { rejectionReason: decisions.get(row.candidate_id)!.reason as string } : {}),
+          ...(decisions.get(row.candidate_id)?.content_item_id ? { contentItemId: decisions.get(row.candidate_id)!.content_item_id as string } : {}),
         });
         if (!candidate.ok) {
           return err(

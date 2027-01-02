@@ -114,7 +114,7 @@ export class AnthropicProvider implements ProposalProvider, JudgementProvider {
       content: [
         // the same for every question of a run, so it is cached up to here
         ...(grounding.length > 0 ? [{ type: 'text', text: grounding, cache_control: { type: 'ephemeral' } } as const] : []),
-        { type: 'text', text: `The task:\n${JSON.stringify(asked, null, 2)}` },
+        { type: 'text', text: `The task:\n${JSON.stringify(asWords(asked), null, 2)}` },
       ],
     });
     if (!answered.ok) return answered;

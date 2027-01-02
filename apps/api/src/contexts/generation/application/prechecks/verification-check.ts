@@ -4,10 +4,29 @@ import type { JudgementProvider } from '../ports.js';
 import { canonicalJson } from '../../domain/canonical-json.js';
 import type { CheckOutcome, PrecheckRunner } from './battery.js';
 import { judgeIndependently, type JudgedCheckConfig } from './judge.js';
-import { claimedAnswerOf, isVerifiable, normalizeAnswer, solveInputOf } from './solve-input.js';
+import { claimedAnswerOf, isVerifiable, normalizeAnswer, solveInputOf, type VerifiableItemType } from './solve-input.js';
 
 /** How many independent solves are taken. Unanimity across all of them is required. */
 export const SOLVE_COUNT = 2;
+
+/** How far from the key a number may be and still be the same answer: the question's own tolerance, and none where it has none. */
+function leewayOf(itemType: VerifiableItemType, body: Readonly<Record<string, unknown>>, key: unknown): number {
+  if (itemType !== 'NUMERIC') return 0;
+  const spec = (body['responseSpec'] as { spec?: { comparisonMode?: unknown; toleranceValue?: unknown } } | undefined)?.spec;
+  const tolerance = Number(spec?.toleranceValue);
+  if (!(tolerance > 0)) return 0;
+  return spec?.comparisonMode === 'RELATIVE_TOLERANCE' ? tolerance * Math.abs(Number(key)) : tolerance;
+}
+
+/** Numbers are compared as numbers (DEC-M8-58): "9.80" and "9.8" are one answer. */
+function sameAnswer(itemType: VerifiableItemType, left: unknown, right: unknown, leeway: number): boolean {
+  if (itemType === 'NUMERIC') {
+    const [x, y] = [Number(left), Number(right)];
+    // the allowance for rounding is the last bit of the subtraction, not a tolerance
+    if (Number.isFinite(x) && Number.isFinite(y)) return Math.abs(x - y) <= leeway + Number.EPSILON * Math.max(Math.abs(x), Math.abs(y));
+  }
+  return canonicalJson(left) === canonicalJson(right);
+}
 
 /**
  * Check 3 — independent answer verification (AI-ARCHITECTURE §11, blocking).
@@ -74,8 +93,11 @@ export function answerVerificationCheck(deps: {
         answers.push(answer);
       }
 
-      const unanimous = answers.every((answer) => canonicalJson(answer) === canonicalJson(answers[0]));
-      const matchesKey = unanimous && canonicalJson(answers[0]) === canonicalJson(claimed.value);
+      const leeway = leewayOf(itemType, body, claimed.value);
+      const same = (left: unknown, right: unknown): boolean => sameAnswer(itemType, left, right, leeway);
+      // each within what the question itself allows of its key; two of those may differ from each other by more than that
+      const matchesKey = answers.every((answer) => same(answer, claimed.value));
+      const unanimous = answers.every((answer) => same(answer, answers[0]));
       const working = `${answers.map((answer, index) => `solve ${index + 1} answered ${JSON.stringify(answer)}`).join('; ')}; the proposal claims ${JSON.stringify(claimed.value)}`;
 
       if (matchesKey) return ok<CheckOutcome>({ outcome: 'pass', detail: `${SOLVE_COUNT} independent solves agree with the claimed key: ${working}` });

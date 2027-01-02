@@ -8,6 +8,14 @@ import type { BlockedPrecheck, PrecheckRunner } from './prechecks/battery.js';
 import { ProposeCandidateHandler } from './handlers/propose-handlers.js';
 import { RecordPrecheckVerdictHandler } from './handlers/verdict-handlers.js';
 import { GetCandidateHandler, ListRunCandidatesHandler } from './queries/candidate-queries.js';
+import { RequestTopicQuestionsHandler, SetMonthlyLimitHandler } from './handlers/topic-handlers.js';
+import {
+  GetGenerationOfQuestionHandler,
+  GetGenerationOverviewHandler,
+  GetGenerationRunHandler,
+  ListGenerationRunsHandler,
+} from './queries/topic-queries.js';
+import type { GenerationTariff, RunBoard, TopicSource } from './topic-ports.js';
 
 /** Everything the context's handlers need from outside it. */
 export interface GenerationDependencies {
@@ -25,6 +33,11 @@ export interface GenerationDependencies {
   readonly blocked: readonly BlockedPrecheck[];
   /** Content's authoring, supplied by the composition root; generation holds no write capability of its own. */
   readonly content: ContentAuthoring;
+  /** Whether this site has a provider: without one nothing may be asked for. */
+  readonly switchedOn: boolean;
+  readonly topics: TopicSource;
+  readonly board: RunBoard;
+  readonly tariff: GenerationTariff;
 }
 
 /**
@@ -36,9 +49,17 @@ export interface GenerationDependencies {
 export function composeGenerationHandlers(deps: GenerationDependencies): HandlerRegistry {
   const recordVerdict = new RecordPrecheckVerdictHandler(deps);
   const dispose = new DisposeCandidateHandler(deps);
+  const start = new StartGenerationRunHandler(deps);
+  const declareBudget = new DeclareAIBudgetHandler(deps);
   const handlers: readonly Handler<never, unknown>[] = [
-    new StartGenerationRunHandler(deps),
-    new DeclareAIBudgetHandler(deps),
+    start,
+    declareBudget,
+    new RequestTopicQuestionsHandler({ ...deps, start, declareBudget }),
+    new SetMonthlyLimitHandler({ ...deps, start, declareBudget }),
+    new GetGenerationOverviewHandler(deps),
+    new ListGenerationRunsHandler(deps),
+    new GetGenerationRunHandler(deps),
+    new GetGenerationOfQuestionHandler(deps),
     new RecordEvaluationRunHandler(deps),
     new ProposeCandidateHandler(deps),
     recordVerdict,

@@ -20,6 +20,8 @@ import { preconditionFailedError, validationError, type GenerationError } from '
 
 /** The one feature that spends today. The scope of a budget is a feature and a period. */
 export const GENERATION_FEATURE = 'generation';
+/** What evaluating the checks costs. It belongs to no run, and counts against the month like any other spend. */
+export const EVALUATION_FEATURE = 'generation_evaluation';
 
 export interface AIBudget {
   readonly feature: string;

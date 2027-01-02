@@ -1,6 +1,6 @@
 # ADR-0029 — The pipeline disposes of a candidate on the battery's result, and an operator does not accept each one
 
-**Status** Accepted · M5 Track H, M5-40 · Reverses a Track C decision
+**Status** Accepted · M5 Track H, M5-40 · Reverses a Track C decision · The automatic accept is replaced by DEC-M8-55: a candidate that passes waits for a person, and the pipeline only rejects
 
 ## Context
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { CreateItemDraft } from '../contexts/content/public/index.js';
+import type { CreateItemDraft, CreateSolutionDraft } from '../contexts/content/public/index.js';
 import type { ContentAuthoring } from '../contexts/generation/application/ports.js';
 import { singleCorrectSpec, textBody } from './content-fixtures.js';
 import { expectError, expectValue } from './expect-result.js';
@@ -44,15 +44,35 @@ export function draftCommand(overrides: Partial<CreateItemDraft> = {}): CreateIt
   };
 }
 
+export function solutionCommand(created: { readonly itemId: string; readonly versionId: string }): CreateSolutionDraft {
+  return {
+    itemId: created.itemId,
+    targetItemVersionId: created.versionId,
+    subject: 'physics',
+    content: {
+      finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' },
+      steps: [{ ordinal: 1, body: textBody('Resolve the weight along the ramp.'), conceptRefs: [] }],
+    },
+  };
+}
+
+/** A question and its solution, ready to be sent for review. */
+async function written(authoring: ContentAuthoring, context: ReturnType<typeof contextFor>): Promise<string> {
+  const created = expectValue(await authoring.createDraft(draftCommand(), context));
+  expectValue(await authoring.createSolution(solutionCommand(created), context));
+  return created.itemId;
+}
+
 export function describeContentAuthoringContract(name: string, build: () => ContentAuthoringUnderTest): void {
   describe(`ContentAuthoring contract — ${name}`, () => {
     const ops = principalWith(['content_ops']);
 
-    it('creates a draft and returns its identifier and nothing else', async () => {
+    it('creates a draft and returns which item and version it wrote, and nothing else', async () => {
       const { authoring, itemStateOf } = build();
       const created = expectValue(await authoring.createDraft(draftCommand(), contextFor(ops)));
 
-      expect(Object.keys(created)).toEqual(['itemId']);
+      expect(Object.keys(created).sort()).toEqual(['itemId', 'versionId']);
+      expect(created.versionId).toMatch(/^[0-9a-f-]{36}$/u);
       expect(created.itemId).toMatch(/^[0-9a-f-]{36}$/u);
       const held = await itemStateOf(created.itemId);
       expect(held?.lifecycleState).toBe('draft');
@@ -66,11 +86,19 @@ export function describeContentAuthoringContract(name: string, build: () => Cont
 
     it('puts the draft in front of reviewers, and says so with true', async () => {
       const { authoring, itemStateOf } = build();
-      const created = expectValue(await authoring.createDraft(draftCommand(), contextFor(ops)));
-      const submitted = expectValue(await authoring.submitForReview({ itemId: created.itemId }, contextFor(ops)));
+      const itemId = await written(authoring, contextFor(ops));
+      const submitted = expectValue(await authoring.submitForReview({ itemId }, contextFor(ops)));
 
       expect(submitted).toBe(true);
-      expect((await itemStateOf(created.itemId))?.lifecycleState).toBe('in_review');
+      expect((await itemStateOf(itemId))?.lifecycleState).toBe('in_review');
+    });
+
+    it('returns content’s own refusal of a question sent without its solution, leaving it a draft', async () => {
+      const { authoring, itemStateOf } = build();
+      const created = expectValue(await authoring.createDraft(draftCommand(), contextFor(ops)));
+      const failure = expectError(await authoring.submitForReview({ itemId: created.itemId }, contextFor(ops)));
+      expect(failure.code).toBe('SOLUTION_REQUIRED');
+      expect((await itemStateOf(created.itemId))?.lifecycleState).toBe('draft');
     });
 
     it('returns content’s own refusal unchanged, writing nothing: a principal content does not admit', async () => {
@@ -99,11 +127,11 @@ export function describeContentAuthoringContract(name: string, build: () => Cont
 
     it('returns content’s own refusal unchanged when submitting what was already submitted, leaving it in review', async () => {
       const { authoring, itemStateOf } = build();
-      const created = expectValue(await authoring.createDraft(draftCommand(), contextFor(ops)));
-      expectValue(await authoring.submitForReview({ itemId: created.itemId }, contextFor(ops)));
-      const again = expectError(await authoring.submitForReview({ itemId: created.itemId }, contextFor(ops)));
+      const itemId = await written(authoring, contextFor(ops));
+      expectValue(await authoring.submitForReview({ itemId }, contextFor(ops)));
+      const again = expectError(await authoring.submitForReview({ itemId }, contextFor(ops)));
       expect(again.kind).not.toBe('Authorization');
-      expect((await itemStateOf(created.itemId))?.lifecycleState).toBe('in_review');
+      expect((await itemStateOf(itemId))?.lifecycleState).toBe('in_review');
     });
   });
 }

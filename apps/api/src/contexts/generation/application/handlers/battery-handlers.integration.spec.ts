@@ -325,7 +325,7 @@ describe('the battery acts on its result (M5-40, ADR-0029)', () => {
     const run = aRun();
     expectValue(await runs.save(run));
     const candidate = aCandidate(run, {
-      body: { stem: { blocks: [] }, responseSpec: { itemType: 'SINGLE_CORRECT_MCQ' }, taxonomyTags: [], difficultyEstimate: 'moderate', subject: 'physics' },
+      body: { stem: { blocks: [] }, responseSpec: { itemType: 'SINGLE_CORRECT_MCQ' }, taxonomyTags: [], difficultyEstimate: 'moderate', subject: 'physics', solution: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'a' }, steps: [] } },
     });
     expectValue(await candidates.save(candidate));
     return candidate;
@@ -334,7 +334,11 @@ describe('the battery acts on its result (M5-40, ADR-0029)', () => {
   const authoring: ContentAuthoring = {
     async createDraft() {
       calls.push('createDraft');
-      return ok({ itemId: randomUUID() });
+      return ok({ itemId: randomUUID(), versionId: randomUUID() });
+    },
+    async createSolution() {
+      calls.push('createSolution');
+      return ok(true as const);
     },
     async submitForReview() {
       calls.push('submitForReview');
@@ -342,17 +346,17 @@ describe('the battery acts on its result (M5-40, ADR-0029)', () => {
     },
   };
 
-  it('accepts a candidate every blocking check passed for, with no human between the battery and the review queue', async () => {
+  it('leaves a candidate every blocking check passed for to a person, writing nothing into content', async () => {
     calls.length = 0;
     const candidate = await storedProposal();
     const report = expectValue(await disposing(authoring, everythingBut([])).handle({ candidateId: candidate.candidateId }, contextFor(machine)));
 
-    expect(report.disposition).toMatchObject({ status: 'accepted' });
-    expect(calls).toEqual(['createDraft', 'submitForReview']);
-    expect(expectValue(await candidates.findById(candidate.candidateId)).state).toBe('accepted');
+    expect(report.disposition).toEqual({ status: 'awaiting_person' });
+    expect(calls).toEqual([]);
+    expect(expectValue(await candidates.findById(candidate.candidateId)).state).toBe('proposed');
   });
 
-  it('rejects a candidate that failed a blocking check, terminally, and creates no draft (D46)', async () => {
+  it('rejects a candidate that failed a blocking check, terminally (D46)', async () => {
     calls.length = 0;
     const candidate = await storedProposal();
     const runners = PRECHECK_IDS.map((check) => (check === 'answer_verification' ? failing(check) : passing(check)));
@@ -363,46 +367,40 @@ describe('the battery acts on its result (M5-40, ADR-0029)', () => {
     expect(expectValue(await candidates.findById(candidate.candidateId)).state).toBe('rejected');
   });
 
-  it('accepts despite a failing advisory check: it informs the reviewer and blocks nothing', async () => {
-    calls.length = 0;
+  it('keeps a candidate despite a failing advisory check: it informs the person and blocks nothing', async () => {
     const candidate = await storedProposal();
     const advisory: readonly PrecheckId[] = PRECHECKS.filter((check) => check.severity === 'advisory').map((check) => check.id);
     const runners = PRECHECK_IDS.map((check) => (advisory.includes(check) ? failing(check) : passing(check)));
     const report = expectValue(await disposing(authoring, runners).handle({ candidateId: candidate.candidateId }, contextFor(machine)));
-    expect(report.disposition.status).toBe('accepted');
+    expect(report.disposition.status).toBe('awaiting_person');
   });
 
   it('leaves a candidate undecided while a blocking check has not run, and a later run completes it', async () => {
-    calls.length = 0;
     const candidate = await storedProposal();
     const omitted: PrecheckId = 'item_solution_key_consistency';
     const first = expectValue(
       await disposing(authoring, everythingBut([omitted]), [{ check: omitted, reason: 'r', successor: 's' }]).handle({ candidateId: candidate.candidateId }, contextFor(machine)),
     );
     expect(first.disposition).toEqual({ status: 'undecided' });
-    expect(calls).toEqual([]);
-    expect(expectValue(await candidates.findById(candidate.candidateId)).state).toBe('proposed');
 
     const second = expectValue(await disposing(authoring, everythingBut([])).handle({ candidateId: candidate.candidateId }, contextFor(machine)));
-    expect(second.disposition.status).toBe('accepted');
+    expect(second.disposition.status).toBe('awaiting_person');
   });
 
   it('reports a failed disposition rather than failing the battery, and the recorded verdicts stand', async () => {
     const candidate = await storedProposal();
-    const refusing: ContentAuthoring = {
-      async createDraft() {
-        return err(applicationError('Authorization', 'NOT_PERMITTED', 'content refused'));
-      },
-      async submitForReview() {
-        return ok(true as const);
-      },
+    const audit = new RecordingAudit();
+    const recordVerdict = new RecordPrecheckVerdictHandler({ candidates, clock: fixedClock, audit });
+    const refusing: Handler<DisposeCandidate, Disposition> = {
+      name: 'DisposeCandidate',
+      policy: DISPOSE_CANDIDATE_POLICY,
+      handle: async () => err(applicationError('Conflict', 'CONFLICT', 'already decided')),
     };
-    const report = expectValue(await disposing(refusing, everythingBut([])).handle({ candidateId: candidate.candidateId }, contextFor(machine)));
+    const handler = new RunPrecheckBatteryHandler({ candidates, recordVerdict, dispose: refusing, runners: everythingBut([]), blocked: [], clock: fixedClock, audit });
+    const report = expectValue(await handler.handle({ candidateId: candidate.candidateId }, contextFor(machine)));
 
-    expect(report.disposition).toMatchObject({ status: 'failed', error: { code: 'NOT_PERMITTED' } });
-    const after = expectValue(await candidates.findById(candidate.candidateId));
-    expect(after.state).toBe('proposed');
-    expect(after.verdicts.length).toBeGreaterThan(0);
+    expect(report.disposition).toMatchObject({ status: 'failed', error: { code: 'CONFLICT' } });
+    expect(expectValue(await candidates.findById(candidate.candidateId)).verdicts.length).toBeGreaterThan(0);
   });
 
   it('contains a disposition that raises, whatever it raises, and reports it without losing the verdicts', async () => {

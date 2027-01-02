@@ -3,13 +3,26 @@ import type { DynamicModule } from '@nestjs/common';
 import type {
   AuthoredItemContent,
   CreateItemDraft,
+  CreateSolutionDraft,
+  DeliveryItemView,
+  DeliverySolutionView,
   DuplicateCandidatesResult,
   GetDuplicateCandidatesForProposal,
+  GetPublishedItemVersion,
+  GetPublishedSolution,
+  ListPublishedCatalogue,
   ProposalFacts,
-  SubmitItemForReview,
+  PublishedCatalogueView,
+  SubmitQuestionForReview,
   ValidationReport,
 } from '../../content/public/index.js';
-import type { GetTaxonomyVersion, TaxonomyVersionDetailView } from '../../curriculum/public/index.js';
+import type { ConceptPrerequisiteView, GetConceptPrerequisites, GetTaxonomyVersion, TaxonomyVersionDetailView } from '../../curriculum/public/index.js';
+import { PIPELINE_PRINCIPAL, TopicRunJob } from '../application/jobs/topic-run-job.js';
+import type { GenerationTariff } from '../application/topic-ports.js';
+import { BLOCKING_PRECHECKS } from '../domain/precheck-vocabulary.js';
+import { CATALOGUE_TARIFF } from '../infrastructure/provider/tariff.js';
+import { PostgresRunBoard } from '../infrastructure/run-board.repository.js';
+import { PublishedTopicSource } from '../infrastructure/topic-source.js';
 import type { PrincipalResolver } from '../api/generation.controller.js';
 import { GenerationModule } from '../api/generation.module.js';
 import { MeteredProvider } from '../application/metered-provider.js';
@@ -52,6 +65,7 @@ import { PostgresVersionRegistry } from '../infrastructure/version-registry.repo
  * producing a battery that fails at its first check.
  */
 export { tryGeneration } from '../infrastructure/try-generation.js';
+export { evaluateStarterSet } from '../infrastructure/evaluate-starter-set.js';
 
 /**
  * What a deployment composes generation with, given its provider key: Claude and the registry rows its checks run under, or nothing at all without a key.
@@ -73,15 +87,22 @@ export interface GenerationCompositionDeps {
   readonly principals: PrincipalResolver;
   /** Content's handlers generation may call — content's `contentForGeneration`, passed through. */
   readonly content: {
-    readonly createDraft: CommandHandler<CreateItemDraft, { readonly itemId: string }>;
-    readonly submitForReview: CommandHandler<SubmitItemForReview, unknown>;
+    readonly createDraft: CommandHandler<CreateItemDraft, { readonly itemId: string; readonly versions: readonly { readonly versionId: string }[] }>;
+    readonly createSolution: CommandHandler<CreateSolutionDraft, unknown>;
+    readonly submitForReview: CommandHandler<SubmitQuestionForReview, unknown>;
     readonly duplicatesForProposal: CommandHandler<GetDuplicateCandidatesForProposal, DuplicateCandidatesResult>;
     readonly validateProposal: (content: AuthoredItemContent, facts: ProposalFacts) => ValidationReport;
+    readonly listCatalogue: CommandHandler<ListPublishedCatalogue, PublishedCatalogueView>;
+    readonly itemVersion: CommandHandler<GetPublishedItemVersion, DeliveryItemView>;
+    readonly solution: CommandHandler<GetPublishedSolution, DeliverySolutionView>;
   };
   /** Curriculum's read generation may call — curriculum's `curriculumForGeneration`, passed through. */
   readonly curriculum: {
     readonly taxonomyVersion: CommandHandler<GetTaxonomyVersion, TaxonomyVersionDetailView>;
+    readonly prerequisites: CommandHandler<GetConceptPrerequisites, ConceptPrerequisiteView>;
   };
+  /** The versions and prices a run is asked for under; the catalogue's unless a test says otherwise. */
+  readonly tariff?: GenerationTariff;
   readonly provider?: ProposalProvider & JudgementProvider;
   readonly precheckConfig?: Readonly<Record<string, { readonly modelVersionId: string; readonly promptVersionId: string }>>;
 }
@@ -96,7 +117,19 @@ const REQUIRED_DEPS_KEYS = [
   'curriculum',
 ] as const satisfies readonly (keyof GenerationCompositionDeps)[];
 
+/** The background work: the runs people have asked for, one at a time. A site with no provider has none. */
+export function generationJobs(deps: GenerationCompositionDeps): readonly { readonly name: string; readonly everyMs: number; run(now: Date): Promise<void> }[] {
+  if (deps.provider === undefined || deps.precheckConfig === undefined) return [];
+  const { job } = assemble(deps);
+  return [{ name: 'generation.topic-runs', everyMs: 5_000, run: async () => void (await job.runOnce()) }];
+}
+
 export function register(deps: GenerationCompositionDeps): DynamicModule {
+  const { registry } = assemble(deps);
+  return GenerationModule.register({ registry, principals: deps.principals });
+}
+
+function assemble(deps: GenerationCompositionDeps) {
   for (const key of REQUIRED_DEPS_KEYS) {
     if (deps[key] === undefined) {
       throw new Error(`generation composition is missing required dependency: ${key}`);
@@ -129,18 +162,47 @@ export function register(deps: GenerationCompositionDeps): DynamicModule {
           config: deps.precheckConfig as PrecheckConfig,
         });
 
+  const candidates = new PostgresGenerationCandidateRepository(deps.pool);
+  const board = new PostgresRunBoard(deps.pool, BLOCKING_PRECHECKS);
+  const topics = new PublishedTopicSource({
+    taxonomyVersion: deps.curriculum.taxonomyVersion,
+    prerequisites: deps.curriculum.prerequisites,
+    catalogue: deps.content.listCatalogue,
+    itemVersion: deps.content.itemVersion,
+    solution: deps.content.solution,
+    rejectionReasons: (conceptIdentityId, limit) => board.rejectionReasons(conceptIdentityId, limit),
+    // reading only: the published catalogue is the Publisher's and the system's to list, and the pipeline's own role is not given it
+    reader: { ...PIPELINE_PRINCIPAL, roleContext: ['content_ops', 'system'] },
+  });
   const registry = composeGenerationHandlers({
     runs,
     evaluations,
     budgets: new PostgresAIBudgetRepository(deps.pool),
-    candidates: new PostgresGenerationCandidateRepository(deps.pool),
+    candidates,
+    switchedOn: deps.provider !== undefined && deps.precheckConfig !== undefined,
+    topics,
+    board,
+    tariff: deps.tariff ?? CATALOGUE_TARIFF,
     clock: deps.clock,
     identifiers: deps.identifiers,
     audit: deps.audit,
     provider,
-    content: new ContentCommandAuthoring({ createDraft: deps.content.createDraft, submitForReview: deps.content.submitForReview }),
+    content: new ContentCommandAuthoring({
+      createDraft: deps.content.createDraft,
+      createSolution: deps.content.createSolution,
+      submitForReview: deps.content.submitForReview,
+    }),
     ...prechecks,
   });
 
-  return GenerationModule.register({ registry, principals: deps.principals });
+  const job = new TopicRunJob({
+    board,
+    topics,
+    candidates,
+    propose: registry.get('ProposeCandidate') as never,
+    battery: registry.get('RunPrecheckBattery') as never,
+    clock: deps.clock,
+    identifiers: deps.identifiers,
+  });
+  return { registry, job };
 }

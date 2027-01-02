@@ -22,7 +22,8 @@ export { sessionCookies } from '../api/session-cookies.js';
 import { BundledPasswordList } from '../infrastructure/bundled-password-list.js';
 import { BoundedPasswordHasher } from '../infrastructure/bounded-password-hasher.js';
 import { ScryptPasswordHasher } from '../infrastructure/scrypt-password-hasher.js';
-import { PostgresAccountStore, PostgresCredentialStore, PostgresInvitationStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf } from '../infrastructure/postgres-stores.js';
+import { normalizeEmail } from '../domain/email.js';
+import { PostgresAccountStore, PostgresCredentialStore, PostgresInvitationStore, PostgresOneTimeTokenStore, PostgresRoleStore, PostgresSessionStore, PostgresUserStore, emailsOf, personAt } from '../infrastructure/postgres-stores.js';
 import { PostgresPrincipalResolver, SessionResolutions, sessionAuthentication, type AuthLogger } from '../infrastructure/session-principals.js';
 import { CryptoTokenFactory } from '../infrastructure/token-factory.js';
 
@@ -209,6 +210,12 @@ const BOOTSTRAP_PRINCIPAL = Object.freeze({ kind: 'system' as const, id: '000000
  * Makes the first administrator (M8-12), for an operator with access to the database; `bootstrap-admin.ts` is the command line around it. Nothing in the application's routes calls it.
  * The result says what happened in the words of the handler's refusals, so the command can print them.
  */
+/** The person who has an address, for a command the owner runs that records something in their name. */
+export async function personByEmail(pool: Pool, email: string): Promise<{ readonly userId: string; readonly roles: readonly string[]; readonly disabled: boolean } | undefined> {
+  const normalized = normalizeEmail(email);
+  return normalized.ok ? personAt(pool, normalized.value) : undefined;
+}
+
 export const staffEmails = (pool: Pool) => (userIds: readonly string[]): Promise<ReadonlyMap<string, string>> => emailsOf(pool, userIds);
 
 export async function bootstrapFirstAdmin(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit'>, email: string, correlationId: string) {

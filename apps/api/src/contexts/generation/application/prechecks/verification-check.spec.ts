@@ -176,3 +176,32 @@ describe('check 3 — independent answer verification', () => {
     expect(expectValue(await check(answering(['a'])).run(multiCandidate, machine)).outcome).toBe('fail');
   });
 });
+
+describe('check 3 — numbers are compared as numbers', () => {
+  const numeric = (spec: Record<string, unknown>) =>
+    candidateFor('kinematics-ramp.json', { stem: proposalBody('kinematics-ramp.json')['stem'], responseSpec: { itemType: 'NUMERIC', spec } });
+  const numericCandidate = (spec: Record<string, unknown>): GenerationCandidate => ({ ...numeric(spec), content: { itemType: 'NUMERIC', body: numeric(spec).content.body } });
+  const solving = (...answers: string[]): JudgementProvider => {
+    let asked = 0;
+    return { judge: async () => ok({ output: { answer: answers[asked++]! }, usage: USAGE }) };
+  };
+  const outcomeOf = async (spec: Record<string, unknown>, ...answers: string[]) => expectValue(await check(solving(...answers)).run(numericCandidate(spec), machine)).outcome;
+
+  it('takes "9.80" and "9.8e0" for a key of 9.8, with no tolerance', async () => {
+    expect(await outcomeOf({ expectedValue: '9.8', comparisonMode: 'EXACT' }, '9.80', '9.8e0')).toBe('pass');
+    expect(await outcomeOf({ expectedValue: '9.8', comparisonMode: 'EXACT' }, '9.81', '9.81')).toBe('fail');
+  });
+
+  it('allows what the question’s own tolerance allows, absolute or relative, and no more', async () => {
+    const absolute = { expectedValue: '58.8', comparisonMode: 'ABSOLUTE_TOLERANCE', toleranceValue: '0.1' };
+    expect(await outcomeOf(absolute, '58.85', '58.75')).toBe('pass');
+    expect(await outcomeOf(absolute, '58.8', '59')).toBe('fail');
+    const relative = { expectedValue: '200', comparisonMode: 'RELATIVE_TOLERANCE', toleranceValue: '0.01' };
+    expect(await outcomeOf(relative, '201.5', '198.5')).toBe('pass');
+    expect(await outcomeOf(relative, '203', '203')).toBe('fail');
+  });
+
+  it('still compares words as words', async () => {
+    expect(await outcomeOf({ expectedValue: '9.8', comparisonMode: 'EXACT' }, '9.8 m/s', '9.8 m/s')).toBe('fail');
+  });
+});

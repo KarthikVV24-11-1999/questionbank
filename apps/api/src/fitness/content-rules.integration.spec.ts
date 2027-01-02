@@ -166,6 +166,9 @@ describe('F7/F40 — no TRUNCATE grant on a published-version table', () => {
       expect(privileges.has('TRUNCATE'), table).toBe(false);
       if (READ_ONLY_ASSESSMENT_VIEWS.includes(table)) {
         expect([...privileges], table).toEqual(['SELECT']);
+      } else if (table === 'ai.generation_job') {
+        // where a run's background work has got to: it moves from working to ready or failed, and nothing deletes it
+        expect([...privileges].sort(), table).toEqual(['INSERT', 'SELECT', 'UPDATE']);
       } else if (
         table.startsWith('platform.') ||
         table.startsWith('ai.') ||

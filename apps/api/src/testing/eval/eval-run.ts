@@ -10,12 +10,12 @@ import { DEFECTS, DEFECT_PLAN, officialItemCount, type Defect, type EvalCorpus, 
 /**
  * Runs the corpus through the battery as the application composes it (M5-44) and
  * reports what happened to each item. Nothing here judges: an item is *caught* when
- * the battery's own disposition is a rejection, and *let through* when it is an
- * acceptance — which is the same fact a reviewer's queue would show.
+ * the battery's own disposition is a rejection, and *let through* when it is left
+ * waiting for a person.
  */
 export interface EvalItemResult {
   readonly item: EvalItem;
-  readonly disposition: 'accepted' | 'rejected' | 'undecided' | 'failed';
+  readonly disposition: 'awaiting_person' | 'rejected' | 'undecided' | 'failed';
   /** The blocking checks that recorded a failing verdict. */
   readonly failedBlocking: readonly string[];
 }
@@ -98,7 +98,7 @@ export function reportOf(corpus: EvalCorpus, known: readonly EvalItemResult[], p
     byDefect,
     missed,
     positives: positives.length,
-    positivesAccepted: positives.filter((result) => result.disposition === 'accepted').length,
+    positivesAccepted: positives.filter((result) => result.disposition === 'awaiting_person').length,
     officialItems: officialItemCount(corpus),
   };
 }

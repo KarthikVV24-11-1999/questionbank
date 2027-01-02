@@ -45,13 +45,11 @@ function describeError(error: ApplicationError): { code: string; message: string
  * A verdict records the check, outcome and reasoning but not the registry rows of
  * the prompt that produced it (debt D44).
  *
- * **It then acts on the result (M5-40, ADR-0029)**, through `DisposeCandidate`:
- * every blocking check passed → the candidate is accepted into a draft awaiting a
- * reviewer; a blocking check failed → it is rejected, terminally; a check that has
- * not run → nothing, and the report says `undecided`. It decides nothing itself —
- * whether the candidate may be accepted is `acceptCandidate`'s, from the verdicts —
- * and a disposition that fails does not undo the verdicts: they stand, and the
- * report carries the failure.
+ * **It then acts on the result (ADR-0029)**, through `DisposeCandidate`: every
+ * blocking check passed → the candidate stays proposed and waits for a person; a
+ * blocking check failed → it is rejected, terminally; a check that has not run →
+ * nothing, and the report says `undecided`. A disposition that fails does not undo
+ * the verdicts: they stand, and the report carries the failure.
  */
 export class RunPrecheckBatteryHandler implements Handler<RunPrecheckBattery, BatteryReport> {
   readonly name = 'RunPrecheckBattery';
@@ -127,8 +125,8 @@ export class RunPrecheckBatteryHandler implements Handler<RunPrecheckBattery, Ba
     }
     if (!disposed.ok) return { status: 'failed', error: describeError(disposed.error) };
     switch (disposed.value.disposition) {
-      case 'accept':
-        return { status: 'accepted', contentItemId: disposed.value.contentItemId! };
+      case 'await_person':
+        return { status: 'awaiting_person' };
       case 'reject':
         return { status: 'rejected' };
       case 'undecided':

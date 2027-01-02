@@ -70,7 +70,7 @@ describe('every handler the context declares is registered, through the applicat
     const expected = GENERATION_POLICIES.map((entry) => entry.name);
 
     expect([...registry.names].sort()).toEqual([...expected].sort());
-    expect(expected).toHaveLength(11);
+    expect(expected).toHaveLength(17);
     for (const entry of GENERATION_POLICIES) {
       expect(registry.get(entry.name)?.policy, entry.name).toBe(entry);
     }

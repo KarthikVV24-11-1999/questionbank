@@ -167,10 +167,12 @@ export function register(deps: CurriculumCompositionDeps): DynamicModule {
  */
 export interface CurriculumForGeneration {
   readonly taxonomyVersion: GetTaxonomyVersionQuery;
+  readonly prerequisites: GetConceptPrerequisitesQuery;
 }
 
 export function curriculumForGeneration(deps: CurriculumCompositionDeps): CurriculumForGeneration {
-  return { taxonomyVersion: new GetTaxonomyVersionQuery(assemble(deps)) };
+  const bag = assemble(deps);
+  return { taxonomyVersion: new GetTaxonomyVersionQuery(bag), prerequisites: new GetConceptPrerequisitesQuery(bag) };
 }
 
 /**

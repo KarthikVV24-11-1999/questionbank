@@ -75,7 +75,7 @@ export interface CheckReport {
  * interrupted the draft it left behind, are in `error`.
  */
 export type DispositionReport =
-  | { readonly status: 'accepted'; readonly contentItemId: string }
+  | { readonly status: 'awaiting_person' }
   | { readonly status: 'rejected' }
   | { readonly status: 'undecided' }
   | { readonly status: 'failed'; readonly error: { readonly code: string; readonly message: string } };

@@ -70,6 +70,7 @@ function proposal(overrides: Record<string, unknown> = {}): Record<string, unkno
     difficultyEstimate: 'moderate',
     subject: 'physics',
     licensing: { status: 'owned' },
+    solution: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'b' }, steps: [{ ordinal: 1, body: textBody('Resolve along the incline.'), conceptRefs: [] }] },
     ...overrides,
   };
 }

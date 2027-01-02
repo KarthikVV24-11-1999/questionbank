@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { Body, Controller, Get, Headers, Inject, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Param, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { ZodType } from 'zod';
 import type { ApplicationError } from '../application/authorization.js';
 import type { ApplicationContext } from '../application/ports.js';
 import type { Handler, HandlerRegistry } from '../application/handler-registry.js';
 import { statusForKind, toProblemDetails, validationProblem } from './problem-details.js';
-import { candidateIdSchema, runIdSchema, startGenerationRunSchema } from './dto/generation-schemas.js';
+import {
+  candidateIdSchema,
+  itemIdSchema,
+  monthlyLimitSchema,
+  rejectCandidateSchema,
+  requestTopicQuestionsSchema,
+  runIdSchema,
+  startGenerationRunSchema,
+} from './dto/generation-schemas.js';
 
 export const GENERATION_REGISTRY = Symbol('GENERATION_REGISTRY');
 export const GENERATION_PRINCIPAL_RESOLVER = Symbol('GENERATION_PRINCIPAL_RESOLVER');
@@ -20,10 +28,10 @@ type ParseOutcome =
   | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } };
 
 /**
- * HTTP for the generation context: **an operator starts a run, reads what it
- * produced, and may override what became of a candidate** (M5-38, M5-40).
+ * HTTP for the generation context: **the Publisher asks for questions on a topic,
+ * reads what came of it, and keeps or turns down each one** (ADR-0029).
  *
- * Five routes, each an operator's act. Everything else the context does is not
+ * Every route is a person's act. Everything else the context does is not
  * reachable from here, and each absence is a decision:
  *
  *   - `ProposeCandidate` and `RunPrecheckBattery` call a model. A request path
@@ -34,10 +42,8 @@ type ParseOutcome =
  *   - `RecordPrecheckVerdict` is the battery's own write; the verdicts are the
  *     audit trail a human decision rests on, and a route to write them would be a
  *     route to write the result one wanted.
- *   - `DisposeCandidate` is the pipeline's act on the battery's result, run off
- *     any request path with the battery (ADR-0029); an operator's route to the same
- *     end is `AcceptCandidate` and `RejectCandidate` below, an override and not the
- *     path candidates normally take.
+ *   - `DisposeCandidate` is the pipeline's rejection of what failed a check, run off
+ *     any request path with the battery (ADR-0029).
  *
  * **These routes are authoring-family routes** (ADR-0009, ADR-0028): a candidate
  * carries a proposed item, and a proposed item carries its answer key. No route
@@ -63,6 +69,38 @@ export class GenerationController {
     await this.run(response, headers, 'StartGenerationRun', 201, () => this.parse(startGenerationRunSchema, body));
   }
 
+  /** What the Generate screen opens with: whether AI questions are on, this month's limit and what is left of it. */
+  @Get('/v1/authoring/generation')
+  async getOverview(@Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'GetGenerationOverview', 200, () => ({ success: true, data: {} }));
+  }
+
+  @Put('/v1/authoring/generation/limit')
+  async setMonthlyLimit(@Body() body: unknown, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'SetMonthlyLimit', 200, () => this.parse(monthlyLimitSchema, body));
+  }
+
+  /** Accepted, not done: the background job writes the questions, and no model is called on this path (F33). */
+  @Post('/v1/authoring/generation-requests')
+  async requestTopicQuestions(@Body() body: unknown, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'RequestTopicQuestions', 202, () => this.parse(requestTopicQuestionsSchema, body));
+  }
+
+  @Get('/v1/authoring/generation-runs')
+  async listRuns(@Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'ListGenerationRuns', 200, () => ({ success: true, data: {} }));
+  }
+
+  @Get('/v1/authoring/generation-runs/:runId')
+  async getRun(@Param('runId') runId: string, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'GetGenerationRun', 200, () => this.parse(runIdSchema, { runId }));
+  }
+
+  @Get('/v1/authoring/generated-questions/:itemId')
+  async getOriginOfQuestion(@Param('itemId') itemId: string, @Headers() headers: Record<string, string>, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, 'GetGenerationOfQuestion', 200, () => this.parse(itemIdSchema, { itemId }));
+  }
+
   @Get('/v1/authoring/generation-runs/:runId/candidates')
   async listRunCandidates(
     @Param('runId') runId: string,
@@ -81,7 +119,7 @@ export class GenerationController {
     await this.run(response, headers, 'GetCandidate', 200, () => this.parse(candidateIdSchema, { candidateId }));
   }
 
-  /** The operator's override (ADR-0029). The pipeline accepts on its own; this is for the one it did not, or should not have. */
+  /** A person keeps a question that passed the checks: it goes to review with them as its author (ADR-0029). */
   @Post('/v1/authoring/generation-candidates/:candidateId/acceptance')
   async acceptCandidate(
     @Param('candidateId') candidateId: string,
@@ -94,10 +132,11 @@ export class GenerationController {
   @Post('/v1/authoring/generation-candidates/:candidateId/rejection')
   async rejectCandidate(
     @Param('candidateId') candidateId: string,
+    @Body() body: unknown,
     @Headers() headers: Record<string, string>,
     @Res() response: Response,
   ): Promise<void> {
-    await this.run(response, headers, 'RejectCandidate', 200, () => this.parse(candidateIdSchema, { candidateId }));
+    await this.run(response, headers, 'RejectCandidate', 200, () => this.parse(rejectCandidateSchema, { ...(body as object), candidateId }));
   }
 
   private parse(schema: ZodType, value: unknown): ParseOutcome {

@@ -95,6 +95,10 @@ export interface GenerationCandidate {
    */
   readonly confidence: number;
   readonly state: CandidateState;
+  /** Why a person turned it down, in their words. */
+  readonly rejectionReason?: string;
+  /** The draft an accepted candidate became. */
+  readonly contentItemId?: string;
 }
 
 export type CandidateErrorCode =
@@ -222,6 +226,8 @@ export function createGenerationCandidate(
 
 export interface RestoreGenerationCandidateProps extends CreateGenerationCandidateProps {
   readonly state: CandidateState;
+  readonly rejectionReason?: string;
+  readonly contentItemId?: string;
 }
 
 /**
@@ -243,7 +249,14 @@ export function restoreGenerationCandidate(
 
   const candidate = createGenerationCandidate(props);
   if (!candidate.ok) return candidate;
-  return ok(Object.freeze({ ...candidate.value, state: props.state }));
+  return ok(
+    Object.freeze({
+      ...candidate.value,
+      state: props.state,
+      ...(props.rejectionReason === undefined ? {} : { rejectionReason: props.rejectionReason }),
+      ...(props.contentItemId === undefined ? {} : { contentItemId: props.contentItemId }),
+    }),
+  );
 }
 
 /**
@@ -308,7 +321,7 @@ export function isForReview(candidate: Pick<GenerationCandidate, 'verdicts'>): b
   return failedBlockingChecks(candidate).length === 0;
 }
 
-export const CANDIDATE_DISPOSITIONS = ['accept', 'reject', 'undecided'] as const;
+export const CANDIDATE_DISPOSITIONS = ['await_person', 'reject', 'undecided'] as const;
 export type CandidateDisposition = (typeof CANDIDATE_DISPOSITIONS)[number];
 
 /**
@@ -317,7 +330,7 @@ export type CandidateDisposition = (typeof CANDIDATE_DISPOSITIONS)[number];
  *
  *   - any blocking check failed → `reject`: it can never be accepted, so leaving it
  *     `proposed` is a queue of items nobody can act on;
- *   - every blocking check has a recorded pass → `accept`: a draft for the reviewer;
+ *   - every blocking check has a recorded pass → `await_person`: it stays `proposed` until a person accepts or rejects it;
  *   - otherwise → `undecided`: a check has not run (a provider failure, a blocked
  *     check), and **a check that did not run is not a pass**. Nothing is decided.
  *
@@ -331,7 +344,7 @@ export function dispositionOf(candidate: Pick<GenerationCandidate, 'state' | 've
   const passed = new Set<string>(
     candidate.verdicts.filter((verdict) => verdict.outcome === 'pass').map((verdict) => verdict.check),
   );
-  return BLOCKING_PRECHECKS.every((check) => passed.has(check)) ? 'accept' : 'undecided';
+  return BLOCKING_PRECHECKS.every((check) => passed.has(check)) ? 'await_person' : 'undecided';
 }
 
 /**
@@ -389,8 +402,8 @@ export function acceptCandidate(candidate: GenerationCandidate): Result<Generati
 }
 
 /** Terminal. Rejection needs no precondition beyond the lifecycle's. */
-export function rejectCandidate(candidate: GenerationCandidate): Result<GenerationCandidate, CandidateError> {
+export function rejectCandidate(candidate: GenerationCandidate, reason?: string): Result<GenerationCandidate, CandidateError> {
   const next = applyCandidateTransition(candidate.state, 'reject');
   if (!next.ok) return err(next.error);
-  return ok(Object.freeze({ ...candidate, state: next.value }));
+  return ok(Object.freeze({ ...candidate, state: next.value, ...(reason === undefined ? {} : { rejectionReason: reason }) }));
 }

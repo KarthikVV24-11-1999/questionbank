@@ -11,9 +11,9 @@ interface BudgetRow {
 }
 
 /**
- * A period's ceiling, written once. The table refuses an UPDATE from every role,
- * so "raise the ceiling" is not a thing this repository can do — a second
- * declaration is the `CONFLICT` the unique key reports (D48).
+ * A period's ceilings, each written once. The table refuses an UPDATE from every role,
+ * so changing a month's ceiling is declaring it again: the latest declaration holds and
+ * the earlier ones stay as the record of who set what and when.
  */
 export class PostgresAIBudgetRepository implements AIBudgetRepository {
   readonly #pool: Pool;
@@ -42,7 +42,7 @@ export class PostgresAIBudgetRepository implements AIBudgetRepository {
   async find(feature: string, period: string): Promise<Result<AIBudget | undefined, RepositoryError>> {
     try {
       const { rows } = await this.#pool.query<BudgetRow>(
-        'SELECT feature, period, ceiling_tokens FROM ai.ai_budget WHERE feature = $1 AND period = $2',
+        'SELECT feature, period, ceiling_tokens FROM ai.ai_budget WHERE feature = $1 AND period = $2 ORDER BY declared_at DESC, budget_id DESC LIMIT 1',
         [feature, period],
       );
       const row = rows[0];

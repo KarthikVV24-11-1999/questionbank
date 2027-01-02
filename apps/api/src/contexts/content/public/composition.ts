@@ -382,18 +382,28 @@ export function register(deps: ContentCompositionDeps): DynamicModule {
  */
 export interface ContentForGeneration {
   readonly createDraft: CreateItemDraftHandler;
-  readonly submitForReview: SubmitItemForReviewHandler;
+  readonly createSolution: CreateSolutionDraftHandler;
+  /** The question and its solution go into review together, as a teacher's do. */
+  readonly submitForReview: SubmitQuestionForReviewHandler;
   readonly duplicatesForProposal: GetDuplicateCandidatesForProposalHandler;
   readonly validateProposal: typeof validateProposedContent;
+  /** The published questions on a topic and their solutions, shown to a model as the level and house style to keep to. */
+  readonly listCatalogue: ListPublishedCatalogueHandler;
+  readonly itemVersion: GetPublishedItemVersionHandler;
+  readonly solution: GetPublishedSolutionHandler;
 }
 
 export function contentForGeneration(deps: ContentCompositionDeps): ContentForGeneration {
   const bag = assemble(deps);
   return {
     createDraft: new CreateItemDraftHandler(bag),
-    submitForReview: new SubmitItemForReviewHandler(bag),
+    createSolution: new CreateSolutionDraftHandler(bag),
+    submitForReview: new SubmitQuestionForReviewHandler(bag),
     duplicatesForProposal: new GetDuplicateCandidatesForProposalHandler(bag),
     validateProposal: validateProposedContent,
+    listCatalogue: new ListPublishedCatalogueHandler(bag),
+    itemVersion: new GetPublishedItemVersionHandler(bag),
+    solution: new GetPublishedSolutionHandler(bag),
   };
 }
 

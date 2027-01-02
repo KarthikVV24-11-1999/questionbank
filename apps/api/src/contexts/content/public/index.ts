@@ -264,3 +264,4 @@ export { projectValidatedAnswerKey, toAnswerKeyData } from '../application/answe
 export type { ApplicationError, ApplicationErrorKind } from '../application/authorization.js';
 export type { ContentError, ContentErrorKind } from '../domain/content-error.js';
 export { CONTENT_ERROR_KINDS } from '../domain/content-error.js';
+export type { SubmitQuestionForReview } from '../application/handlers/question-handlers.js';

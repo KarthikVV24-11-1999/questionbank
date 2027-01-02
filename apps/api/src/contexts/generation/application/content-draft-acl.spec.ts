@@ -5,7 +5,7 @@ import { expectError, expectValue } from '../../../testing/expect-result.js';
 import { aCandidate, aRun } from '../../../testing/generation-fixtures.js';
 import { MODEL_PIN_FIELDS } from '../domain/model-pin.js';
 import type { GenerationCandidate } from '../domain/generation-candidate.js';
-import { PIN_TO_PROVENANCE, PROPOSAL_REQUIRED_KEYS, toAiProvenance, toContentDraft } from './content-draft-acl.js';
+import { PIN_TO_PROVENANCE, PROPOSAL_REQUIRED_KEYS, toAiProvenance, toContentDraft, toSolutionDraft } from './content-draft-acl.js';
 
 const PROPOSAL = {
   stem: { blocks: ['a stem'] },
@@ -15,6 +15,7 @@ const PROPOSAL = {
   subject: 'physics',
   licensing: { status: 'owned' },
   stimulusVersionRef: 'stim-v1',
+  solution: { finalAnswerAssertion: { kind: 'OPTION', optionId: 'a' }, steps: [{ ordinal: 1, body: { schemaVersion: 1, blocks: [] }, conceptRefs: [] }] },
 };
 
 const uuidRun = () => aRun({ modelVersionId: randomUUID(), promptVersionId: randomUUID() });
@@ -199,5 +200,25 @@ describe('the draft command', () => {
   it('puts a provenance problem before a proposal problem', () => {
     const failure = expectError(toContentDraft(forged({ confidence: 9, content: { itemType: 'X', body: {} } })));
     expect(failure.code).toBe('PROVENANCE_CONFIDENCE_OUT_OF_RANGE');
+  });
+});
+
+describe('toSolutionDraft', () => {
+  const target = { itemId: 'item-1', versionId: 'version-1' };
+
+  it('writes the proposal’s solution against the version that was just drafted, in the proposal’s subject', () => {
+    expect(expectValue(toSolutionDraft(candidate(), target))).toEqual({ itemId: 'item-1', targetItemVersionId: 'version-1', subject: 'physics', content: PROPOSAL.solution });
+  });
+
+  it('refuses a proposal that carries none, or something that is not one', () => {
+    const { solution: _solution, ...without } = PROPOSAL;
+    for (const body of [without, { ...PROPOSAL, solution: 'the answer is a' }, { ...PROPOSAL, solution: [] }]) {
+      expect(expectError(toSolutionDraft(candidate({ body }), target)).location).toBe('content.body.solution');
+    }
+  });
+
+  it('refuses a proposal that could not be a draft at all, before it looks at the solution', () => {
+    const { subject: _subject, ...unnamed } = PROPOSAL;
+    expect(expectError(toSolutionDraft(candidate({ body: unnamed }), target)).location).toBe('content.body.subject');
   });
 });

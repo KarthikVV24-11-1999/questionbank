@@ -15,6 +15,20 @@ interface RunRow {
   readonly budget_tokens: string;
 }
 
+/**
+ * What a month has promised or paid: a finished run counts what it actually spent, one still open counts the larger of what it reserved and what it has spent,
+ * and an evaluation, which has no run, counts what it spent.
+ */
+export const COMMITTED_IN_PERIOD = `
+  SELECT (
+    COALESCE((SELECT SUM(CASE WHEN j.state IN ('ready', 'failed') THEN spent.tokens ELSE GREATEST(r.budget_tokens, spent.tokens) END)
+                FROM ai.generation_run r
+                LEFT JOIN ai.generation_job j USING (run_id)
+                CROSS JOIN LATERAL (SELECT COALESCE(SUM(total_tokens), 0) AS tokens FROM ai.ai_spend_ledger WHERE run_id = r.run_id) spent
+               WHERE ${inPeriod('r.requested_at', 1)}), 0)
+    + COALESCE((SELECT SUM(total_tokens) FROM ai.ai_spend_ledger WHERE run_id IS NULL AND ${inPeriod('occurred_at', 1)}), 0)
+  )::text AS committed`;
+
 const INSERT_RUN = `INSERT INTO ai.generation_run (run_id, model_version_id, prompt_version_id, requested_at, request, budget_tokens)
                     VALUES ($1, $2, $3, $4, $5, $6)`;
 
@@ -73,7 +87,7 @@ export class PostgresGenerationRunRepository implements GenerationRunRepository 
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`ai_budget:${feature}:${period}`]);
 
       const budget = await client.query<{ ceiling_tokens: string }>(
-        'SELECT ceiling_tokens FROM ai.ai_budget WHERE feature = $1 AND period = $2',
+        'SELECT ceiling_tokens FROM ai.ai_budget WHERE feature = $1 AND period = $2 ORDER BY declared_at DESC, budget_id DESC LIMIT 1',
         [feature, period],
       );
       const declared = budget.rows[0];
@@ -82,12 +96,7 @@ export class PostgresGenerationRunRepository implements GenerationRunRepository 
         return err(budgetNotDeclared(feature, period));
       }
 
-      const committed = await client.query<{ committed: string }>(
-        `SELECT COALESCE(SUM(budget_tokens), 0)::text AS committed
-           FROM ai.generation_run
-          WHERE ${inPeriod('requested_at', 1)}`,
-        [period],
-      );
+      const committed = await client.query<{ committed: string }>(COMMITTED_IN_PERIOD, [period]);
       const admitted = admitRun({
         ceilingTokens: Number(declared.ceiling_tokens),
         committedTokens: Number(committed.rows[0]!.committed),

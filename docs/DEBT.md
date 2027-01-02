@@ -269,18 +269,6 @@ provider bill to reconcile. The work is a price per model version in the registr
 the versions — and a conversion at read time, not a change to the ledger.
 **Cited** `apps/api/src/contexts/generation/domain/ai-budget.ts`
 
-### D48 — A period's budget cannot be raised once declared
-
-A budget is one immutable row per feature and month, so a ceiling set too low cannot be raised mid-month:
-a second declaration is a `CONFLICT`, and the table refuses an UPDATE from every role. The refusal is
-deliberate for now — an editable ceiling is a way for a run to raise its own limit unless declaring is
-a separate, audited act — but it means the only remedy for a ceiling set wrong is the next month's.
-
-**Trigger** The first month a ceiling is declared too low and generation has to stop for want of one.
-The work is a declaration that supersedes (a later row for the same period, the latest standing),
-audited like the first, never an UPDATE.
-**Cited** `apps/api/src/contexts/generation/infrastructure/ai-budget.repository.ts`
-
 ### D49 — The spend ledger is not partitioned by month
 
 The data architecture sketches `ai_spend_ledger` as range-partitioned on `occurred_at`, monthly. It is a
@@ -852,7 +840,19 @@ The coverage step lists each subject and, under it, its chapters. The syllabus h
 **Trigger** The first question a reviewer edits in a real review: carry the solution to the new version when the edit is made.
 **Cited** `apps/api/src/contexts/content/application/handlers/question-handlers.ts`
 
+### D138 — The evaluation is scored on a starter set, not the golden set, and does not measure the proposer
+
+Thirty-six questions written for the purpose stand in for the 250 of AI-ARCHITECTURE §14 (DEC-M8-54). They show that the checks catch five plain kinds of fault. They say nothing about how often the writing model's own proposals are good: the proposal prompt is recorded as passing on the strength of the checks behind it.
+
+**Trigger** A licensed or written set of a few hundred reviewed questions, or the first hundred reviewer decisions on generated ones, whose approval rate is the measure the proposer lacks.
+**Cited** `apps/api/src/contexts/generation/infrastructure/starter-set.ts`
+
 ## Closed
+
+### D48 — A period's budget cannot be raised once declared *(closed by M8 Track AI, DEC-M8-56)*
+
+A later declaration for the same month is the one that holds; the earlier ones stay on record and no row is updated.
+**Cited** `apps/api/src/contexts/generation/infrastructure/ai-budget.repository.ts`
 
 ### D121 — Studio has no sign-in and takes a development token from `localStorage` *(closed by M8 Track R, Track S and Track V)*
 

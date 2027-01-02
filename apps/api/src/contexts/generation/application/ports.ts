@@ -2,10 +2,11 @@ import type { PrincipalRef } from '@questionbank/domain-types';
 import type {
   AuthoredItemContent,
   CreateItemDraft,
+  CreateSolutionDraft,
   DuplicateCandidatesResult,
   GetDuplicateCandidatesForProposal,
   ProposalFacts,
-  SubmitItemForReview,
+  SubmitQuestionForReview,
   ValidationReport,
 } from '../../content/public/index.js';
 import type { TokenUsage } from '../domain/ai-spend.js';
@@ -45,13 +46,13 @@ export interface IdentifierFactory {
 }
 
 /**
- * What generation needs from content, and nothing more: put a draft in, put it
- * in front of reviewers. Content's barrel exposes these as commands and not as
- * callable handlers, so the composition root supplies the implementation that
- * runs content's own handlers — generation holds no capability to write a
- * content aggregate itself (SEC-20, F27).
+ * What generation needs from content, and nothing more: put a question and its
+ * worked solution in, and put the two in front of reviewers. Content's barrel
+ * exposes these as commands and not as callable handlers, so the composition root
+ * supplies the implementation that runs content's own handlers — generation holds
+ * no capability to write a content aggregate itself (SEC-20, F27).
  *
- * Both calls run under the caller's own context. The draft's author is the
+ * Every call runs under the caller's own context. The draft's author is the
  * human who accepted the candidate, and content authorizes that human exactly
  * as it would for any draft.
  */
@@ -59,8 +60,9 @@ export interface ContentAuthoring {
   createDraft(
     command: CreateItemDraft,
     context: ApplicationContext,
-  ): Promise<Result<{ readonly itemId: string }, ApplicationError>>;
-  submitForReview(command: SubmitItemForReview, context: ApplicationContext): Promise<Result<true, ApplicationError>>;
+  ): Promise<Result<{ readonly itemId: string; readonly versionId: string }, ApplicationError>>;
+  createSolution(command: CreateSolutionDraft, context: ApplicationContext): Promise<Result<true, ApplicationError>>;
+  submitForReview(command: SubmitQuestionForReview, context: ApplicationContext): Promise<Result<true, ApplicationError>>;
 }
 
 /**

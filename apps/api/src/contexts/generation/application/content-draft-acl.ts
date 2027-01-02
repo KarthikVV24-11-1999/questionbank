@@ -1,4 +1,4 @@
-import type { AuthoredItemContent, CreateItemDraft, ItemType } from '../../content/public/index.js';
+import type { AuthoredItemContent, CreateItemDraft, CreateSolutionDraft, ItemType } from '../../content/public/index.js';
 import { err, ok, type Result } from '../domain/result.js';
 import { preconditionFailedError, validationError, type GenerationError } from '../domain/generation-error.js';
 import type { GenerationCandidate } from '../domain/generation-candidate.js';
@@ -183,5 +183,24 @@ export function toContentDraft(candidate: GenerationCandidate): Result<CreateIte
     itemType: candidate.content.itemType as ItemType,
     subject: body['subject'] as string,
     content,
+  });
+}
+
+/** The worked solution that goes with the draft: a question is not reviewed without one. */
+export function toSolutionDraft(
+  candidate: GenerationCandidate,
+  target: { readonly itemId: string; readonly versionId: string },
+): Result<CreateSolutionDraft, GenerationError> {
+  const shaped = checkProposalBody(candidate.content.body);
+  if (!shaped.ok) return shaped;
+  const solution = candidate.content.body['solution'];
+  if (typeof solution !== 'object' || solution === null || Array.isArray(solution)) {
+    return err(validationError('PROPOSAL_FIELD_MISSING', 'the proposal carries no worked solution, and a question is not reviewed without one', 'content.body.solution'));
+  }
+  return ok({
+    itemId: target.itemId,
+    targetItemVersionId: target.versionId,
+    subject: candidate.content.body['subject'] as string,
+    content: solution as CreateSolutionDraft['content'],
   });
 }

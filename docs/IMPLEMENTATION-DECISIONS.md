@@ -885,3 +885,24 @@ Seven screens read the profile and took a refusal to mean nothing had been chose
 ### DEC-M8-53 — Claude behind the provider port: a prompt is a file with its settings, a call must fit what is left, and what was billed is recorded
 **Chosen:** one adapter serves proposals and judgements. A prompt is a file holding its words, effort and room for the answer; the registry ids are derived from what they name, so the seed publishes them again without effect and an edit is a new version that must pass an evaluation. Effort lives with the prompt because one model has one registry row. The meter refuses a call whose bound exceeds what the run has left, records the usage of a refused or cut-off answer, and counts cache reads and writes in the total. A request the writing model's classifiers decline is passed to the provider's fallback; the small model has none. **Rejected:** a registry row per effort, which the registry's one-row-per-model rule forbids; settings in configuration, which would change what an evaluated version does without a new version.
 → `apps/api/src/contexts/generation/infrastructure/provider/catalogue.ts`, `apps/api/src/contexts/generation/application/metered-provider.ts`, `infra/migrations/20270101110000_ai_spend_cache_tokens.sql`
+
+### DEC-M8-54 — The evaluation that opens the gate is scored on a starter set written here, and needs 95% of the broken caught and 80% of the good passed
+The golden set needs past papers this project must not source, and the published demonstration questions say "option b is correct", which a real checker rightly fails. **Chosen:** sixteen real questions and twenty copies broken in one way each (wrong key, wrong unit, missing tolerance, two identical options, a topic outside the syllabus), checked in; `evaluate-generation <publisher email>` runs the blocking checks over them and records a pass for every model and prompt version only at both thresholds, as that Publisher. It stops, recording nothing, where a check cannot run or the month's limit has too little left. **Rejected:** scoring on the demonstration questions; recording what was measured below the thresholds.
+→ `apps/api/src/contexts/generation/infrastructure/starter-set.ts`, `apps/api/src/contexts/generation/infrastructure/evaluate-starter-set.ts`
+
+### DEC-M8-55 — A candidate that passes every check waits for a person; the pipeline only rejects
+This replaces the accepting half of ADR-0029. Questions are now asked for by the Publisher on a screen, and the one who asked reads each before a reviewer spends time on it. **Chosen:** the disposition rejects on a blocking failure and otherwise leaves the candidate; accept is the Publisher's act, who becomes the author, and writes the question, its solution and the submission for review; reject needs a reason, which the next run on the topic is shown. **Rejected:** keeping automatic accept, which would fill the review queue with questions nobody had looked at.
+→ `apps/api/src/contexts/generation/application/handlers/decision-handlers.ts`, `apps/api/src/contexts/generation/domain/generation-candidate.ts`
+
+### DEC-M8-56 — The month's limit is said in dollars, kept as tokens at the dearest price, and may be declared again
+**Chosen:** dollars are turned into tokens at the price of the dearest token any call can be billed, so the bill cannot pass the figure. A later declaration for the month is the one that holds and the earlier ones stay. A run holds an estimate while it is open and counts what it actually spent once finished. **Rejected:** counting input and output at their own prices, which needs the ledger to know the price of every row; editing a declaration in place.
+→ `apps/api/src/contexts/generation/application/handlers/topic-handlers.ts`, `apps/api/src/contexts/generation/infrastructure/generation-run.repository.ts`
+
+### DEC-M8-57 — A run is worked by a job in the application, which takes a lease on it and picks up where it stopped
+**Chosen:** one row per run says working, ready or failed. The job claims the oldest free one for thirty minutes, renews the claim after every call, proposes what is missing, and checks what is not through. A busy provider gives the run back for two minutes, three times. **Rejected:** a queue service or a second process, for a site where one person asks for ten questions at a time.
+→ `apps/api/src/contexts/generation/application/jobs/topic-run-job.ts`, `infra/migrations/20270101120000_ai_generation_jobs.sql`
+
+### DEC-M8-58 — A solver's number is compared with the key as a number, within the question's own tolerance
+**Chosen:** "9.80" agrees with a key of 9.8, and an answer within the key's absolute or relative tolerance agrees with it. **Rejected:** comparing the text, which failed right answers written with another digit.
+→ `apps/api/src/contexts/generation/application/prechecks/verification-check.ts`
+

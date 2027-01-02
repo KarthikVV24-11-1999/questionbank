@@ -68,13 +68,14 @@ export interface AcceptCandidate {
 
 export interface RejectCandidate {
   readonly candidateId: string;
+  /** Why, in the person's words. Required of a person: later runs on the topic are told not to do it again. */
+  readonly reason: string;
 }
 
 /**
- * Acts on the battery's result: accepts a candidate whose blocking checks all
- * passed, rejects one that failed a blocking check, leaves one the battery has not
- * finished with. The pipeline's route (ADR-0029); `AcceptCandidate` and
- * `RejectCandidate` stay the operator's override.
+ * Acts on the battery's result: rejects a candidate that failed a blocking check and
+ * leaves every other one proposed. One that passed waits for a person, who says
+ * `AcceptCandidate` or `RejectCandidate`.
  */
 export interface DisposeCandidate {
   readonly candidateId: string;
@@ -96,4 +97,17 @@ export interface ProposeCandidate {
 /** Runs every pre-check that can run against a proposed candidate and records what ran. */
 export interface RunPrecheckBattery {
   readonly candidateId: string;
+}
+
+/** Questions on one topic of a published syllabus, asked for by a person. */
+export interface RequestTopicQuestions {
+  readonly taxonomyVersionId: string;
+  readonly conceptIdentityId: string;
+  readonly itemType: string;
+  readonly difficulty: string;
+  readonly count: number;
+}
+
+export interface SetMonthlyLimit {
+  readonly dollars: number;
 }

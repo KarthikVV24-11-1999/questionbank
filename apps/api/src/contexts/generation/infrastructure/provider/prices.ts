@@ -26,3 +26,7 @@ export const DEAREST_PER_MILLION = Math.max(...Object.values(PRICES).flatMap((pr
 export const tokensFor = (dollars: number): number => Math.floor((dollars * 1_000_000) / DEAREST_PER_MILLION);
 
 export const dearestDollars = (tokens: number): number => (tokens * DEAREST_PER_MILLION) / 1_000_000;
+
+/** What one question, written and checked, is expected to use, and what a run holds beyond that so its last call is not refused for want of room. */
+export const TOKENS_PER_QUESTION = 40_000;
+export const TOKENS_HEADROOM = 60_000;

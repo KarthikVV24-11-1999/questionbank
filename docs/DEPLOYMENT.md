@@ -158,6 +158,25 @@ $COMPOSE exec postgres psql -U postgres -d questionbank -c "select occurred_at, 
 
 A student who has not confirmed their address is sent one reminder after 5 days, and the account is removed 2 days after that (7 days in all). Accounts an administrator added are not.
 
+## AI questions: switching them on
+
+Nothing is sent to a model until these are done, in this order. Each call is billed to your account at the provider.
+
+1. Put the key in the settings file, `ANTHROPIC_API_KEY=...`, and start the stack again (`$COMPOSE up -d --wait`). Give your own account the Publisher role on People.
+2. Publish the model and prompt versions this release runs under (the first command of step 7 above; safe to run again, and needed after a release that changes a prompt):
+
+```bash
+corepack pnpm --filter @questionbank/seed run seed
+```
+
+3. On the Studio's Generate page, set this month's limit.
+4. Run the evaluation, which is recorded in your name. Until it passes, no questions can be generated:
+
+```bash
+set -a && . <(sudo cat /etc/questionbank/stack.env) && set +a
+DATABASE_URL=postgres://postgres:$QB_DB_PASSWORD@127.0.0.1:5432/questionbank corepack pnpm --filter @questionbank/api evaluate-generation you@your-own-address.example
+```
+
 ## 5. The nightly backup, and how to restore
 
 **What is backed up:** the database and the media files on the volume `qb-media`. **Where:** your bucket, every night at 03:17, kept 14 days (older copies are deleted by the date in their names, and only after the new one is in the bucket and the right size). **Who can read it:** whoever has the bucket's key, so make that key for this bucket alone. A backup holds every student's address, password hash and answers; the bucket must be private, and both providers encrypt what they store.

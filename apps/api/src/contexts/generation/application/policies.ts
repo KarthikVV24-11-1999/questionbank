@@ -53,17 +53,13 @@ export const RECORD_PRECHECK_VERDICT_POLICY: AuthorizationPolicy = policy('Recor
 ]);
 
 /**
- * **This is the pipeline's accept capability, and it is not a decision capability.**
- * The handler acts on `dispositionOf`, a function of the verdicts the battery
- * recorded: it carries a result already reached, it does not form a judgement. It
- * cannot accept what the verdicts do not support (`acceptCandidate` still refuses),
- * and it can reject only a candidate that failed a blocking check. What it produces
- * is a draft awaiting a reviewer, never published content — the human decision is
- * the reviewer's, one stage and not two (AI-ARCHITECTURE §13, ADR-0029).
+ * **The pipeline may only turn a candidate down.** The handler acts on `dispositionOf`,
+ * a function of the verdicts the battery recorded: it rejects a candidate that failed a
+ * blocking check and leaves every other one for a person. It writes nothing into content.
  */
 export const DISPOSE_CANDIDATE_POLICY: AuthorizationPolicy = policy('DisposeCandidate', [GENERATION_PIPELINE_ROLE]);
 
-/** The operator's override: an intervention on one candidate, not the path candidates take. */
+/** Keeping or turning down a candidate that passed is a person's: `content_ops`, the Publisher. */
 export const ACCEPT_CANDIDATE_POLICY: AuthorizationPolicy = policy('AcceptCandidate', [CONTENT_OPS_ROLE]);
 
 export const REJECT_CANDIDATE_POLICY: AuthorizationPolicy = policy('RejectCandidate', [CONTENT_OPS_ROLE]);
@@ -71,6 +67,15 @@ export const REJECT_CANDIDATE_POLICY: AuthorizationPolicy = policy('RejectCandid
 export const GET_CANDIDATE_POLICY: AuthorizationPolicy = policy('GetCandidate', [CONTENT_OPS_ROLE]);
 
 export const LIST_RUN_CANDIDATES_POLICY: AuthorizationPolicy = policy('ListRunCandidates', [CONTENT_OPS_ROLE]);
+
+/** Asking for questions on a topic, setting the month's limit, and reading what came of it: the Publisher's. */
+export const REQUEST_TOPIC_QUESTIONS_POLICY: AuthorizationPolicy = policy('RequestTopicQuestions', [CONTENT_OPS_ROLE]);
+export const SET_MONTHLY_LIMIT_POLICY: AuthorizationPolicy = policy('SetMonthlyLimit', [CONTENT_OPS_ROLE]);
+export const GET_GENERATION_OVERVIEW_POLICY: AuthorizationPolicy = policy('GetGenerationOverview', [CONTENT_OPS_ROLE]);
+export const LIST_GENERATION_RUNS_POLICY: AuthorizationPolicy = policy('ListGenerationRuns', [CONTENT_OPS_ROLE]);
+export const GET_GENERATION_RUN_POLICY: AuthorizationPolicy = policy('GetGenerationRun', [CONTENT_OPS_ROLE]);
+/** Whoever decides on a question may see that a model wrote it and what the checks said. */
+export const GET_GENERATION_OF_QUESTION_POLICY: AuthorizationPolicy = policy('GetGenerationOfQuestion', [CONTENT_OPS_ROLE, ROLES.reviewer]);
 
 /** Every policy this module declares — what the specs walk, so a policy cannot be added unseen. */
 export const GENERATION_POLICIES: readonly AuthorizationPolicy[] = Object.freeze([
@@ -85,4 +90,10 @@ export const GENERATION_POLICIES: readonly AuthorizationPolicy[] = Object.freeze
   REJECT_CANDIDATE_POLICY,
   GET_CANDIDATE_POLICY,
   LIST_RUN_CANDIDATES_POLICY,
+  REQUEST_TOPIC_QUESTIONS_POLICY,
+  SET_MONTHLY_LIMIT_POLICY,
+  GET_GENERATION_OVERVIEW_POLICY,
+  LIST_GENERATION_RUNS_POLICY,
+  GET_GENERATION_RUN_POLICY,
+  GET_GENERATION_OF_QUESTION_POLICY,
 ]);

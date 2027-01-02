@@ -483,6 +483,11 @@ export class PostgresRoleStore implements RoleStore {
 }
 
 /** The addresses of these users, for another context's lists that say who did something. An id that is nobody's is left out. */
+export async function personAt(pool: Pool, emailNormalized: string): Promise<{ readonly userId: string; readonly roles: readonly string[]; readonly disabled: boolean } | undefined> {
+  const { rows } = await pool.query<{ user_id: string; roles: string[]; disabled: boolean }>('SELECT user_id, roles, disabled_at IS NOT NULL AS disabled FROM identity.app_user WHERE email_normalized = $1', [emailNormalized]);
+  return rows[0] === undefined ? undefined : { userId: rows[0].user_id, roles: rows[0].roles, disabled: rows[0].disabled };
+}
+
 export async function emailsOf(pool: Pool, userIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
   if (userIds.length === 0) return new Map();
   const { rows } = await pool.query<{ user_id: string; email: string }>('SELECT user_id, email FROM identity.app_user WHERE user_id = ANY($1::uuid[])', [[...userIds]]);

@@ -102,9 +102,8 @@ export interface BudgetDependencies {
 
 /**
  * Declares a period's ceiling. It is the one way a budget comes to exist, so a
- * budget always has a named declarer and a time, and the table's own rules make it
- * permanent: there is no edit, and a second declaration for a period is a conflict
- * (D48).
+ * budget always has a named declarer and a time, and no row is ever edited: a later
+ * declaration for the period is the one that holds (DEC-M8-56).
  */
 export class DeclareAIBudgetHandler implements Handler<DeclareAIBudget, AIBudget> {
   readonly name = 'DeclareAIBudget';

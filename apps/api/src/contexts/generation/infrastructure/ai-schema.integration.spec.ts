@@ -44,6 +44,7 @@ const AI_TABLES = [
   'candidate_verdict',
   'evaluation_run',
   'generation_candidate',
+  'generation_job',
   'generation_run',
   'model_version',
   'prompt_version',
@@ -111,6 +112,7 @@ describe('the ai schema is its own', () => {
       'evaluation_run->model_version',
       'evaluation_run->prompt_version',
       'generation_candidate->generation_run',
+      'generation_job->generation_run',
       'generation_run->model_version',
       'generation_run->prompt_version',
     ]);

@@ -99,12 +99,69 @@
         }
       ],
       "solution": {
+        "finalAnswerAssertion": {
+          "kind": "OPTION",
+          "optionId": "b"
+        },
         "steps": [
-          "Resolve the weight into components along and perpendicular to the incline.",
-          "With no friction, the net force along the incline is m g sin(theta).",
-          "Divide by m: the acceleration along the ramp is g sin(theta)."
-        ],
-        "finalAnswer": "b"
+          {
+            "ordinal": 1,
+            "body": {
+              "schemaVersion": 1,
+              "blocks": [
+                {
+                  "kind": "PARAGRAPH",
+                  "inlines": [
+                    {
+                      "kind": "TEXT",
+                      "value": "Resolve the weight into components along and perpendicular to the incline.",
+                      "marks": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "conceptRefs": []
+          },
+          {
+            "ordinal": 2,
+            "body": {
+              "schemaVersion": 1,
+              "blocks": [
+                {
+                  "kind": "PARAGRAPH",
+                  "inlines": [
+                    {
+                      "kind": "TEXT",
+                      "value": "With no friction, the net force along the incline is m g sin(theta).",
+                      "marks": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "conceptRefs": []
+          },
+          {
+            "ordinal": 3,
+            "body": {
+              "schemaVersion": 1,
+              "blocks": [
+                {
+                  "kind": "PARAGRAPH",
+                  "inlines": [
+                    {
+                      "kind": "TEXT",
+                      "value": "Divide by m: the acceleration along the ramp is g sin(theta).",
+                      "marks": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "conceptRefs": []
+          }
+        ]
       }
     }
   },

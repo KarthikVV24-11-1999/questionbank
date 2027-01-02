@@ -248,6 +248,7 @@ describe('the operator’s override — accept and reject by hand (M5-40, ADR-00
   const withBody = (route: string) => (candidateId: string) => `/v1/authoring/generation-candidates/${candidateId}/${route}`;
   const acceptance = withBody('acceptance');
   const rejection = withBody('rejection');
+  const REASON = { reason: 'The key is wrong.' };
 
   it('accepts a candidate whose blocking checks passed, for Content Ops, naming the draft', async () => {
     const { candidate } = await checked();
@@ -277,22 +278,26 @@ describe('the operator’s override — accept and reject by hand (M5-40, ADR-00
 
   it('rejects a candidate for Content Ops, terminally, with the shape the document declares', async () => {
     const { candidate } = await stored();
-    const response = await http().post(rejection(candidate.candidateId)).set('Authorization', asOps()).send();
+    const unexplained = await http().post(rejection(candidate.candidateId)).set('Authorization', asOps()).send();
+    expect(unexplained.status).toBe(400);
+    expect(expectValue(await candidates.findById(candidate.candidateId)).state).toBe('proposed');
 
-    expect(response.status).toBe(200);
+    const response = await http().post(rejection(candidate.candidateId)).set('Authorization', asOps()).send(REASON);
+
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
     expectShape(response.body, 'GenerationCandidate');
     expect(response.body.state).toBe('rejected');
-    const again = await http().post(rejection(candidate.candidateId)).set('Authorization', asOps()).send();
+    const again = await http().post(rejection(candidate.candidateId)).set('Authorization', asOps()).send(REASON);
     expect(again.status).toBe(422);
   });
 
   it('is Content Ops’ alone: the machine, a learner, a guest and a stranger are refused, and the candidate is untouched', async () => {
     const { candidate } = await checked();
     for (const route of [acceptance, rejection]) {
-      const unauthenticated = await http().post(route(candidate.candidateId)).send();
+      const unauthenticated = await http().post(route(candidate.candidateId)).send(REASON);
       expect(unauthenticated.status).toBe(401);
       for (const role of [ROLES.generationPipeline, ROLES.learner, ROLES.guest]) {
-        const response = await http().post(route(candidate.candidateId)).set('Authorization', `Bearer ${tokenFor(role)}`).send();
+        const response = await http().post(route(candidate.candidateId)).set('Authorization', `Bearer ${tokenFor(role)}`).send(REASON);
         expect(response.status, `${role} ${route(candidate.candidateId)}`).toBe(403);
       }
     }

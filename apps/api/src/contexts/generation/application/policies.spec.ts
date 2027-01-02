@@ -31,8 +31,14 @@ describe('the generation policies, by name', () => {
       RejectCandidate: ['content_ops'],
       GetCandidate: ['content_ops'],
       ListRunCandidates: ['content_ops'],
+      RequestTopicQuestions: ['content_ops'],
+      SetMonthlyLimit: ['content_ops'],
+      GetGenerationOverview: ['content_ops'],
+      ListGenerationRuns: ['content_ops'],
+      GetGenerationRun: ['content_ops'],
+      GetGenerationOfQuestion: ['content_ops', 'reviewer'],
     });
-    expect(GENERATION_POLICIES).toHaveLength(11);
+    expect(GENERATION_POLICIES).toHaveLength(17);
   });
 
   it('names a role on every policy, and a distinct name on each', () => {

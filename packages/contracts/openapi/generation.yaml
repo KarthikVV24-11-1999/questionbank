@@ -7,13 +7,12 @@ info:
     operation names its handler in `x-handler`, which the contract spec reconciles
     against the registry.
 
-    **An operator starts a run, reads what it produced, and may override what became
-    of a candidate.** No route here is student-facing, and none reaches a model:
+    **A Publisher asks for questions on a topic, reads what came of it, and keeps or
+    turns down each one.** No route here is student-facing, and none reaches a model:
     proposing a candidate and running the pre-check battery call a provider, so they
-    are the pipeline's work and have no route (F33). The pipeline accepts a candidate
-    whose blocking checks all passed and rejects one that failed a blocking check,
-    without a person (ADR-0029); `acceptance` and `rejection` below are the
-    operator's manual override of that, not the path candidates normally take.
+    are the pipeline's work and have no route (F33). The pipeline rejects a candidate
+    that failed a blocking check; one that passed waits for a person, who sends it to
+    review with `acceptance` or turns it down with `rejection` (ADR-0029).
 
     **Every route here is an authoring-family route (ADR-0009, ADR-0028).** A
     candidate carries a proposed item, and a proposed item carries its answer key,
@@ -28,6 +27,11 @@ servers:
 
 # The enumerated, closed authoring route list (ADR-0009 condition 1, extended to this document by ADR-0028).
 x-authoring-routes:
+  - /v1/authoring/generation
+  - /v1/authoring/generation/limit
+  - /v1/authoring/generation-requests
+  - /v1/authoring/generation-runs/{runId}
+  - /v1/authoring/generated-questions/{itemId}
   - /v1/authoring/generation-runs
   - /v1/authoring/generation-runs/{runId}/candidates
   - /v1/authoring/generation-candidates/{candidateId}
@@ -39,7 +43,143 @@ tags:
   - name: generation-candidates
 
 paths:
+  /v1/authoring/generation:
+    get:
+      operationId: getGenerationOverview
+      x-handler: GetGenerationOverview
+      summary: Whether AI questions are on, this month's limit and what is left of it
+      tags: [generation-runs]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The month so far.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationOverview' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/generation/limit:
+    put:
+      operationId: setMonthlyLimit
+      x-handler: SetMonthlyLimit
+      summary: Set this month's limit, in dollars
+      tags: [generation-runs]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MonthlyLimit' }
+      responses:
+        '200':
+          description: The limit as it is now held.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeclaredLimit' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/generation-requests:
+    post:
+      operationId: requestTopicQuestions
+      x-handler: RequestTopicQuestions
+      summary: Ask for questions on a topic
+      tags: [generation-runs]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TopicQuestionsRequest' }
+      responses:
+        '202':
+          description: Admitted against the month's limit. The questions are written afterwards.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RequestedRun' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/generation-runs/{runId}:
+    get:
+      operationId: getGenerationRun
+      x-handler: GetGenerationRun
+      summary: One run, with each question and what the checks made of it
+      tags: [generation-runs]
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The run.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunDetail' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /v1/authoring/generated-questions/{itemId}:
+    get:
+      operationId: getGenerationOfQuestion
+      x-handler: GetGenerationOfQuestion
+      summary: Whether a model wrote a question, and its check results
+      tags: [generation-candidates]
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Empty when a person wrote it.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionOrigin' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+
   /v1/authoring/generation-runs:
+    get:
+      operationId: listGenerationRuns
+      x-handler: ListGenerationRuns
+      summary: The latest runs asked for by topic
+      tags: [generation-runs]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Newest first.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
     post:
       operationId: startGenerationRun
       x-handler: StartGenerationRun
@@ -149,11 +289,16 @@ paths:
     post:
       operationId: rejectCandidate
       x-handler: RejectCandidate
-      summary: Reject a candidate by hand. Terminal.
+      summary: Reject a candidate, with the reason. Terminal.
       tags: [generation-candidates]
       parameters:
         - $ref: '#/components/parameters/CandidateId'
         - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectCandidateRequest' }
       responses:
         '200':
           description: The candidate is rejected.
@@ -177,6 +322,11 @@ components:
       schema: { type: string, format: uuid }
     CandidateId:
       name: candidateId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ItemId:
+      name: itemId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -349,6 +499,13 @@ components:
           maximum: 1
           description: How sure the model was. Content's AI provenance requires it.
         state: { $ref: '#/components/schemas/CandidateState' }
+        rejectionReason:
+          type: string
+          description: Why a person turned it down.
+        contentItemId:
+          type: string
+          format: uuid
+          description: The question it became, once accepted.
 
     AcceptedCandidate:
       type: object
@@ -360,3 +517,148 @@ components:
           type: string
           format: uuid
           description: The content draft the candidate became — an identifier, not a join.
+
+    GenerationOverview:
+      type: object
+      additionalProperties: false
+      required: [switchedOn, evaluated, month, usedDollars, heldDollars, dollarsPerQuestion, headroomDollars, pricesTakenOn]
+      properties:
+        switchedOn: { type: boolean }
+        evaluated: { type: boolean }
+        month: { type: string }
+        limitDollars: { type: number }
+        usedDollars: { type: number }
+        heldDollars: { type: number }
+        dollarsPerQuestion: { type: number }
+        headroomDollars: { type: number }
+        pricesTakenOn: { type: string }
+
+
+    MonthlyLimit:
+      type: object
+      additionalProperties: false
+      required: [dollars]
+      properties:
+        dollars: { type: number, minimum: 1, maximum: 100000 }
+
+
+    DeclaredLimit:
+      type: object
+      additionalProperties: false
+      required: [limitDollars]
+      properties:
+        limitDollars: { type: number }
+
+
+    TopicQuestionsRequest:
+      type: object
+      additionalProperties: false
+      required: [taxonomyVersionId, conceptIdentityId, itemType, difficulty, count]
+      properties:
+        taxonomyVersionId: { type: string, format: uuid }
+        conceptIdentityId: { type: string, format: uuid }
+        itemType: { type: string, enum: [SINGLE_CORRECT_MCQ, NUMERIC] }
+        difficulty: { type: string, enum: [foundational, moderate, challenging, advanced] }
+        count: { type: integer, minimum: 1, maximum: 10 }
+
+
+    RequestedRun:
+      type: object
+      additionalProperties: false
+      required: [runId]
+      properties:
+        runId: { type: string, format: uuid }
+
+
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [runId, topic, itemType, difficulty, count, status, waiting, requestedAt]
+      properties:
+        runId: { type: string, format: uuid }
+        topic: { type: string }
+        itemType: { type: string, enum: [SINGLE_CORRECT_MCQ, NUMERIC] }
+        difficulty: { type: string }
+        count: { type: integer }
+        status: { type: string, enum: [working, ready, failed] }
+        reason: { type: string }
+        waiting: { type: integer }
+        requestedAt: { type: string, format: date-time }
+
+
+    RunList:
+      type: object
+      additionalProperties: false
+      required: [runs]
+      properties:
+        runs: { type: array, items: { $ref: '#/components/schemas/RunSummary' } }
+
+
+    CheckResult:
+      type: object
+      additionalProperties: false
+      required: [check, outcome, blocking]
+      properties:
+        check: { $ref: '#/components/schemas/PrecheckId' }
+        outcome: { $ref: '#/components/schemas/VerdictOutcome' }
+        blocking: { type: boolean }
+        detail: { type: string }
+
+
+    GeneratedQuestion:
+      type: object
+      additionalProperties: false
+      required: [candidateId, standing, itemType, body, checks]
+      properties:
+        candidateId: { type: string, format: uuid }
+        standing: { type: string, enum: [checking, waiting, stopped, accepted, rejected] }
+        itemType: { type: string }
+        body: { type: object }
+        checks: { type: array, items: { $ref: '#/components/schemas/CheckResult' } }
+        rejectionReason: { type: string }
+        contentItemId: { type: string, format: uuid }
+
+
+    RunDetail:
+      type: object
+      additionalProperties: false
+      required: [runId, topic, itemType, difficulty, count, status, waiting, requestedAt, questions]
+      properties:
+        runId: { type: string, format: uuid }
+        topic: { type: string }
+        itemType: { type: string, enum: [SINGLE_CORRECT_MCQ, NUMERIC] }
+        difficulty: { type: string }
+        count: { type: integer }
+        status: { type: string, enum: [working, ready, failed] }
+        reason: { type: string }
+        waiting: { type: integer }
+        requestedAt: { type: string, format: date-time }
+        questions: { type: array, items: { $ref: '#/components/schemas/GeneratedQuestion' } }
+
+
+    WrittenBy:
+      type: object
+      additionalProperties: false
+      required: [model, modelVersionId, promptVersionId, runId, checks]
+      properties:
+        model: { type: string }
+        modelVersionId: { type: string, format: uuid }
+        promptVersionId: { type: string, format: uuid }
+        runId: { type: string, format: uuid }
+        checks: { type: array, items: { $ref: '#/components/schemas/CheckResult' } }
+
+
+    QuestionOrigin:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        writtenBy: { $ref: '#/components/schemas/WrittenBy' }
+
+
+    RejectCandidateRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }

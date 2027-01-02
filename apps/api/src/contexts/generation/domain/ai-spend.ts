@@ -30,8 +30,8 @@ export type SpendKind = (typeof SPEND_KINDS)[number];
 export interface SpendEntry {
   readonly ledgerId: string;
   readonly feature: string;
-  /** The run the spend is charged to. */
-  readonly runId: string;
+  /** The run the spend is charged to, or `null` for an evaluation, which happens before any run may. */
+  readonly runId: string | null;
   readonly modelVersionId: string;
   readonly promptVersionId: string;
   readonly kind: SpendKind;
@@ -41,6 +41,8 @@ export interface SpendEntry {
 }
 
 export type SpendEntryErrorCode = 'SPEND_FEATURE_INVALID' | 'SPEND_KIND_INVALID' | 'SPEND_USAGE_INVALID' | 'SPEND_OCCURRED_AT_INVALID';
+
+const NO_RUN = '00000000-0000-8000-8000-000000000000';
 
 const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
@@ -67,7 +69,8 @@ export function totalTokens(usage: TokenUsage): number {
 
 export function createSpendEntry(props: SpendEntry): Result<SpendEntry, GenerationError<SpendEntryErrorCode> | ModelPinError> {
   // A pin is a run and a model and a prompt, each a non-blank reference: the same construction every artifact's pin goes through.
-  const pin = createModelPin({ runId: props.runId, modelVersionId: props.modelVersionId, promptVersionId: props.promptVersionId });
+  // an evaluation has no run, so a stand-in takes its place for the check of the other two references
+  const pin = createModelPin({ runId: props.runId ?? NO_RUN, modelVersionId: props.modelVersionId, promptVersionId: props.promptVersionId });
   if (!pin.ok) return err(pin.error);
   if (typeof props.feature !== 'string' || props.feature.trim().length === 0) {
     return err(validationError('SPEND_FEATURE_INVALID', 'spend names the feature it is charged to', 'feature'));
@@ -85,7 +88,7 @@ export function createSpendEntry(props: SpendEntry): Result<SpendEntry, Generati
     Object.freeze({
       ledgerId: props.ledgerId,
       feature: props.feature,
-      runId: pin.value.runId,
+      runId: props.runId === null ? null : pin.value.runId,
       modelVersionId: pin.value.modelVersionId,
       promptVersionId: pin.value.promptVersionId,
       kind: props.kind,

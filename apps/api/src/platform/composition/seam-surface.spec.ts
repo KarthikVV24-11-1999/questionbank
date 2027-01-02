@@ -34,17 +34,22 @@ describe('what content offers generation', () => {
     reviewPolicy: { warnAfterHours: 48, escalateAfterHours: 72, leaseHours: 4, sampleRate: 0.05 },
   });
 
-  it('is exactly three handlers and a pure validator', () => {
-    expect(Object.keys(offered).sort()).toEqual(['createDraft', 'duplicatesForProposal', 'submitForReview', 'validateProposal']);
+  it('is the three writes of a question and its solution, the duplicate candidates, the three published reads and a pure validator', () => {
+    expect(Object.keys(offered).sort()).toEqual(['createDraft', 'createSolution', 'duplicatesForProposal', 'itemVersion', 'listCatalogue', 'solution', 'submitForReview', 'validateProposal']);
   });
 
   it('the handlers are the ones named, each with its own authorization policy', () => {
-    expect([offered.createDraft.name, offered.submitForReview.name, offered.duplicatesForProposal.name]).toEqual([
+    const handlers = [offered.createDraft, offered.createSolution, offered.submitForReview, offered.duplicatesForProposal, offered.listCatalogue, offered.itemVersion, offered.solution];
+    expect(handlers.map((handler) => handler.name)).toEqual([
       'CreateItemDraft',
-      'SubmitItemForReview',
+      'CreateSolutionDraft',
+      'SubmitQuestionForReview',
       'GetDuplicateCandidatesForProposal',
+      'ListPublishedCatalogue',
+      'GetPublishedItemVersion',
+      'GetPublishedSolution',
     ]);
-    for (const handler of [offered.createDraft, offered.submitForReview, offered.duplicatesForProposal]) {
+    for (const handler of handlers) {
       expect(handler.policy.allowedRoles.length, handler.name).toBeGreaterThan(0);
     }
   });
@@ -101,8 +106,9 @@ describe('what content offers assessment (M6-14, M6-17)', () => {
 describe('what curriculum offers generation', () => {
   const offered = curriculumComposition.curriculumForGeneration({ pool, clock, identifiers, audit, principals });
 
-  it('is exactly one query', () => {
-    expect(Object.keys(offered)).toEqual(['taxonomyVersion']);
+  it('is exactly two queries: a syllabus version and what a topic builds on', () => {
+    expect(Object.keys(offered)).toEqual(['taxonomyVersion', 'prerequisites']);
+    expect(offered.prerequisites.name).toBe('GetConceptPrerequisites');
     expect(offered.taxonomyVersion.name).toBe('GetTaxonomyVersion');
     expect(offered.taxonomyVersion.policy.allowedRoles).toContain('generation_pipeline');
   });
@@ -139,7 +145,7 @@ describe('what curriculum offers learning (M8-19)', () => {
 
 describe('generation’s own composition', () => {
   it('exports its register, the provider a deployment’s key chooses, the owner’s trial of it, and nothing else at runtime', () => {
-    expect(Object.keys(generationComposition).sort()).toEqual(['liveGeneration', 'register', 'tryGeneration']);
+    expect(Object.keys(generationComposition).sort()).toEqual(['evaluateStarterSet', 'generationJobs', 'liveGeneration', 'register', 'tryGeneration']);
   });
 });
 

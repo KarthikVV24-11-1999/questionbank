@@ -38,7 +38,7 @@ import { createApiMetrics } from '../observability/api-metrics.js';
 import { contentForAssessment, contentForGeneration, contentForLearning, contentJobs, register as registerContent } from '../../contexts/content/public/composition.js';
 import { curriculumForAssessment, curriculumForGeneration, curriculumForLearning, register as registerCurriculum } from '../../contexts/curriculum/public/composition.js';
 import { assessmentConsumers, assessmentForLearning, assessmentJobs, register as registerAssessment } from '../../contexts/assessment/public/composition.js';
-import { liveGeneration, register as registerGeneration, type GenerationCompositionDeps } from '../../contexts/generation/public/composition.js';
+import { generationJobs, liveGeneration, register as registerGeneration, type GenerationCompositionDeps } from '../../contexts/generation/public/composition.js';
 import { register as registerScoring, scoringForAssessment, scoringForLearning } from '../../contexts/scoring/public/composition.js';
 import { learningForAssessment, learningForRelay, register as registerLearning } from '../../contexts/learning/public/composition.js';
 import { OutboxRelay, DEFAULT_RELAY_POLICY, type OutboxConsumer, type RelayPolicy } from '../outbox/relay.js';
@@ -204,7 +204,7 @@ export async function createApplication(
   const scoringModule = scoringRegister({ pool, clock, identifiers, audit, principals });
   // Generation is downstream of content and curriculum (ADR-0025): it receives the
   // handlers they name for it, and nothing flows the other way.
-  const generationModule = generationRegister({
+  const generationDeps = {
     pool,
     clock,
     identifiers,
@@ -214,7 +214,8 @@ export async function createApplication(
     curriculum: curriculumForGeneration(curriculumDeps),
     ...liveGeneration(config.anthropicApiKey, config.generationPrecheckConfig),
     ...(overrides.generationProvider === undefined ? {} : { provider: overrides.generationProvider }),
-  });
+  };
+  const generationModule = generationRegister(generationDeps);
 
   // Assessment is downstream of content, curriculum and scoring too: it receives the handlers each names for it, and nothing flows back.
   const assessmentDeps = {
@@ -283,6 +284,7 @@ export async function createApplication(
     { name: 'rate-counters.reap', everyMs: 600_000, run: async (now) => void (await rateCounters.reapExpired(now)) },
     ...assessmentJobs(assessmentDeps),
     ...contentJobs(contentDeps),
+    ...generationJobs(generationDeps),
     unconfirmedAccountsJob({ pool, clock, identifiers, audit: identityAudit, auditAddressKey: config.auditAddressKey, mail, refusals: refusalLog, ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }) }),
   ]);
   const background: Background = { relay, scheduler };

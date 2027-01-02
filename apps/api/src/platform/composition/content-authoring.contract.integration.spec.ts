@@ -61,7 +61,7 @@ describeContentAuthoringContract('the production adapter, over the handlers cont
   const items = new PostgresItemRepository(database.pool);
   const seam = seamHandlers(database.pool);
   return {
-    authoring: new ContentCommandAuthoring({ createDraft: seam.createDraft, submitForReview: seam.submitForReview }),
+    authoring: new ContentCommandAuthoring({ createDraft: seam.createDraft, createSolution: seam.createSolution, submitForReview: seam.submitForReview }),
     ...inspect(database.pool, items),
   };
 });
@@ -70,14 +70,15 @@ describe('the production adapter, on its own terms', () => {
   it('takes everything it uses as an argument: it builds no repository and resolves no handler', async () => {
     const calls: string[] = [];
     const adapter = new ContentCommandAuthoring({
-      createDraft: { handle: async () => (calls.push('create'), { ok: true, value: { itemId: 'item-1', aggregate: 'ignored' } as never }) },
+      createDraft: { handle: async () => (calls.push('create'), { ok: true, value: { itemId: 'item-1', versions: [{ versionId: 'v-1' }], aggregate: 'ignored' } as never }) },
+      createSolution: { handle: async () => (calls.push('solve'), { ok: true, value: 'anything' }) },
       submitForReview: { handle: async () => (calls.push('submit'), { ok: true, value: 'anything' }) },
     });
     const context = { principal: { id: 'p', kind: 'human', roleContext: [] } as never, correlationId: 'c' };
     const created = await adapter.createDraft({} as never, context);
     const submitted = await adapter.submitForReview({ itemId: 'item-1' }, context);
 
-    expect(created).toEqual({ ok: true, value: { itemId: 'item-1' } });
+    expect(created).toEqual({ ok: true, value: { itemId: 'item-1', versionId: 'v-1' } });
     expect(submitted).toEqual({ ok: true, value: true });
     expect(calls).toEqual(['create', 'submit']);
   });

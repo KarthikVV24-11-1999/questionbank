@@ -26,8 +26,8 @@ function validDeps(overrides: Partial<GenerationCompositionDeps> = {}): Generati
     identifiers: { next: () => 'id-1' },
     audit: { record: async () => undefined },
     principals: { resolve: () => null },
-    content: { createDraft: handler, submitForReview: handler, duplicatesForProposal: handler, validateProposal: () => ({ findings: [] }) as never },
-    curriculum: { taxonomyVersion: handler },
+    content: { createDraft: handler, createSolution: handler, submitForReview: handler, duplicatesForProposal: handler, validateProposal: () => ({ findings: [] }) as never, listCatalogue: handler, itemVersion: handler, solution: handler },
+    curriculum: { taxonomyVersion: handler, prerequisites: handler },
     ...overrides,
   };
 }
@@ -42,12 +42,18 @@ const DECLARED_HANDLERS = [
   'DeclareAIBudget',
   'DisposeCandidate',
   'GetCandidate',
+  'GetGenerationOfQuestion',
+  'GetGenerationOverview',
+  'GetGenerationRun',
+  'ListGenerationRuns',
   'ListRunCandidates',
   'ProposeCandidate',
   'RecordEvaluationRun',
   'RecordPrecheckVerdict',
   'RejectCandidate',
+  'RequestTopicQuestions',
   'RunPrecheckBattery',
+  'SetMonthlyLimit',
   'StartGenerationRun',
 ];
 

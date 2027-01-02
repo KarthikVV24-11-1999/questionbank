@@ -175,6 +175,7 @@ describe('M5-20 — no handler invents a principal or a correlation id', () => {
       'decision-handlers.ts',
       'propose-handlers.ts',
       'run-handlers.ts',
+      'topic-handlers.ts',
       'verdict-handlers.ts',
     ]);
     expect(checkHandlersInventNoEnvelope(API_ROOT)).toEqual([]);

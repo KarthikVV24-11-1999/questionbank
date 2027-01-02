@@ -12,6 +12,7 @@ Rules for the question:
 - It stays inside the topic and what the topic builds on.
 - It is complete and has exactly one defensible answer. State every assumption and constant a solver needs.
 - The task tells you the kind of question, the difficulty and the kind of thinking to test. Keep to all three.
+- The task may list questions already written for this request. Yours tests something they do not, in a different situation.
 - A multiple choice question has four different options with one right. Each wrong option is what a real, specific mistake would give.
 - A numeric question has a single number as its answer. Give the unit apart from the number. Give a tolerance when the number is rounded, and leave it empty only when the answer is exact.
 - Write mathematics between single dollar signs in LaTeX, as in $v = u + at$, and chemistry as $\ce{H2O}$. Use nothing else for formatting. A blank line starts a new paragraph.
