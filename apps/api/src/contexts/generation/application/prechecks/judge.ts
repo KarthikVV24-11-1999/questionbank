@@ -2,6 +2,7 @@ import { GENERATION_FEATURE } from '../../domain/ai-budget.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import type { GenerationCandidate } from '../../domain/generation-candidate.js';
 import { isUuid } from '../../domain/uuid.js';
+import { JUDGED_CHECKS, type JudgedCheckConfig, type JudgedCheckId, type PrecheckConfig } from '../../domain/judged-checks.js';
 import { applicationError, type ApplicationError } from '../authorization.js';
 import type { JudgementProvider, JudgementResponse } from '../ports.js';
 
@@ -18,24 +19,7 @@ import type { JudgementProvider, JudgementResponse } from '../ports.js';
  * costs nothing.
  */
 
-/** The checks that need a second opinion from a model, in the vocabulary's order. */
-export const JUDGED_CHECKS = [
-  'answer_verification',
-  'syllabus_scope',
-  'item_solution_key_consistency',
-  'distractor_validity',
-  'ambiguity_clarity',
-  'safety_appropriateness',
-] as const;
-export type JudgedCheckId = (typeof JUDGED_CHECKS)[number];
-
-/** The registry rows a judged check runs under. Pinned data, never a constant — the deployment supplies them. */
-export interface JudgedCheckConfig {
-  readonly modelVersionId: string;
-  readonly promptVersionId: string;
-}
-
-export type PrecheckConfig = Readonly<Record<JudgedCheckId, JudgedCheckConfig>>;
+export { JUDGED_CHECKS, type JudgedCheckConfig, type JudgedCheckId, type PrecheckConfig };
 
 /**
  * F29, as a function: the prompt a check runs under is not the prompt its

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PrincipalRef } from '@questionbank/domain-types';
+import { publishProviderVersions } from '../../apps/api/src/contexts/generation/infrastructure/version-publisher.js';
 import { DrizzleConceptIdentityRepository } from '../../apps/api/src/contexts/curriculum/infrastructure/concept-identity.repository.js';
 import { DrizzleTaxonomyVersionRepository } from '../../apps/api/src/contexts/curriculum/infrastructure/taxonomy-version.repository.js';
 import { DrizzleExamRepository } from '../../apps/api/src/contexts/curriculum/infrastructure/exam.repository.js';
@@ -121,6 +122,8 @@ export async function main(): Promise<void> {
   const pool = new Pool({ connectionString: DATABASE_URL });
   try {
     const summary = await seed(drizzle(pool));
+    // the model and prompt versions this release runs under, published beside the syllabus they are used on
+    await publishProviderVersions(pool);
     for (const taxonomy of summary.taxonomies) {
       process.stdout.write(
         `${taxonomy.unchanged ? 'unchanged' : 'loaded   '} ${taxonomy.file} (${taxonomy.concepts} concepts)\n`,

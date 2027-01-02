@@ -1,4 +1,6 @@
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -10,6 +12,8 @@ import {
   METERED_PROVIDER_FILE,
   checkNoInferenceOnARequestPath,
   checkProviderIsolation,
+  checkNoApiKeyReadAnywhere,
+  CONFIGURATION_FILE,
   PROVIDER_ADAPTER_DIRECTORY,
   checkHandlersInventNoEnvelope,
   EVENT_FORBIDDEN_FIELDS,
@@ -264,5 +268,29 @@ describe('F33 — no live inference behind a request path (M5-38)', () => {
     expect(violations).toHaveLength(2);
     expect(violations[0]?.message).toContain('imports ../../contexts/generation/infrastructure/provider/recorded-provider.js');
     expect(violations[1]?.message).toContain('names ProposeCandidate');
+  });
+});
+
+describe('EXT-05 — the provider key is read by the typed configuration and nowhere else', () => {
+  const REPOSITORY_ROOT = join(API_ROOT, '../..');
+
+  it('holds across the repository, the configuration included', () => {
+    expect(checkNoApiKeyReadAnywhere(REPOSITORY_ROOT)).toEqual([]);
+  });
+
+  it('is red on the planted read', () => {
+    const planted = 'apps/api/src/fitness-fixtures/as-generation-application/planted-provider-leaks.ts';
+    expect(checkNoApiKeyReadAnywhere(REPOSITORY_ROOT, { files: [planted] }).map((violation) => violation.file)).toEqual([planted]);
+  });
+
+  it('lets the configuration spell the one key, and no other credential, and lets nobody else spell it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'qb-key-'));
+    const elsewhere = 'apps/api/src/platform/config/other.ts';
+    mkdirSync(join(root, 'apps/api/src/platform/config'), { recursive: true });
+    writeFileSync(join(root, CONFIGURATION_FILE), "export const name = 'ANTHROPIC_API_KEY';\n");
+    writeFileSync(join(root, elsewhere), "export const name = 'ANTHROPIC_API_KEY';\n");
+    expect(checkNoApiKeyReadAnywhere(root, { files: [CONFIGURATION_FILE, elsewhere] }).map((violation) => violation.file)).toEqual([elsewhere]);
+    writeFileSync(join(root, CONFIGURATION_FILE), "export const other = 'ANTHROPIC_AUTH_TOKEN';\n");
+    expect(checkNoApiKeyReadAnywhere(root, { files: [CONFIGURATION_FILE] })).toHaveLength(1);
   });
 });

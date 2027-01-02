@@ -138,8 +138,8 @@ describe('what curriculum offers learning (M8-19)', () => {
 });
 
 describe('generation’s own composition', () => {
-  it('exports its register and nothing else at runtime', () => {
-    expect(Object.keys(generationComposition)).toEqual(['register']);
+  it('exports its register, the provider a deployment’s key chooses, the owner’s trial of it, and nothing else at runtime', () => {
+    expect(Object.keys(generationComposition).sort()).toEqual(['liveGeneration', 'register', 'tryGeneration']);
   });
 });
 

@@ -38,7 +38,7 @@ import { createApiMetrics } from '../observability/api-metrics.js';
 import { contentForAssessment, contentForGeneration, contentForLearning, contentJobs, register as registerContent } from '../../contexts/content/public/composition.js';
 import { curriculumForAssessment, curriculumForGeneration, curriculumForLearning, register as registerCurriculum } from '../../contexts/curriculum/public/composition.js';
 import { assessmentConsumers, assessmentForLearning, assessmentJobs, register as registerAssessment } from '../../contexts/assessment/public/composition.js';
-import { register as registerGeneration, type GenerationCompositionDeps } from '../../contexts/generation/public/composition.js';
+import { liveGeneration, register as registerGeneration, type GenerationCompositionDeps } from '../../contexts/generation/public/composition.js';
 import { register as registerScoring, scoringForAssessment, scoringForLearning } from '../../contexts/scoring/public/composition.js';
 import { learningForAssessment, learningForRelay, register as registerLearning } from '../../contexts/learning/public/composition.js';
 import { OutboxRelay, DEFAULT_RELAY_POLICY, type OutboxConsumer, type RelayPolicy } from '../outbox/relay.js';
@@ -212,8 +212,8 @@ export async function createApplication(
     principals,
     content: contentForGeneration(contentDeps),
     curriculum: curriculumForGeneration(curriculumDeps),
+    ...liveGeneration(config.anthropicApiKey, config.generationPrecheckConfig),
     ...(overrides.generationProvider === undefined ? {} : { provider: overrides.generationProvider }),
-    ...(config.generationPrecheckConfig === undefined ? {} : { precheckConfig: config.generationPrecheckConfig }),
   });
 
   // Assessment is downstream of content, curriculum and scoring too: it receives the handlers each names for it, and nothing flows back.

@@ -11,9 +11,11 @@
     "test:fast": "vitest run",
     "start": "vite-node src/main.ts",
     "bootstrap-admin": "vite-node src/bootstrap-admin.ts",
-    "mail-smoke": "vite-node src/mail-smoke.ts"
+    "mail-smoke": "vite-node src/mail-smoke.ts",
+    "generation:try": "vite-node src/generation-try.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@nestjs/common": "^11.1.28",
     "@nestjs/core": "^11.1.28",
     "@nestjs/platform-express": "^11.1.28",
@@ -21,6 +23,7 @@
     "@questionbank/content-renderer": "workspace:*",
     "@questionbank/contracts": "workspace:^",
     "@questionbank/domain-types": "workspace:*",
+    "@questionbank/question-text": "workspace:^",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.22.0",
     "react": "^19.1.0",

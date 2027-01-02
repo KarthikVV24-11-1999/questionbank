@@ -223,6 +223,7 @@ Set in the environment file. *Secret* means: never written to a file in the repo
 | `AWS_ACCESS_KEY_ID` | The SES key's id. | **yes** | as above |
 | `AWS_SECRET_ACCESS_KEY` | The SES key's secret. | **yes** | as above |
 | `QB_MAIL_DIR` | Where a process without the SES settings writes its messages. Unused when they are set. | no | a volume |
+| `ANTHROPIC_API_KEY` | The key AI questions are written with, from the provider's console. Unset, nothing is sent to a model. To see what the models write before switching on: `corepack pnpm --filter @questionbank/api generation:try "projectile motion"` with the key in the shell. It spends money and keeps nothing. | **yes** | none |
 | `PORT`, `AUTH_ISSUER`, `AUTH_TOKEN_TTL_SECONDS`, `MEDIA_STORAGE_ROOT`, `LOG_LEVEL` | Set by the Compose file; change them only with a reason. | no | see `.env.example` |
 | `MAX_SESSIONS_PER_USER`, `RATE_LIMIT_*` (including `RATE_LIMIT_LEARNING`, `RATE_LIMIT_EVENTS` and `RATE_LIMIT_ATTEMPTS`, the learner routes' allowances, DEC-M8-35: raise the source tier if a school behind one address is refused, and read `qb_refusals_total{code="RATE_LIMITED"}`), `PASSWORD_HASH_*`, `REVIEW_*`, `TIME_ON_ITEM_INTERVAL_CAP_MS`, `BACKGROUND_JOBS_ENABLED`, `GENERATION_PRECHECK_CONFIG` | Tuning. The defaults are the ones the tests run under. | no | see `.env.example`, which also says what each does |
 

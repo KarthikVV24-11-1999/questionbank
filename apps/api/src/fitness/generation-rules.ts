@@ -433,12 +433,16 @@ export function checkEveryAiCallDeclaresABudgetScope(
 /** Where application source lives, relative to the repository root. */
 const REPOSITORY_SOURCE_ROOTS = ['apps/api/src', 'apps/studio/src', 'apps/learn/src', 'packages/contracts/src', 'packages/content-renderer/src', 'packages/domain-types/src', 'tools/seed'];
 
+/** The one file that may name the provider key's variable, and the one name it may. */
+export const CONFIGURATION_FILE = 'apps/api/src/platform/config/config.ts';
+const PROVIDER_KEY_NAME = /\bANTHROPIC_API_KEY\b/gu;
+
 /**
- * **No API key is read anywhere in this repository.** The isolation rule above
+ * **No API key is read anywhere in this repository but by the typed configuration.** The isolation rule above
  * governs where a provider may live; this one is stricter about the one thing
- * that must live nowhere: a credential. The recorded adapter replays files, and
- * a live adapter, when there is one, takes its credential from the deployment,
- * never from a read in source that a test could trigger.
+ * that must be read in one place: a credential. The recorded adapter replays files, and
+ * the live adapter is handed its credential by the composition root, which has it
+ * from the configuration.
  *
  * The fitness rules and their planted fixtures are exempt, because they must
  * name what they forbid.
@@ -453,7 +457,11 @@ export function checkNoApiKeyReadAnywhere(
       (file) => !file.includes('/fitness/') && !file.includes('/fitness-fixtures/') && !file.includes('/node_modules/'),
     );
   return files
-    .filter((file) => API_KEY_READ.test(readCode(join(repositoryRoot, file))))
+    .filter((file) => {
+      const code = readCode(join(repositoryRoot, file));
+      // the typed configuration is where the deployment hands the provider key over, and that one name is all it may spell
+      return API_KEY_READ.test(file === CONFIGURATION_FILE ? code.replaceAll(PROVIDER_KEY_NAME, '') : code);
+    })
     .map((file) => ({
       rule: 'EXT05_API_KEY_READ_IN_REPOSITORY' as const,
       file,

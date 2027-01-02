@@ -1,6 +1,6 @@
 import { err, ok, type Result } from '../domain/result.js';
 import { versionsNotEvaluated, type SubjectKind } from '../domain/evaluation-run.js';
-import { createSpendEntry, type SpendKind, type TokenUsage } from '../domain/ai-spend.js';
+import { createSpendEntry, isTokenUsage, type SpendKind, type TokenUsage } from '../domain/ai-spend.js';
 import type { AISpendLedger, EvaluationRunRepository, GenerationRunRepository } from '../domain/repository-ports.js';
 import { applicationError, fromGeneration, type ApplicationError } from './authorization.js';
 import type {
@@ -45,13 +45,14 @@ export interface MeteredProviderDependencies {
  *     worth less than the books agreeing. The tokens are spent either way; this keeps
  *     them from being invisible.
  *
- * **A failed call is not recorded.** A provider that is unavailable consumed
- * nothing the ledger could attribute, and an entry for it would be a guess.
+ * **A failed call is recorded when the provider says what it billed** — a refusal or a
+ * cut-off answer costs as much as a good one, and the error carries the usage. A
+ * provider that is unavailable consumed nothing the ledger could attribute.
  *
- * **One call may cross the line.** The cost of a call is known only after it, so the
- * check is "has the run consumed everything it reserved", not "will this call fit":
- * the call that takes a run past its reservation is allowed, recorded, and the next
- * one refused. The overshoot is bounded by one call (D50).
+ * **A call must fit.** A provider that can bound what a call may be billed has that
+ * bound held against what the run has left, so the run cannot pass its reservation.
+ * For one that cannot, the check is "has the run consumed everything it reserved",
+ * and one call may cross the line (D50).
  */
 export class MeteredProvider implements ProposalProvider, JudgementProvider {
   constructor(private readonly deps: MeteredProviderDependencies) {}
@@ -63,12 +64,18 @@ export class MeteredProvider implements ProposalProvider, JudgementProvider {
       request.pin.modelVersionId,
       request.pin.promptVersionId,
       () => this.deps.inner.propose(request),
+      () => this.deps.inner.ceilingOf?.(request) ?? 0,
     );
   }
 
   judge(request: JudgementRequest): Promise<Result<JudgementResponse, ApplicationError>> {
-    return this.#metered(request.budgetScope, 'judge', request.modelVersionId, request.promptVersionId, () =>
-      this.deps.inner.judge(request),
+    return this.#metered(
+      request.budgetScope,
+      'judge',
+      request.modelVersionId,
+      request.promptVersionId,
+      () => this.deps.inner.judge(request),
+      () => this.deps.inner.ceilingOf?.(request) ?? 0,
     );
   }
 
@@ -78,6 +85,7 @@ export class MeteredProvider implements ProposalProvider, JudgementProvider {
     modelVersionId: string,
     promptVersionId: string,
     call: () => Promise<Result<T, ApplicationError>>,
+    ceiling: () => number,
   ): Promise<Result<T, ApplicationError>> {
     const run = await this.deps.runs.findById(scope.runId);
     if (!run.ok) {
@@ -106,19 +114,21 @@ export class MeteredProvider implements ProposalProvider, JudgementProvider {
 
     const spent = await this.deps.ledger.spentByRun(scope.runId);
     if (!spent.ok) return err(fromGeneration(spent.error));
-    if (spent.value >= run.value.budgetTokens) {
+    if (spent.value >= run.value.budgetTokens || spent.value + ceiling() > run.value.budgetTokens) {
       return err(
         applicationError(
           'PreconditionFailed',
           'RUN_BUDGET_EXHAUSTED',
-          `run ${scope.runId} has consumed ${spent.value} of the ${run.value.budgetTokens} tokens it reserved, so no further call is made`,
+          `run ${scope.runId} has consumed ${spent.value} of the ${run.value.budgetTokens} tokens it reserved, which does not leave room for this call, so it is not made`,
           'budgetScope',
         ),
       );
     }
 
     const answered = await call();
-    if (!answered.ok) return answered;
+    // what was billed for an answer that could not be used is spend all the same
+    const usage = answered.ok ? answered.value.usage : billedFor(answered.error);
+    if (usage === undefined) return answered;
 
     const entry = createSpendEntry({
       ledgerId: this.deps.identifiers.next(),
@@ -127,7 +137,7 @@ export class MeteredProvider implements ProposalProvider, JudgementProvider {
       modelVersionId,
       promptVersionId,
       kind,
-      usage: answered.value.usage,
+      usage,
       occurredAt: this.deps.clock.now().toISOString(),
     });
     if (!entry.ok) return err(fromGeneration(entry.error));
@@ -144,6 +154,11 @@ export class MeteredProvider implements ProposalProvider, JudgementProvider {
         ),
       );
     }
-    return ok(answered.value);
+    return answered.ok ? ok(answered.value) : answered;
   }
+}
+
+function billedFor(error: ApplicationError): TokenUsage | undefined {
+  const usage = (error.detail as { readonly usage?: unknown } | undefined)?.usage;
+  return isTokenUsage(usage) ? usage : undefined;
 }

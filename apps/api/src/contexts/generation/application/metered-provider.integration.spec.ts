@@ -136,6 +136,32 @@ describe('what the meter records', () => {
   });
 });
 
+describe('what the meter records of a cache, and of an answer that could not be used', () => {
+  it('counts cache reads and writes against the run', async () => {
+    const run = await reserved(1_000_000);
+    expectValue(await metered(scripted({ inputTokens: 10, outputTokens: 20, cacheReadTokens: 300, cacheWriteTokens: 4000 } as never)).propose(proposalFor(run.pin.runId)));
+    expect(expectValue(await ledger.spentByRun(run.pin.runId))).toBe(4330);
+  });
+
+  it('records what a refused answer was billed, and returns the refusal', async () => {
+    const run = await reserved(1_000_000);
+    const inner: Scripted = {
+      ...scripted(),
+      propose: async () => err(applicationError('RuleViolation', 'PROVIDER_REFUSED', 'declined', undefined, { usage: { inputTokens: 800, outputTokens: 5 } })),
+    };
+    expect(expectError(await metered(inner).propose(proposalFor(run.pin.runId))).code).toBe('PROVIDER_REFUSED');
+    expect(expectValue(await ledger.spentByRun(run.pin.runId))).toBe(805);
+  });
+
+  it('refuses a call that could be billed more than the run has left, so a run cannot pass its reservation', async () => {
+    const run = await reserved(1000);
+    const inner = scripted({ inputTokens: 1, outputTokens: 1 });
+    expect(expectError(await metered({ ...inner, ceilingOf: () => 1001 }).propose(proposalFor(run.pin.runId))).code).toBe('RUN_BUDGET_EXHAUSTED');
+    expect(inner.calls).toEqual([]);
+    expectValue(await metered({ ...inner, ceilingOf: () => 1000 }).propose(proposalFor(run.pin.runId)));
+  });
+});
+
 describe('what the meter refuses, before the provider is reached', () => {
   it('refuses once the run has consumed everything it reserved, and the provider is never called again', async () => {
     const run = await reserved(1_000);
@@ -233,9 +259,9 @@ describe('the ledger is the one source of what was consumed', () => {
     const provider = metered(scripted({ inputTokens: 250, outputTokens: 50 }));
     for (let call = 0; call < 4; call += 1) expectValue(await provider.propose(proposalFor(run.pin.runId)));
 
-    const direct = await database.pool.query(`SELECT SUM(input_tokens + output_tokens)::int AS n FROM ai.ai_spend_ledger WHERE run_id = $1`, [run.pin.runId]);
+    const direct = await database.pool.query(`SELECT SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens)::int AS n FROM ai.ai_spend_ledger WHERE run_id = $1`, [run.pin.runId]);
     expect(expectValue(await ledger.spentByRun(run.pin.runId))).toBe(direct.rows[0].n);
-    const month = await database.pool.query(`SELECT SUM(input_tokens + output_tokens)::int AS n FROM ai.ai_spend_ledger WHERE feature = 'generation' AND to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM') = '2026-10'`);
+    const month = await database.pool.query(`SELECT SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens)::int AS n FROM ai.ai_spend_ledger WHERE feature = 'generation' AND to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM') = '2026-10'`);
     expect(expectValue(await ledger.spentInPeriod('generation', '2026-10'))).toBe(month.rows[0].n);
   });
 

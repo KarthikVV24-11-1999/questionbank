@@ -74,6 +74,14 @@ describe('planted mutations — one per assertion', () => {
     expect(checkCompose(mutated).some((v) => v.rule === 'KEY_SHAPED_ENV_VAR')).toBe(true);
   });
 
+  it('the provider key may only be passed on as a reference that is empty when unset', () => {
+    for (const value of ['sk-written-here', '${ANTHROPIC_API_KEY}', '${ANTHROPIC_API_KEY:-sk-default}', '${OTHER:-}']) {
+      const mutated = clone(real);
+      (mutated.services!['api']!.environment as Record<string, string>)['ANTHROPIC_API_KEY'] = value;
+      expect(checkCompose(mutated).some((v) => v.rule === 'KEY_SHAPED_ENV_VAR'), value).toBe(true);
+    }
+  });
+
   it('postgres not publishing 5432 is a violation', () => {
     const mutated = clone(real);
     mutated.services!['postgres']!.ports = ['127.0.0.1:5433:5432'];

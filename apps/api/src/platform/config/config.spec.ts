@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ABUSE_LIMITS, DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS, loadConfig, loadConfigFromProcessEnv, parseRouteLimitsOrThrow } from './config.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ABUSE_LIMITS, DEFAULT_TIME_ON_ITEM_INTERVAL_CAP_MS, loadConfig, ENV_VAR_NAMES, loadConfigFromProcessEnv, parseRouteLimitsOrThrow, anthropicApiKeyFromProcessEnv } from './config.js';
 
 const VALID_KEY = 'a'.repeat(32);
 /** Distinct from VALID_KEY on purpose: config refuses the two being equal (M4-24, ADR-0020). */
@@ -661,5 +661,28 @@ describe('mail through SES and the app address (M8-41)', () => {
     for (const bad of ['learn.example.org', 'ftp://x.example', 'https://x.example/app', 'https://x.example/?a=1', 'https://u:p@x.example', 'https://x.example/#f']) {
       expect(loadConfig(validEnv({ PUBLIC_URL: bad })), bad).toMatchObject({ ok: false, error: { key: 'publicUrl' } });
     }
+  });
+});
+
+describe('loadConfig — the provider key (D45)', () => {
+  const KEY = ENV_VAR_NAMES.anthropicApiKey;
+  it('is absent when unset or blank, and carried without its surrounding space when set', () => {
+    for (const env of [validEnv(), validEnv({ [KEY]: '' }), validEnv({ [KEY]: '  ' })]) {
+      const result = loadConfig(env);
+      expect(result.ok && 'anthropicApiKey' in result.value).toBe(false);
+    }
+    const set = loadConfig(validEnv({ [KEY]: ' not-a-real-key\n' }));
+    expect(set.ok && set.value.anthropicApiKey).toBe('not-a-real-key');
+  });
+});
+
+describe('the provider key, read alone for the command that needs nothing else', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is what the environment holds, trimmed, and nothing when it is blank', () => {
+    vi.stubEnv(ENV_VAR_NAMES.anthropicApiKey, '  not-a-real-key  ');
+    expect(anthropicApiKeyFromProcessEnv()).toBe('not-a-real-key');
+    vi.stubEnv(ENV_VAR_NAMES.anthropicApiKey, '   ');
+    expect(anthropicApiKeyFromProcessEnv()).toBeUndefined();
   });
 });

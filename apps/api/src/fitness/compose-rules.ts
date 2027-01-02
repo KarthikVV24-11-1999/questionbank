@@ -15,6 +15,9 @@ export const REQUIRED_SERVICES = ['postgres', 'api', 'learn', 'studio', 'proxy']
 /** The secrets the API reads: each is named in the file and its value is the runner's to supply, so each must be a `${NAME}` reference. */
 export const SECRET_ENV = ['AUTH_SIGNING_KEY', 'AUDIT_ANCHOR_KEY', 'AUDIT_ADDRESS_KEY', 'FORM_PACKAGE_SIGNING_KEY'] as const;
 
+/** The one key-shaped name the stack may pass on, and only as a reference that is empty when unset: the stack still boots with no provider key (D45). */
+export const OPTIONAL_PROVIDER_KEY = { name: 'ANTHROPIC_API_KEY', value: '${ANTHROPIC_API_KEY:-}' } as const;
+
 const HEALTHCHECK_KEYS = ['test', 'interval', 'timeout', 'retries', 'start_period'] as const;
 const KEY_SHAPED_ENV_PATTERN = /_?(API_?KEY|SECRET|TOKEN)$/iu;
 
@@ -157,7 +160,7 @@ export function checkCompose(compose: ComposeFile, baseDir?: string): ComposeVio
     // No key-shaped environment variable, anywhere — the stack must boot
     // with no API key (TECH-STACK §8).
     for (const [key, value] of serviceEnvEntries(service)) {
-      if (KEY_SHAPED_ENV_PATTERN.test(key)) {
+      if (KEY_SHAPED_ENV_PATTERN.test(key) && !(key === OPTIONAL_PROVIDER_KEY.name && value === OPTIONAL_PROVIDER_KEY.value)) {
         violations.push({ rule: 'KEY_SHAPED_ENV_VAR', detail: `${name}: ${key}` });
       }
       // a secret is whoever runs the stack's to supply: a reference to the environment, never a value written into the file

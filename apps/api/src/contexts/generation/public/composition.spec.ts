@@ -10,7 +10,9 @@ import { GENERATION_REGISTRY } from '../api/generation.controller.js';
 import type { HandlerRegistry } from '../application/handler-registry.js';
 import { InvalidPrecheckConfigurationError } from '../application/prechecks/index.js';
 import { JUDGED_CHECKS } from '../application/prechecks/judge.js';
-import { register, type GenerationCompositionDeps } from './composition.js';
+import { AnthropicProvider } from '../infrastructure/provider/anthropic-provider.js';
+import { cataloguePrecheckConfig } from '../infrastructure/provider/catalogue.js';
+import { liveGeneration, register, type GenerationCompositionDeps } from './composition.js';
 
 const CONTEXT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -122,5 +124,19 @@ describe('generation holds no content or curriculum code (ADR-0025)', () => {
     const imports = [...source.matchAll(/^import (type )?[^;]*from '(\.\.\/\.\.\/(?:content|curriculum)\/[^']+)';/gmu)];
     expect(imports.map((match) => match[2]).sort()).toEqual(['../../content/public/index.js', '../../curriculum/public/index.js']);
     expect(imports.every((match) => match[1] === 'type ')).toBe(true);
+  });
+});
+
+describe('which provider a deployment gets', () => {
+  it('without a key, none: the context keeps the provider that refuses every call', () => {
+    expect(liveGeneration(undefined)).toEqual({});
+    expect(liveGeneration(undefined, PRECHECK_CONFIG)).toEqual({ precheckConfig: PRECHECK_CONFIG });
+  });
+
+  it('with a key, Claude and the versions its checks run under, unless the deployment named its own', () => {
+    const live = liveGeneration('not-a-real-key');
+    expect(live.provider).toBeInstanceOf(AnthropicProvider);
+    expect(live.precheckConfig).toEqual(cataloguePrecheckConfig());
+    expect(liveGeneration('not-a-real-key', PRECHECK_CONFIG).precheckConfig).toBe(PRECHECK_CONFIG);
   });
 });

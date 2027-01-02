@@ -250,17 +250,9 @@ exists when the verdict is written and is then discarded.
 found in a judged check.
 **Cited** `apps/api/src/contexts/generation/application/handlers/battery-handlers.ts`
 
-### D45 — No live provider adapter: a composed deployment cannot reach a model
+### D45 — No live provider adapter: closed
 
-The composition root gives generation an adapter that answers every proposal and every judgement as
-`Unavailable`, because the only other adapter replays committed recordings, which is a test fixture and
-not something a deployment should choose. The pipeline is therefore composed, guarded and auditable
-end to end, and cannot yet propose a candidate or run a judged check outside a test. A run proposed
-today fails the way a run against a provider that is down fails (AI-12), so a caller already handles it.
-
-**Trigger** The first deployment that needs the pipeline to reach a model. The work is one adapter in
-`infrastructure/provider/`, a credential read in one place, and a way for the root to choose it.
-**Cited** `apps/api/src/contexts/generation/infrastructure/provider/unconfigured-provider.ts`
+Claude is behind both provider ports (`infrastructure/provider/anthropic-provider.ts`), chosen when the deployment sets its key; without one the refusing provider stays.
 
 ---
 

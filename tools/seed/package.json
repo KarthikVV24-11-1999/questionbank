@@ -16,6 +16,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
     "@types/node": "^22",
     "@types/pg": "^8.20.4",
     "typescript": "^5.7.3",

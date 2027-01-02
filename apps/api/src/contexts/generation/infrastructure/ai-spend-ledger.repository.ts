@@ -25,8 +25,8 @@ export class PostgresAISpendLedger implements AISpendLedger {
     try {
       await this.#pool.query(
         `INSERT INTO ai.ai_spend_ledger
-           (ledger_id, feature, run_id, model_version_id, prompt_version_id, call_kind, input_tokens, output_tokens, occurred_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+           (ledger_id, feature, run_id, model_version_id, prompt_version_id, call_kind, input_tokens, output_tokens, occurred_at, cache_read_tokens, cache_write_tokens)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           entry.ledgerId,
           entry.feature,
@@ -37,6 +37,8 @@ export class PostgresAISpendLedger implements AISpendLedger {
           entry.usage.inputTokens,
           entry.usage.outputTokens,
           entry.occurredAt,
+          entry.usage.cacheReadTokens ?? 0,
+          entry.usage.cacheWriteTokens ?? 0,
         ],
       );
       return ok(valid.value);

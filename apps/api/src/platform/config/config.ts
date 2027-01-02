@@ -46,6 +46,7 @@ export const CONFIG_KEYS = [
   'reviewLeaseHours',
   'reviewSampleRate',
   'generationPrecheckConfig',
+  'anthropicApiKey',
   'formPackageSigningKey',
   'timeOnItemIntervalCapMs',
   'backgroundJobsEnabled',
@@ -126,6 +127,8 @@ export interface AppConfig {
    * configuration that fails there refuses boot.
    */
   readonly generationPrecheckConfig?: GenerationPrecheckConfig;
+  /** The key AI questions are written with. Absent, the site has no provider and refuses every call (D45). */
+  readonly anthropicApiKey?: string;
   /**
    * The Ed25519 seed form packages are signed with (M6-26): 32 random bytes, base64.
    * **Absent unless the deployment supplied it, and no default** (DEC-M0-7) — a key
@@ -308,6 +311,7 @@ export const ENV_VAR_NAMES: Record<ConfigKey, string> = {
   reviewLeaseHours: 'REVIEW_LEASE_HOURS',
   reviewSampleRate: 'REVIEW_SAMPLE_RATE',
   generationPrecheckConfig: 'GENERATION_PRECHECK_CONFIG',
+  anthropicApiKey: 'ANTHROPIC_API_KEY',
   formPackageSigningKey: 'FORM_PACKAGE_SIGNING_KEY',
   timeOnItemIntervalCapMs: 'TIME_ON_ITEM_INTERVAL_CAP_MS',
   backgroundJobsEnabled: 'BACKGROUND_JOBS_ENABLED',
@@ -641,6 +645,17 @@ function parseMailSes(env: Readonly<Record<string, string | undefined>>): Config
  * than collecting all of them — one bad value is enough to refuse boot, and
  * fixing it can surface the next.
  */
+/** The provider key, or nothing when it is unset or blank. */
+export function anthropicApiKeyFrom(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const raw = env[ENV_VAR_NAMES.anthropicApiKey]?.trim();
+  return raw === undefined || raw.length === 0 ? undefined : raw;
+}
+
+/** For the one command that needs the key and nothing else of the configuration (`generation:try`). */
+export function anthropicApiKeyFromProcessEnv(): string | undefined {
+  return anthropicApiKeyFrom(process.env);
+}
+
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): ConfigResult<AppConfig> {
   const databaseUrl = parseDatabaseUrl(env);
   if (!databaseUrl.ok) return databaseUrl;
@@ -689,6 +704,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   const generationPrecheckConfig = parseGenerationPrecheckConfig(env);
   if (!generationPrecheckConfig.ok) return generationPrecheckConfig;
+  const anthropicApiKey = anthropicApiKeyFrom(env);
 
   const formPackageSigningKey = parseFormPackageSigningKey(env, authSigningKey.value, auditAnchorKey.value);
   if (!formPackageSigningKey.ok) return formPackageSigningKey;
@@ -774,6 +790,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
       trustProxyHops: trustProxyHops.value,
       backgroundJobsEnabled: backgroundJobsEnabled.value,
       ...(generationPrecheckConfig.value === undefined ? {} : { generationPrecheckConfig: generationPrecheckConfig.value }),
+      ...(anthropicApiKey === undefined ? {} : { anthropicApiKey }),
       ...(formPackageSigningKey.value === undefined ? {} : { formPackageSigningKey: formPackageSigningKey.value }),
       ...(publicUrl.value === undefined ? {} : { publicUrl: publicUrl.value }),
       ...(studioUrl.value === undefined ? {} : { studioUrl: studioUrl.value }),

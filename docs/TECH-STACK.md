@@ -114,14 +114,16 @@
 
 | Purpose | Selection | Why |
 |---|---|---|
-| Generation, verification, solutions | **Claude Opus 5** (`claude-opus-5`) | Correctness of physics, chemistry, and math content is the product, and a weaker model costs more in reviewer time than it saves in tokens. |
+| Generation, verification, solutions | **Claude Opus 5.6** (`claude-opus-5-6`), proposals at effort `high`, the solve and the cross-checks at `xhigh` | Correctness of physics, chemistry, and math content is the product, and this model costs less per token than the one first chosen. |
 | Hints, tutor (H1) | **Claude Sonnet 5** (`claude-sonnet-5`) | Strong enough for scaffolded explanation at roughly half the Opus rate, on content that is reviewed before students see it. |
-| Classification, triage | **Claude Haiku 4.5** (`claude-haiku-4-5`) | Fixed-label classification does not need frontier reasoning. |
+| Classification, triage | **Claude Haiku 5.5** (`claude-haiku-5-5`) | Fixed-label classification does not need frontier reasoning, and this one costs a tenth of its predecessor. |
 | Cost mechanism | **Batch API + prompt caching** | Batch halves token cost and a cached grounding prefix reads at ~0.1×, which together make the content pipeline economics work. |
 | **Embeddings** **NEW** | **Voyage AI**, with self-hosted BGE-M3 as escape hatch | Strong retrieval quality behind a narrow interface, and embeddings are versioned and regenerable by design if we switch. |
 | Symbolic verification | **SymPy** | A computer algebra system does not agree with itself out of politeness, unlike a second model call. |
 | Local development | **Fixture provider replaying recorded responses** | The stack must boot without an API key and AI-dependent tests must be deterministic. |
 | Provider isolation | Adapter inside the AI Service only | Provider substitution is a 3-person-day change (EXT-05) because the domain never sees it. |
+
+Claude Opus 5.6 needs 30-day data retention at Anthropic, so the organization whose key the site uses must allow it. No student data ever goes into a prompt: what is sent is the syllabus, published questions and reviewers' reasons.
 
 ---
 

@@ -19,6 +19,9 @@ import { createModelPin, type ModelPinError } from './model-pin.js';
 export interface TokenUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Input read from, and written to, the provider's prompt cache. Billed apart from `inputTokens`, and absent where a provider has no cache. */
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
 }
 
 export const SPEND_KINDS = ['propose', 'judge'] as const;
@@ -49,11 +52,17 @@ export function isUsageCount(value: unknown): value is number {
 export function isTokenUsage(value: unknown): value is TokenUsage {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
-  return isUsageCount(candidate['inputTokens']) && isUsageCount(candidate['outputTokens']);
+  const optional = (count: unknown): boolean => count === undefined || isUsageCount(count);
+  return (
+    isUsageCount(candidate['inputTokens']) &&
+    isUsageCount(candidate['outputTokens']) &&
+    optional(candidate['cacheReadTokens']) &&
+    optional(candidate['cacheWriteTokens'])
+  );
 }
 
 export function totalTokens(usage: TokenUsage): number {
-  return usage.inputTokens + usage.outputTokens;
+  return usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
 }
 
 export function createSpendEntry(props: SpendEntry): Result<SpendEntry, GenerationError<SpendEntryErrorCode> | ModelPinError> {
@@ -80,7 +89,7 @@ export function createSpendEntry(props: SpendEntry): Result<SpendEntry, Generati
       modelVersionId: pin.value.modelVersionId,
       promptVersionId: pin.value.promptVersionId,
       kind: props.kind,
-      usage: Object.freeze({ inputTokens: props.usage.inputTokens, outputTokens: props.usage.outputTokens }),
+      usage: Object.freeze({ ...props.usage }),
       occurredAt: props.occurredAt,
     }),
   );

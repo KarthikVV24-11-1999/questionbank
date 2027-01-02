@@ -26,6 +26,8 @@ import { PostgresAIBudgetRepository } from '../infrastructure/ai-budget.reposito
 import { PostgresGenerationCandidateRepository } from '../infrastructure/generation-candidate.repository.js';
 import { PostgresGenerationRunRepository } from '../infrastructure/generation-run.repository.js';
 import { UnconfiguredProvider } from '../infrastructure/provider/unconfigured-provider.js';
+import { AnthropicProvider } from '../infrastructure/provider/anthropic-provider.js';
+import { cataloguePrecheckConfig } from '../infrastructure/provider/catalogue.js';
 import { PostgresVersionRegistry } from '../infrastructure/version-registry.repository.js';
 
 /**
@@ -39,16 +41,30 @@ import { PostgresVersionRegistry } from '../infrastructure/version-registry.repo
  * here by the shape generation needs of them and nothing else (ADR-0025). The root
  * passes one context's output to the other's input and decides nothing.
  *
- * **The provider is optional, and absent means unconfigured.** No live adapter
- * exists; a deployment without one is composed with `UnconfiguredProvider`, which
- * answers every call as unavailable. The recorded adapter is a test fixture and the
- * root never chooses it — a test passes it in.
+ * **The provider is optional, and absent means unconfigured.** A deployment with a
+ * provider key gets the live adapter (`liveGeneration`); one without is composed with
+ * `UnconfiguredProvider`, which answers every call as unavailable. The recorded adapter
+ * is a test fixture and the root never chooses it — a test passes it in.
  *
  * **The pre-check configuration is optional, and absent means nothing can be
  * accepted.** Present, it is validated here when the battery is built, and one that
  * cannot be right refuses boot (`InvalidPrecheckConfigurationError`) rather than
  * producing a battery that fails at its first check.
  */
+export { tryGeneration } from '../infrastructure/try-generation.js';
+
+/**
+ * What a deployment composes generation with, given its provider key: Claude and the registry rows its checks run under, or nothing at all without a key.
+ * A pre-check configuration the deployment supplies itself still wins.
+ */
+export function liveGeneration(
+  apiKey: string | undefined,
+  precheckConfig?: GenerationCompositionDeps['precheckConfig'],
+): Pick<GenerationCompositionDeps, 'provider' | 'precheckConfig'> {
+  if (apiKey === undefined) return precheckConfig === undefined ? {} : { precheckConfig };
+  return { provider: new AnthropicProvider({ apiKey }), precheckConfig: precheckConfig ?? cataloguePrecheckConfig() };
+}
+
 export interface GenerationCompositionDeps {
   readonly pool: Pool;
   readonly clock: Clock;

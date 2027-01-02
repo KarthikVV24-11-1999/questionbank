@@ -134,6 +134,8 @@ export interface ProposalResponse {
  * `checkProviderIsolation` holds that line.
  */
 export interface ProposalProvider {
+  /** The most tokens a call could be billed, where the provider can say: the meter holds it against what the run has left. */
+  ceilingOf?(request: ProposalRequest | JudgementRequest): number;
   propose(request: ProposalRequest): Promise<Result<ProposalResponse, ApplicationError>>;
 }
 
@@ -163,6 +165,7 @@ export interface JudgementResponse {
 
 /** The second port (EXT-05): the same isolation rule governs it, and the same adapter directory holds its adapters. */
 export interface JudgementProvider {
+  ceilingOf?(request: ProposalRequest | JudgementRequest): number;
   judge(request: JudgementRequest): Promise<Result<JudgementResponse, ApplicationError>>;
 }
 

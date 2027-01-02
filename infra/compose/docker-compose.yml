@@ -84,6 +84,8 @@ services:
       RATE_LIMIT_ATTEMPTS: ${RATE_LIMIT_ATTEMPTS:-}
       # how many passwords are hashed at once: blank is the code's default (2). Set it to the host's cores (docs/DEPLOYMENT.md, "Sign-in under load").
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
+      # AI questions: the provider key. Blank means not set, and the site refuses every call to a model.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # mail through SES when all four are set, and none otherwise (the process refuses to start on some). References, never values: blank here means not set.
       # `MAIL_TO_FILES=true` writes each message to a file when SES is not set, which a production process otherwise refuses to do: it is for a rehearsal of this stack (the CI boot reads its own
       # verification link from a file) and is left off wherever people sign up, because a message holds a link that signs a person in.
