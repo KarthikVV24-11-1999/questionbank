@@ -49,7 +49,7 @@ const codeIn = (to: string) => /code=([A-Za-z0-9_-]+)/u.exec(messagesTo(to).filt
 const accept = (token: string) => post('/invitations/accept', { token, newPassword: PASSWORD });
 const listed = async (auth: string, email: string) => {
   const answer = await http().get('/v1/identity/people').set('Authorization', auth);
-  return (answer.body.people as { email: string; userId: string; roles: string[]; subjects: string[]; invited: boolean }[]).find((person) => person.email === email);
+  return (answer.body.people as { email: string; userId: string; roles: string[]; subjects: string[]; invited: boolean; invitationExpiresAt: string | null }[]).find((person) => person.email === email);
 };
 
 beforeAll(async () => {
@@ -95,14 +95,20 @@ describe('adding a member of staff', () => {
     expect(messagesTo(email)).toHaveLength(1);
 
     const code = codeIn(email);
+    expect(Date.parse((await listed(auth, email))!.invitationExpiresAt!)).toBeGreaterThan(clock().getTime() + 6 * 24 * 3_600_000);
+    // which account the link is for is said as often as it is asked, and asking spends nothing
+    for (let asked = 0; asked < 2; asked += 1) expect((await post('/invitations/show', { token: code })).body).toEqual({ email });
+    expect((await post('/invitations/show', { token: 'no such code' })).body.reason).toBe('TOKEN_INVALID');
+    expect((await post('/invitations/show', {})).status).toBe(400);
     const accepted = await accept(code);
     expect([accepted.status, accepted.body]).toEqual([200, { email }]);
     expect((await accept(code)).body.reason).toBe('TOKEN_INVALID');
+    expect((await post('/invitations/show', { token: code })).body.reason).toBe('TOKEN_INVALID');
     const teacher = await bearer(email);
     expect((await http().get('/v1/identity/me').set('Authorization', teacher)).body).toMatchObject({ roles: ['author'], subjects: ['physics'] });
     // none of the student's routes opens for them
     expect((await http().get('/v1/learning/profile').set('Authorization', teacher)).status).toBe(403);
-    expect(await listed(auth, email)).toMatchObject({ invited: false });
+    expect(await listed(auth, email)).toMatchObject({ invited: false, invitationExpiresAt: null });
     const audit = await database.pool.query<{ action: string }>(`SELECT action FROM platform.audit_record WHERE target_id LIKE $1 ORDER BY action`, [`${(await listed(auth, email))!.userId}%`]);
     expect(audit.rows.map((row) => row.action)).toEqual(['InvitationAccepted', 'PersonInvited', 'RoleAssigned', 'SignedIn', 'SubjectAssigned']);
   });

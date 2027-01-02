@@ -6,6 +6,7 @@
 //   MAIL_DIR          the directory the stack writes its mail to
 //   DATABASE_URL      the database, for `bootstrap-admin`, which is how the first administrator is made (docs/DEPLOYMENT.md)
 //   STUDIO_ADMIN_FILE where to write who the administrator is, for the browser run (optional)
+//   SERVED_BY_PROXY   set to 0 for a stack with no TLS proxy in front of it (`pnpm verify`), which skips the checks of the redirect and of the proxy's headers; the Compose run never sets it
 //
 // A certificate the stack's own authority made is trusted by NODE_EXTRA_CA_CERTS, which the caller sets. Exits non-zero on any failed check, naming it.
 import { spawnSync } from 'node:child_process';
@@ -53,29 +54,31 @@ async function verificationCode(address) {
 const lines = [];
 const note = (line) => lines.push(line);
 
-// plain HTTP is answered with a redirect to HTTPS, on both names, and never with a page
-for (const [label, base] of [['learner app', LEARN], ['Studio', STUDIO]]) {
-  const plain = await call(base.replace(/^https:/u, 'http:'), 'GET', '/');
-  check(plain.status >= 300 && plain.status < 400, `${label} on plain HTTP answered ${plain.status}, not a redirect`);
-  check((plain.headers.get('location') ?? '').startsWith(`${base}`), `${label} on plain HTTP redirects to ${plain.headers.get('location')}, not ${base}`);
-  note(`${label}: plain HTTP is redirected to ${base}`);
-}
+if (process.env.SERVED_BY_PROXY !== '0') {
+  // plain HTTP is answered with a redirect to HTTPS, on both names, and never with a page
+  for (const [label, base] of [['learner app', LEARN], ['Studio', STUDIO]]) {
+    const plain = await call(base.replace(/^https:/u, 'http:'), 'GET', '/');
+    check(plain.status >= 300 && plain.status < 400, `${label} on plain HTTP answered ${plain.status}, not a redirect`);
+    check((plain.headers.get('location') ?? '').startsWith(`${base}`), `${label} on plain HTTP redirects to ${plain.headers.get('location')}, not ${base}`);
+    note(`${label}: plain HTTP is redirected to ${base}`);
+  }
 
-// the headers the proxy adds, and the ones the apps set which it must not take away
-for (const [label, base] of [['learner app', LEARN], ['Studio', STUDIO]]) {
-  const page = await call(base, 'GET', '/');
-  check(page.status === 200 && /<div id="root">/u.test(page.text), `${label}'s page is not served at the root over HTTPS (${page.status})`);
-  check(/max-age=\d+/u.test(page.headers.get('strict-transport-security') ?? ''), `${label} sends no Strict-Transport-Security`);
-  check(page.headers.get('x-content-type-options') === 'nosniff', `${label} does not send X-Content-Type-Options: nosniff`);
-  check(page.headers.get('x-frame-options') === 'DENY', `${label} may be framed`);
-  check(page.headers.has('referrer-policy'), `${label} sends no Referrer-Policy`);
-  check(!page.headers.has('server'), `${label} names its server`);
-  check(/no-cache/u.test(page.headers.get('cache-control') ?? ''), `${label}'s page may be cached: cache-control is "${page.headers.get('cache-control')}"`);
+  // the headers the proxy adds, and the ones the apps set which it must not take away
+  for (const [label, base] of [['learner app', LEARN], ['Studio', STUDIO]]) {
+    const page = await call(base, 'GET', '/');
+    check(page.status === 200 && /<div id="root">/u.test(page.text), `${label}'s page is not served at the root over HTTPS (${page.status})`);
+    check(/max-age=\d+/u.test(page.headers.get('strict-transport-security') ?? ''), `${label} sends no Strict-Transport-Security`);
+    check(page.headers.get('x-content-type-options') === 'nosniff', `${label} does not send X-Content-Type-Options: nosniff`);
+    check(page.headers.get('x-frame-options') === 'DENY', `${label} may be framed`);
+    check(page.headers.has('referrer-policy'), `${label} sends no Referrer-Policy`);
+    check(!page.headers.has('server'), `${label} names its server`);
+    check(/no-cache/u.test(page.headers.get('cache-control') ?? ''), `${label}'s page may be cached: cache-control is "${page.headers.get('cache-control')}"`);
+  }
+  const worker = await call(LEARN, 'GET', '/sw.js');
+  check(worker.status === 200 && /no-cache|no-store|max-age=0/u.test(worker.headers.get('cache-control') ?? ''), 'the service worker is served with something that lets it be cached, through the proxy');
+  check(!worker.headers.has('content-encoding'), 'the service worker is compressed by the proxy');
+  note('both names send the security headers, and the service worker is still served uncacheable and uncompressed');
 }
-const worker = await call(LEARN, 'GET', '/sw.js');
-check(worker.status === 200 && /no-cache|no-store|max-age=0/u.test(worker.headers.get('cache-control') ?? ''), 'the service worker is served with something that lets it be cached, through the proxy');
-check(!worker.headers.has('content-encoding'), 'the service worker is compressed by the proxy');
-note('both names send the security headers, and the service worker is still served uncacheable and uncompressed');
 
 // an administrator is made as docs/DEPLOYMENT.md says to make one, signs in to Studio on its own name, and is let in to what an administrator may see
 const email = `admin-${Math.random().toString(16).slice(2, 10)}@example.com`;
@@ -98,7 +101,7 @@ const people = await call(STUDIO, 'GET', '/v1/identity/people', { cookies });
 check(people.status === 200 && people.body.people.some((person) => person.email === email), `an administrator cannot list people: ${people.status}`);
 const without = await call(STUDIO, 'GET', '/v1/identity/people');
 check(without.status === 401 || without.status === 403, `the list of people is answered to nobody: ${without.status}`);
-note('an administrator signs in to Studio over HTTPS with a Secure, HttpOnly session, sees who is signed in and the people list, and nobody else can');
+note('an administrator signs in to Studio with a Secure, HttpOnly session, sees who is signed in and the people list, and nobody else can');
 
 // the address the rate limits count is the client's, through two proxies (TRUST_PROXY_HOPS=2): a header the client sends itself must not move it
 const spoofed = await call(STUDIO, 'GET', '/v1/identity/me', { cookies, headers: { 'x-forwarded-for': '203.0.113.9' } });

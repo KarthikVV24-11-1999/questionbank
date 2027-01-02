@@ -277,12 +277,13 @@ export async function createApplication(
   ]);
   metrics.consumes(consumers.keys());
   const relay = new OutboxRelay(pool, consumers, overrides.relayPolicy ?? DEFAULT_RELAY_POLICY);
+  const mail = overrides.mail ?? defaultMail({ nodeEnv: config.nodeEnv, directory: join(config.mediaStorageRoot, '..', 'mail'), now: clock.now.bind(clock), toFiles: config.mailToFiles, ...(config.mailSes === undefined ? {} : { ses: config.mailSes }) });
   const scheduler = new Scheduler([
     { name: 'outbox.drain', everyMs: 1_000, run: async (now) => metrics.drained(await relay.drain(now), now) },
     { name: 'rate-counters.reap', everyMs: 600_000, run: async (now) => void (await rateCounters.reapExpired(now)) },
     ...assessmentJobs(assessmentDeps),
     ...contentJobs(contentDeps),
-    unconfirmedAccountsJob({ pool, clock, identifiers, audit: identityAudit, auditAddressKey: config.auditAddressKey }),
+    unconfirmedAccountsJob({ pool, clock, identifiers, audit: identityAudit, auditAddressKey: config.auditAddressKey, mail, refusals: refusalLog, ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }) }),
   ]);
   const background: Background = { relay, scheduler };
 
@@ -307,7 +308,7 @@ export async function createApplication(
     refusals: refusalLog,
     ...(overrides.hasher === undefined ? {} : { hasher: overrides.hasher }),
     ...(overrides.breached === undefined ? {} : { breached: overrides.breached }),
-    mail: overrides.mail ?? defaultMail({ nodeEnv: config.nodeEnv, directory: join(config.mediaStorageRoot, '..', 'mail'), now: clock.now.bind(clock), toFiles: config.mailToFiles, ...(config.mailSes === undefined ? {} : { ses: config.mailSes }) }),
+    mail,
     ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }),
     ...(config.studioUrl === undefined ? {} : { studioUrl: config.studioUrl }),
   });

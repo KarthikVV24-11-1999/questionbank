@@ -91,11 +91,21 @@ describe('who may open the Studio', () => {
     const { api, calls } = memoryStaff({ me: null, password: 'a long new password' });
     render(<Access api={api}>{(_me, _signOut, here) => <p>{here ? 'Just arrived' : 'Was already here'}</p>}</Access>);
     expect(await screen.findByRole('heading', { name: 'Welcome to the Studio' })).toBeInTheDocument();
+    expect(await screen.findByText('new@school.test')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/^Password/u), 'a long new password');
     await userEvent.click(screen.getByRole('button', { name: 'Set my password' }));
     expect(await screen.findByText('Just arrived')).toBeInTheDocument();
-    expect(calls.slice(0, 3)).toEqual(expect.arrayContaining(['acceptInvitation abcdefgh12345678 a long new password', 'signIn new@school.test']));
+    expect(calls.slice(0, 4)).toEqual(expect.arrayContaining(['invitation abcdefgh12345678', 'acceptInvitation abcdefgh12345678 a long new password', 'signIn new@school.test']));
     expect(window.location.hash).toBe('');
+  });
+
+  it('says at once that a link no longer holds, and asks for no password', async () => {
+    window.history.replaceState(null, '', '/#invite=abcdefgh12345678');
+    const { api } = memoryStaff({ me: null });
+    api.invitation = async () => Promise.reject(new Error('That link has been used or is out of date. Ask for a new one.'));
+    render(<Access api={api}>{() => null}</Access>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('used or is out of date');
+    expect(screen.queryByLabelText(/^Password/u)).toBeNull();
   });
 
   it('says why an invitation could not be used, and leaves the way to sign in', async () => {

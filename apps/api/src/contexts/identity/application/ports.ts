@@ -144,6 +144,8 @@ export interface OneTimeTokenStore {
 export interface InvitationStore {
   /** Makes the account and writes its audit rows together. `false` where the address already has an account, however the race went. */
   invite(user: User, audits: readonly AuditRecord[]): Promise<boolean>;
+  /** The address an open, unexpired invitation is for, spending nothing. `null` for a code that does not hold. */
+  addressFor(tokenHash: Uint8Array, at: Date): Promise<string | null>;
   /** Spends an open invitation, once: gives the account its first password, marks its address confirmed and writes the audit row. `null` for a code that does not hold. */
   accept(change: { readonly tokenHash: Uint8Array; readonly credential: StoredCredential; readonly at: Date; readonly audit: AuditFor }): Promise<{ readonly userId: string; readonly email: string } | null>;
 }
@@ -184,6 +186,8 @@ export interface PersonRow {
   readonly invited: boolean;
   /** Whether the address has been shown to be theirs. */
   readonly confirmed: boolean;
+  /** When the open invitation's link stops working, where there is one. */
+  readonly invitationExpiresAt: string | null;
   /** The last time they signed in; a session carried on from an earlier one does not count. */
   readonly lastSignedInAt: string | null;
 }
@@ -222,8 +226,10 @@ export interface AccountStore {
   unblock(change: { readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome>;
   /** Removes the account and what the person practised. `actorId` is `null` where a person removes their own, or the system does. */
   erase(change: { readonly actorId: string | null; readonly userId: string; readonly audit: AuditRecord }): Promise<AccountOutcome>;
-  /** Accounts made before `before` whose address was never confirmed, other than those an administrator made. */
-  unconfirmed(before: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>>;
+  /** Marks as reminded, once each, the students created before then whose address is still unconfirmed, and says who they are. */
+  claimReminders(createdBefore: Date, at: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>>;
+  /** The students to remove: created before the first time, address never confirmed, and reminded before the second (a blocked account needs no reminder). */
+  unconfirmed(createdBefore: Date, remindedBefore: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>>;
 }
 
 export type MailPurpose = 'email_verification' | 'password_recovery' | 'already_registered' | 'invitation';

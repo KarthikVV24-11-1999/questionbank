@@ -41,7 +41,7 @@ jobs:
       - run: corepack pnpm --filter @questionbank/theme test
       - run: corepack pnpm --filter @questionbank/question-text test
       - run: corepack pnpm --filter @questionbank/attempt-engine test
-      - run: node --test tools/load/model.test.mjs tools/stack-journey/probe.test.mjs tools/observability/render.test.mjs infra/compose/offsite.test.mjs
+      - run: node --test tools/load/model.test.mjs tools/stack-journey/probe.test.mjs tools/observability/render.test.mjs infra/compose/offsite.test.mjs tools/verify/verify.test.mjs
 
   adversarial:
     # A real Chrome (the runner has one) is started, killed and restarted against the built learner app: see tools/adversarial/README.md.

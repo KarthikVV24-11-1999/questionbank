@@ -7,7 +7,7 @@ import { AddPerson } from './AddPerson.js';
 import { DeletePerson } from './DeletePerson.js';
 import { EditPerson } from './EditPerson.js';
 import { roleName, subjectName } from './names.js';
-import { RecentChanges, when } from './RecentChanges.js';
+import { RecentChanges, day, when } from './RecentChanges.js';
 
 type Filter = 'staff' | 'students' | 'blocked';
 
@@ -17,7 +17,13 @@ const FILTERS: ReadonlyArray<readonly [Filter, string, (person: Person) => boole
   ['students', 'Students', (person) => !isStaff(person)],
   ['blocked', 'Blocked', (person) => person.disabled],
 ];
-const statusOf = (person: Person): string => (person.disabled ? 'Blocked' : person.confirmed && !person.invited ? 'Active' : 'Not confirmed');
+function statusOf(person: Person, now: Date = new Date()): string {
+  if (person.disabled) return 'Blocked';
+  if (!person.invited) return person.confirmed ? 'Active' : 'Not confirmed';
+  const expires = person.invitationExpiresAt ?? null;
+  if (expires === null) return 'Invited, not accepted yet';
+  return `Invited, not accepted yet. ${new Date(expires) > now ? 'The link works until' : 'The link ran out on'} ${day(expires)}`;
+}
 
 /** Something done to one person from their row, which the server may ask the password for first. */
 interface Act {

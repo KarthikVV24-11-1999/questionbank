@@ -36,9 +36,23 @@ describe('the page an administrator keeps people on', () => {
     expect(screen.getByText('4 people')).toBeInTheDocument();
     expect(cells(/priya@example.com/u).slice(0, 4)).toEqual(['Author', 'Chemistry', 'Active', '20 Dec 2026, ' + new Date('2026-12-20T09:30:00.000Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })]);
     expect(cells(/ravi@example.com/u).slice(0, 4)).toEqual(['Student, Publisher, Syllabus editor', '', 'Blocked', 'Never']);
-    expect(cells(/new@example.com/u)[2]).toBe('Not confirmed');
+    expect(cells(/new@example.com/u)[2]).toBe('Invited, not accepted yet');
     expect(within(screen.getByRole('row', { name: /boss@example.com/u })).queryByRole('button')).toBeNull();
     expect(await accessibilityViolations(document.body)).toEqual([]);
+  });
+
+  it('says until when an invitation\'s link works, and that it has run out, apart from a student who has not confirmed', async () => {
+    await open({
+      people: [
+        people[0]!,
+        { ...PERSON('open@example.com', ['author']), invited: true, confirmed: false, invitationExpiresAt: '2099-03-05T12:00:00.000Z' },
+        { ...PERSON('lapsed@example.com', ['author']), invited: true, confirmed: false, invitationExpiresAt: '2020-03-05T12:00:00.000Z' },
+        { ...PERSON('unproved@example.com', ['author']), confirmed: false },
+      ],
+    });
+    expect(cells(/open@example.com/u)[2]).toBe('Invited, not accepted yet. The link works until 5 Mar 2099');
+    expect(cells(/lapsed@example.com/u)[2]).toBe('Invited, not accepted yet. The link ran out on 5 Mar 2020');
+    expect(cells(/unproved@example.com/u)[2]).toBe('Not confirmed');
   });
 
   it('shows students or the blocked when asked, and finds by address among what is shown', async () => {
@@ -150,7 +164,7 @@ describe('adding a person', () => {
     await fill(user, 'teacher@school.test');
     expect(await within(form()).findByRole('status')).toHaveTextContent('teacher@school.test is added and has been sent a link to choose a password.');
     expect(calls).toContain('invite teacher@school.test author physics');
-    expect(cells(/teacher@school.test/u)[2]).toBe('Not confirmed');
+    expect(cells(/teacher@school.test/u)[2]).toBe('Invited, not accepted yet');
     await sendAgain(user, 'teacher@school.test');
     expect(await screen.findByText('The invitation has been sent to teacher@school.test again.')).toBeInTheDocument();
     expect(calls).toContain('inviteAgain u-teacher@school.test');

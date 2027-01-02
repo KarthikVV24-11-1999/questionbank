@@ -6,8 +6,8 @@ import { IdentityModule } from '../api/identity.module.js';
 import type { PrincipalResolver } from '../api/identity.controller.js';
 import { ChangePasswordHandler, LoginHandler, RegisterHandler, type MailFailureReport, RequestPasswordRecoveryHandler, ResetPasswordHandler } from '../application/handlers/credential-handlers.js';
 import { AssignRoleHandler, AssignSubjectHandler, BootstrapFirstAdminHandler, ListPeopleHandler, ListRecentChangesHandler, RemoveRoleHandler, RemoveSubjectHandler } from '../application/handlers/role-handlers.js';
-import { AcceptInvitationHandler, InvitePersonHandler, SendInvitationAgainHandler } from '../application/handlers/invitation-handlers.js';
-import { BlockPersonHandler, DeleteOwnAccountHandler, DeletePersonHandler, RemoveUnconfirmedAccountsHandler, SendPasswordResetHandler, SignOutPersonHandler, UnblockPersonHandler } from '../application/handlers/account-handlers.js';
+import { AcceptInvitationHandler, InvitePersonHandler, SendInvitationAgainHandler, ShowInvitationHandler } from '../application/handlers/invitation-handlers.js';
+import { BlockPersonHandler, DeleteOwnAccountHandler, DeletePersonHandler, RemindUnconfirmedAccountsHandler, RemoveUnconfirmedAccountsHandler, SendPasswordResetHandler, SignOutPersonHandler, UnblockPersonHandler } from '../application/handlers/account-handlers.js';
 import { keyedAddressHash } from '../infrastructure/address-hash.js';
 import { LogoutAllHandler, LogoutHandler, RotateSessionHandler, SessionStatusHandler, StepUpHandler, WhoAmIHandler } from '../application/handlers/session-handlers.js';
 import { RequestEmailVerificationHandler, VerifyEmailHandler } from '../application/handlers/verification-handlers.js';
@@ -135,8 +135,13 @@ export interface IdentityHandlers {
   readonly deleteOwnAccount: DeleteOwnAccountHandler;
   readonly invitePerson: InvitePersonHandler;
   readonly sendInvitationAgain: SendInvitationAgainHandler;
+  readonly showInvitation: ShowInvitationHandler;
   readonly acceptInvitation: AcceptInvitationHandler;
 }
+
+/** A send that did not go leaves one warning with the purpose and the correlation id: no address, no body, no code. */
+const reportingMailFailures = (log: IdentityCompositionDeps['refusals']): MailFailureReport => ({ purpose, correlationId, reason }) =>
+  log?.log({ level: 'warn', message: 'a message was not sent', correlationId, context: 'identity.mail', attributes: { errorCode: 'MAIL_SEND_FAILED', reason: `${purpose}: ${reason}`, route: purpose } });
 
 export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandlers {
   for (const key of ['pool', 'clock', 'identifiers', 'audit', 'mail', 'maxSessionsPerUser', 'limiter', 'limits', 'hashBound', 'auditAddressKey'] as const) {
@@ -155,9 +160,7 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
     },
   });
   const common = { users, hasher: new BoundedPasswordHasher(deps.hasher ?? new ScryptPasswordHasher(), deps.hashBound), tokens: new CryptoTokenFactory(), clock: deps.clock, identifiers: deps.identifiers, screen, addressHash: keyedAddressHash(deps.auditAddressKey) };
-  // a send that did not go leaves one warning with the purpose and the correlation id: no address, no body, no code
-  const mailFailed: MailFailureReport = ({ purpose, correlationId, reason }) =>
-    deps.refusals?.log({ level: 'warn', message: 'a message was not sent', correlationId, context: 'identity.mail', attributes: { errorCode: 'MAIL_SEND_FAILED', reason: `${purpose}: ${reason}`, route: purpose } });
+  const mailFailed = reportingMailFailures(deps.refusals);
   const invitations = new PostgresInvitationStore(deps.pool, deps.audit);
   const sending = { oneTime, tokens: common.tokens, identifiers: deps.identifiers, mail: deps.mail, mailFailed, studioUrl: deps.studioUrl ?? deps.publicUrl };
   const accounts = new PostgresAccountStore(deps.pool, deps.audit);
@@ -171,6 +174,7 @@ export function identityHandlers(deps: IdentityCompositionDeps): IdentityHandler
     deleteOwnAccount: new DeleteOwnAccountHandler({ ...person, accounts, addressHash: common.addressHash, hasher: common.hasher }),
     invitePerson: new InvitePersonHandler({ ...sending, invitations, clock: deps.clock, addressHash: common.addressHash }),
     sendInvitationAgain: new SendInvitationAgainHandler({ ...sending, users, clock: deps.clock }),
+    showInvitation: new ShowInvitationHandler({ invitations, tokens: common.tokens, clock: deps.clock }),
     acceptInvitation: new AcceptInvitationHandler({ ...common, invitations }),
     register: new RegisterHandler({ ...common, oneTime, mail: deps.mail, publicUrl: deps.publicUrl, mailFailed }),
     login: new LoginHandler({ ...common, sessions, maxSessionsPerUser: deps.maxSessionsPerUser }),
@@ -214,14 +218,18 @@ export async function bootstrapFirstAdmin(deps: Pick<IdentityCompositionDeps, 'p
 /** The system, as it acts when nobody asked: the same nobody's id the first-administrator command uses, under its own role. */
 const HOUSEKEEPING_PRINCIPAL = Object.freeze({ kind: 'system' as const, id: '00000000-0000-4000-8000-0000000000b2', roleContext: Object.freeze([ROLES.system]) });
 
-/** Removes accounts whose address was never confirmed, once an hour: what handles sign-up spam. */
-export function unconfirmedAccountsJob(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit' | 'identifiers' | 'auditAddressKey'>) {
-  const handler = new RemoveUnconfirmedAccountsHandler({ accounts: new PostgresAccountStore(deps.pool, deps.audit), addressHash: keyedAddressHash(deps.auditAddressKey), clock: deps.clock });
+/** Once an hour: students who have not confirmed their address are told once, and removed two days after that. It is what handles sign-up spam. */
+export function unconfirmedAccountsJob(deps: Pick<IdentityCompositionDeps, 'pool' | 'clock' | 'audit' | 'identifiers' | 'auditAddressKey' | 'mail' | 'publicUrl' | 'refusals'>) {
+  const accounts = new PostgresAccountStore(deps.pool, deps.audit);
+  const handler = new RemoveUnconfirmedAccountsHandler({ accounts, addressHash: keyedAddressHash(deps.auditAddressKey), clock: deps.clock });
+  const reminder = new RemindUnconfirmedAccountsHandler({ accounts, clock: deps.clock, oneTime: new PostgresOneTimeTokenStore(deps.pool, deps.audit), tokens: new CryptoTokenFactory(), identifiers: deps.identifiers, mail: deps.mail, mailFailed: reportingMailFailures(deps.refusals), publicUrl: deps.publicUrl });
   return {
     name: 'identity.unconfirmed-accounts.remove',
     everyMs: 3_600_000,
     run: async (): Promise<void> => {
-      await handler.handle({}, { principal: HOUSEKEEPING_PRINCIPAL, correlationId: deps.identifiers.next() });
+      const context = { principal: HOUSEKEEPING_PRINCIPAL, correlationId: deps.identifiers.next() };
+      await reminder.handle({}, context);
+      await handler.handle({}, context);
     },
   };
 }

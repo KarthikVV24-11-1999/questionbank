@@ -32,6 +32,7 @@ describe('the Studio\'s session calls', () => {
     const cases: Array<[unknown, RegExp | typeof PasswordNeeded]> = [
       [problem(403, 'STEP_UP_REQUIRED'), PasswordNeeded],
       [problem(401, 'PASSWORD_WRONG'), /password is not right/u],
+      [problem(401, 'SIGN_IN_BLOCKED'), /is blocked\. Ask an administrator/u],
       [problem(401), /do not match/u],
       [problem(429), /Too many tries/u],
       [problem(503), /busy/u],

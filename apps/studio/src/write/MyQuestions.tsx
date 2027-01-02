@@ -213,13 +213,15 @@ export function MyQuestions({ api, userId, onOpen, onWrite, onOpenUnfinished, up
       )}
       {questions === null ? (
         problem === null ? <p role="status">Opening your questions…</p> : null
-      ) : questions.length === 0 && halves.length === 0 ? (
-        <div className="qb-card">
-          <p>You have not written a question yet.</p>
-          <button type="button" className="qb-button--main" onClick={onWrite}>
-            Write a question
-          </button>
-        </div>
+      ) : questions.length === 0 ? (
+        halves.length > 0 ? null : (
+          <div className="qb-card">
+            <p>You have not written a question yet.</p>
+            <button type="button" className="qb-button--main" onClick={onWrite}>
+              Write a question
+            </button>
+          </div>
+        )
       ) : (
         <>
           {uploads.length === 0 ? null : (
@@ -275,84 +277,86 @@ export function MyQuestions({ api, userId, onOpen, onWrite, onOpenUnfinished, up
             <Sure question={`Delete the ${chosen.length} ticked ${chosen.length === 1 ? 'draft' : 'drafts'}? They cannot be brought back.`} yes="Delete them" no="Keep them" onYes={() => deleteEach(chosen, () => undefined)} onNo={() => setAsking(null)} />
           ) : null}
           <p role="status">{`${shown.length} ${shown.length === 1 ? 'question' : 'questions'}${shown.length > PAGE_SIZE ? `, ${first + 1} to ${Math.min(first + PAGE_SIZE, shown.length)} shown` : ''}`}</p>
-          <table className="qb-table">
-            <thead>
-              <tr>
-                <th scope="col">
-                  <input type="checkbox" aria-label="Tick every draft on this page" checked={allTicked} disabled={sending || tickable.length === 0} onChange={() => tick(tickable.map((entry) => entry.question.itemId), !allTicked)} />
-                </th>
-                <th scope="col">Question</th>
-                <th scope="col">Where it stands</th>
-                <th scope="col">Topic</th>
-                <th scope="col">How hard</th>
-                <th scope="col">Written</th>
-                <th scope="col">What you can do</th>
-              </tr>
-            </thead>
-            <tbody>
-              {onPage.map((entry) => {
-                const state = entry.question.lifecycleState;
-                const comment = entry.latestComment;
-                const label = labelOf(entry);
-                const version = entry.question.versions.at(-1);
-                const topic = topicOf(entry);
-                return (
-                  <tr key={entry.question.itemId} aria-label={label}>
-                    <td>
-                      {state === 'draft' ? <input type="checkbox" aria-label={`Tick: ${label}`} checked={ticked.has(entry.question.itemId)} disabled={sending} onChange={() => tick([entry.question.itemId], !ticked.has(entry.question.itemId))} /> : null}
-                    </td>
-                    <th scope="row">
-                      <QuestionLine stem={version?.stem} />
-                      {(state === 'changes_requested' || state === 'rejected') && comment !== undefined ? (
-                        <div role="note" aria-label="What the reviewer said" className="qb-muted">
-                          {reasonWords(comment.reasonCode) === null ? null : <p>{reasonWords(comment.reasonCode)}</p>}
-                          {comment.justification === undefined ? null : <p>{comment.justification}</p>}
+          {shown.length === 0 ? null : (
+            <table className="qb-table">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <input type="checkbox" aria-label="Tick every draft on this page" checked={allTicked} disabled={sending || tickable.length === 0} onChange={() => tick(tickable.map((entry) => entry.question.itemId), !allTicked)} />
+                  </th>
+                  <th scope="col">Question</th>
+                  <th scope="col">Where it stands</th>
+                  <th scope="col">Topic</th>
+                  <th scope="col">How hard</th>
+                  <th scope="col">Written</th>
+                  <th scope="col">What you can do</th>
+                </tr>
+              </thead>
+              <tbody>
+                {onPage.map((entry) => {
+                  const state = entry.question.lifecycleState;
+                  const comment = entry.latestComment;
+                  const label = labelOf(entry);
+                  const version = entry.question.versions.at(-1);
+                  const topic = topicOf(entry);
+                  return (
+                    <tr key={entry.question.itemId} aria-label={label}>
+                      <td>
+                        {state === 'draft' ? <input type="checkbox" aria-label={`Tick: ${label}`} checked={ticked.has(entry.question.itemId)} disabled={sending} onChange={() => tick([entry.question.itemId], !ticked.has(entry.question.itemId))} /> : null}
+                      </td>
+                      <th scope="row">
+                        <QuestionLine stem={version?.stem} />
+                        {(state === 'changes_requested' || state === 'rejected') && comment !== undefined ? (
+                          <div role="note" aria-label="What the reviewer said" className="qb-muted">
+                            {reasonWords(comment.reasonCode) === null ? null : <p>{reasonWords(comment.reasonCode)}</p>}
+                            {comment.justification === undefined ? null : <p>{comment.justification}</p>}
+                          </div>
+                        ) : null}
+                      </th>
+                      <td>{stateWords(state)}</td>
+                      <td>{topic.path === '' ? '' : `${topic.exam}: ${topic.path}`}</td>
+                      <td>{version === undefined ? '' : DIFFICULTY_WORDS[version.difficultyEstimate]}</td>
+                      <td>{ago(version?.createdAt ?? '')}</td>
+                      <td>
+                        <div className="qb-inline">
+                          {state === 'changes_requested' ? (
+                            <button type="button" className="qb-button--main" aria-label={`Fix it: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
+                              Fix it
+                            </button>
+                          ) : null}
+                          {state === 'draft' || state === 'rejected' ? (
+                            <button type="button" aria-label={`Keep writing: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
+                              Keep writing
+                            </button>
+                          ) : null}
+                          {state === 'draft' ? (
+                            <button type="button" aria-label={`Delete: ${label}`} disabled={sending} onClick={() => setAsking(entry.question.itemId)}>
+                              Delete
+                            </button>
+                          ) : null}
+                          {state === 'changes_requested' || state === 'rejected' ? (
+                            <button type="button" aria-label={`Remove from my list: ${label}`} onClick={() => setAsking(entry.question.itemId)}>
+                              Remove from my list
+                            </button>
+                          ) : null}
+                          {state === 'in_review' ? (
+                            <button type="button" aria-label={`Take it back: ${label}`} onClick={() => takeBack(entry.question.itemId)}>
+                              Take it back
+                            </button>
+                          ) : null}
                         </div>
-                      ) : null}
-                    </th>
-                    <td>{stateWords(state)}</td>
-                    <td>{topic.path === '' ? '' : `${topic.exam}: ${topic.path}`}</td>
-                    <td>{version === undefined ? '' : DIFFICULTY_WORDS[version.difficultyEstimate]}</td>
-                    <td>{ago(version?.createdAt ?? '')}</td>
-                    <td>
-                      <div className="qb-inline">
-                        {state === 'changes_requested' ? (
-                          <button type="button" className="qb-button--main" aria-label={`Fix it: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
-                            Fix it
-                          </button>
-                        ) : null}
-                        {state === 'draft' || state === 'rejected' ? (
-                          <button type="button" aria-label={`Keep writing: ${label}`} onClick={() => onOpen(entry.question.itemId)}>
-                            Keep writing
-                          </button>
-                        ) : null}
-                        {state === 'draft' ? (
-                          <button type="button" aria-label={`Delete: ${label}`} disabled={sending} onClick={() => setAsking(entry.question.itemId)}>
-                            Delete
-                          </button>
-                        ) : null}
-                        {state === 'changes_requested' || state === 'rejected' ? (
-                          <button type="button" aria-label={`Remove from my list: ${label}`} onClick={() => setAsking(entry.question.itemId)}>
-                            Remove from my list
-                          </button>
-                        ) : null}
-                        {state === 'in_review' ? (
-                          <button type="button" aria-label={`Take it back: ${label}`} onClick={() => takeBack(entry.question.itemId)}>
-                            Take it back
-                          </button>
-                        ) : null}
-                      </div>
-                      {asking !== entry.question.itemId ? null : state === 'draft' ? (
-                        <Sure question="Delete this question? It cannot be brought back." yes="Delete it" no="Keep it" onYes={() => getRidOf(entry.question.itemId, 'delete')} onNo={() => setAsking(null)} />
-                      ) : (
-                        <Sure question="Remove this from your list? You will not see it here again." yes="Remove it" no="Keep it" onYes={() => getRidOf(entry.question.itemId, 'remove')} onNo={() => setAsking(null)} />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {asking !== entry.question.itemId ? null : state === 'draft' ? (
+                          <Sure question="Delete this question? It cannot be brought back." yes="Delete it" no="Keep it" onYes={() => getRidOf(entry.question.itemId, 'delete')} onNo={() => setAsking(null)} />
+                        ) : (
+                          <Sure question="Remove this from your list? You will not see it here again." yes="Remove it" no="Keep it" onYes={() => getRidOf(entry.question.itemId, 'remove')} onNo={() => setAsking(null)} />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
           {shown.length > PAGE_SIZE ? (
             <nav aria-label="Pages of questions" className="qb-inline">
               <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>

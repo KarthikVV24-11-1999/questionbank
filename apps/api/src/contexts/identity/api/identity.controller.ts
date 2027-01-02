@@ -150,6 +150,12 @@ export class IdentityController {
     await this.run(response, headers, this.handlers.acceptInvitation, { token: field(body, 'token'), newPassword: field(body, 'newPassword') }, 200, 'anonymous', { route: 'reset', action: 'reset', subject: null }, ip);
   }
 
+  /** Which account a link is for. It is limited as accepting one is. */
+  @Post('/v1/identity/invitations/show')
+  async showInvitation(@Body() body: unknown, @Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {
+    await this.run(response, headers, this.handlers.showInvitation, { token: field(body, 'token') }, 200, 'anonymous', { route: 'reset', action: 'invitation-show', subject: null }, ip);
+  }
+
   /** Admin only: who gave or removed what, and when. */
   @Get('/v1/identity/people/changes')
   async recentChanges(@Headers() headers: Record<string, string>, @Ip() ip: string, @Res() response: Response): Promise<void> {

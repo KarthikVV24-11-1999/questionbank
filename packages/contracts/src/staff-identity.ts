@@ -7,7 +7,7 @@ import { z } from 'zod';
 export const MeSchema = z.object({ userId: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional() });
 export type Me = z.infer<typeof MeSchema>;
 
-export const PersonSchema = z.object({ userId: z.string(), email: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional(), disabled: z.boolean(), invited: z.boolean(), confirmed: z.boolean(), lastSignedInAt: z.string().nullable() });
+export const PersonSchema = z.object({ userId: z.string(), email: z.string(), roles: z.array(z.string()), subjects: z.array(z.string()).optional(), disabled: z.boolean(), invited: z.boolean(), confirmed: z.boolean(), invitationExpiresAt: z.string().nullable().optional(), lastSignedInAt: z.string().nullable() });
 export type Person = z.infer<typeof PersonSchema>;
 export const PeopleSchema = z.object({ people: z.array(PersonSchema) });
 

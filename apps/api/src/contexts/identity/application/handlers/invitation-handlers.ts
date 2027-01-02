@@ -17,6 +17,7 @@ import { ASSIGNABLE_ROLES } from './role-handlers.js';
 export const INVITE_PERSON_POLICY = policy('InvitePerson', [ROLES.admin], true);
 export const SEND_INVITATION_AGAIN_POLICY = policy('SendInvitationAgain', [ROLES.admin], true);
 export const ACCEPT_INVITATION_POLICY = policy('AcceptInvitation', [ROLES.guest]);
+export const SHOW_INVITATION_POLICY = policy('ShowInvitation', [ROLES.guest]);
 
 export const INVITABLE_ROLES: readonly string[] = Object.freeze(ASSIGNABLE_ROLES.filter((role) => role !== ROLES.learner));
 
@@ -116,5 +117,21 @@ export class AcceptInvitationHandler {
       audit: (userId) => ({ principal: context.principal, action: 'InvitationAccepted', targetContext: 'identity', targetType: 'User', targetId: userId, correlationId: context.correlationId, occurredAt: now }),
     });
     return accepted === null ? err(TOKEN_INVALID) : ok({ email: accepted.email });
+  }
+}
+
+export class ShowInvitationHandler {
+  readonly name = 'ShowInvitation';
+  readonly policy = SHOW_INVITATION_POLICY;
+
+  constructor(private readonly deps: { readonly invitations: InvitationStore; readonly tokens: TokenFactory; readonly clock: Clock }) {}
+
+  /** Which account a link is for, to whoever holds the code sent to its address, so the page can say so before a password is chosen. Nothing is spent. */
+  async handle(command: { readonly token: unknown }, context: ApplicationContext): Promise<Result<{ readonly email: string }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    if (typeof command.token !== 'string' || command.token.length === 0 || command.token.length > 256) return err(TOKEN_INVALID);
+    const email = await this.deps.invitations.addressFor(this.deps.tokens.hashToken(command.token), this.deps.clock.now());
+    return email === null ? err(TOKEN_INVALID) : ok({ email });
   }
 }

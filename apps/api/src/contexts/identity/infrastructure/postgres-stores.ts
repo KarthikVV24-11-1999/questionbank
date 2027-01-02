@@ -113,6 +113,15 @@ export class PostgresInvitationStore implements InvitationStore {
     });
   }
 
+  async addressFor(tokenHash: Uint8Array, at: Date): Promise<string | null> {
+    const { rows } = await this.pool.query<{ email: string }>(
+      `SELECT u.email FROM identity.one_time_token t JOIN identity.app_user u ON u.user_id = t.user_id
+        WHERE t.token_hash = $1 AND t.purpose = 'invitation' AND t.used_at IS NULL AND t.superseded_at IS NULL AND t.expires_at > $2 AND u.disabled_at IS NULL`,
+      [Buffer.from(tokenHash), at],
+    );
+    return rows[0]?.email ?? null;
+  }
+
   async accept(change: { readonly tokenHash: Uint8Array; readonly credential: StoredCredential; readonly at: Date; readonly audit: AuditFor }): Promise<{ readonly userId: string; readonly email: string } | null> {
     return inTransaction(this.pool, async (client) => {
       const spent = await consumeOn(client, change.tokenHash, 'invitation', change.at);
@@ -351,10 +360,27 @@ export class PostgresAccountStore implements AccountStore {
     });
   }
 
-  async unconfirmed(before: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>> {
+  async claimReminders(createdBefore: Date, at: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>> {
+    // marked before anything is sent, so that two processes, or a message that fails, never send a second one
+    const { rows } = await this.pool.query<{ user_id: string; email: string }>(
+      `UPDATE identity.app_user SET unconfirmed_reminded_at = $3
+        WHERE user_id IN (SELECT user_id FROM identity.app_user
+                           WHERE email_verified_at IS NULL AND unconfirmed_reminded_at IS NULL AND disabled_at IS NULL AND created_at < $1 AND roles = ARRAY[$2]::text[]
+                           ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED)
+          AND unconfirmed_reminded_at IS NULL
+        RETURNING user_id, email`,
+      [createdBefore, ROLES.learner, at],
+    );
+    return rows.map((row) => ({ userId: row.user_id, email: row.email }));
+  }
+
+  async unconfirmed(createdBefore: Date, remindedBefore: Date): Promise<ReadonlyArray<{ readonly userId: string; readonly email: string }>> {
+    // a blocked account is not reminded, and goes by its age alone
     const { rows } = await this.pool.query<{ user_id: string; email_normalized: string }>(
-      `SELECT user_id, email_normalized FROM identity.app_user WHERE email_verified_at IS NULL AND created_at < $1 AND roles = ARRAY[$2]::text[] ORDER BY created_at LIMIT 500`,
-      [before, ROLES.learner],
+      `SELECT user_id, email_normalized FROM identity.app_user
+        WHERE email_verified_at IS NULL AND created_at < $1 AND (unconfirmed_reminded_at <= $3 OR disabled_at IS NOT NULL) AND roles = ARRAY[$2]::text[]
+        ORDER BY created_at LIMIT 500`,
+      [createdBefore, ROLES.learner, remindedBefore],
     );
     return rows.map((row) => ({ userId: row.user_id, email: row.email_normalized }));
   }
@@ -365,13 +391,14 @@ const FIRST_ADMIN_LOCK = 8_100_001;
 
 export class PostgresRoleStore implements RoleStore {
   async list(): Promise<readonly PersonRow[]> {
-    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null; email_verified_at: Date | null; invited: boolean; signed_in_at: Date | null }>(
+    const { rows } = await this.pool.query<{ user_id: string; email: string; roles: string[]; subjects: string[]; disabled_at: Date | null; email_verified_at: Date | null; invited: boolean; invitation_expires_at: Date | null; signed_in_at: Date | null }>(
       `SELECT u.user_id, u.email, u.roles, u.subjects, u.disabled_at, u.email_verified_at,
               NOT EXISTS (SELECT 1 FROM identity.credential c WHERE c.user_id = u.user_id) AS invited,
+              (SELECT t.expires_at FROM identity.one_time_token t WHERE t.user_id = u.user_id AND t.purpose = 'invitation' AND t.used_at IS NULL AND t.superseded_at IS NULL ORDER BY t.created_at DESC LIMIT 1) AS invitation_expires_at,
               (SELECT max(s.created_at) FROM identity.session s WHERE s.user_id = u.user_id AND s.rotated_from IS NULL) AS signed_in_at
          FROM identity.app_user u ORDER BY u.email_normalized`,
     );
-    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null, invited: row.invited, confirmed: row.email_verified_at !== null, lastSignedInAt: row.signed_in_at?.toISOString() ?? null }));
+    return rows.map((row) => ({ userId: row.user_id, email: row.email, roles: row.roles, subjects: row.subjects, disabled: row.disabled_at !== null, invited: row.invited, invitationExpiresAt: row.invitation_expires_at?.toISOString() ?? null, confirmed: row.email_verified_at !== null, lastSignedInAt: row.signed_in_at?.toISOString() ?? null }));
   }
 
   async recentChanges(limit: number): Promise<readonly AccountChange[]> {

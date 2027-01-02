@@ -205,12 +205,13 @@ describe('logging in', () => {
     expect(bodies[0]).toMatchObject({ reason: 'INVALID_CREDENTIALS', status: 401 });
   });
 
-  it('does not accept a disabled account, and says what it says to every other refusal', async () => {
+  it('does not accept a disabled account, and says it is blocked only to somebody who has its password', async () => {
     const address = await registered();
     await database.pool.query('UPDATE identity.app_user SET disabled_at = now() WHERE email_normalized = $1', [address]);
     const refused = await post('/login', { email: address, password: PASSWORD });
     expect(refused.status).toBe(401);
-    expect(refused.body).toMatchObject({ reason: 'INVALID_CREDENTIALS' });
+    expect(refused.body).toMatchObject({ reason: 'SIGN_IN_BLOCKED' });
+    expect((await post('/login', { email: address, password: `${PASSWORD} and more` })).body).toMatchObject({ reason: 'INVALID_CREDENTIALS' });
   });
 
   it('refuses a stub-signed token for the same person, whatever its claims', async () => {
@@ -824,7 +825,7 @@ describe('typing the password again (ADR-0067)', () => {
     const listed = await http().get('/v1/identity/people').set('Authorization', `Bearer ${boss.token}`);
     expect(listed.status).toBe(200);
     expect(listed.body.people.map((person: { email: string }) => person.email)).toContain(boss.other.email);
-    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['confirmed', 'disabled', 'email', 'invited', 'lastSignedInAt', 'roles', 'subjects', 'userId']);
+    expect(Object.keys(listed.body.people[0]).sort()).toEqual(['confirmed', 'disabled', 'email', 'invitationExpiresAt', 'invited', 'lastSignedInAt', 'roles', 'subjects', 'userId']);
     const learner = await loggedIn(boss.other.email);
     expect((await http().get('/v1/identity/people').set('Authorization', `Bearer ${learner.token}`)).status).toBe(403);
   });

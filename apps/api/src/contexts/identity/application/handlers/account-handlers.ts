@@ -2,7 +2,7 @@ import { ROLES } from '../../../../platform/auth/roles.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applicationError, authorize, policy, type ApplicationError, type AuthorizationPolicy } from '../authorization.js';
 import type { AccountOutcome, AccountStore, AddressHash, ApplicationContext, AuditRecord, Clock, CredentialStore, IdentifierFactory, MailPort, OneTimeTokenStore, PasswordHasher, TokenFactory, UserStore, UserWithCredential } from '../ports.js';
-import { issueAndMail, type MailFailureReport } from './credential-handlers.js';
+import { issueAndMail, sendQuietly, type MailFailureReport } from './credential-handlers.js';
 
 /**
  * What an administrator does to a whole account, and what a student does to their own.
@@ -20,6 +20,9 @@ export const REMOVE_UNCONFIRMED_POLICY = policy('RemoveUnconfirmedAccounts', [RO
 
 /** How long an address may stay unconfirmed before the account is removed. */
 export const UNCONFIRMED_FOR_MS = 7 * 24 * 3_600_000;
+/** When the one reminder goes, and so how long the person has from it: two days, however late it was sent. */
+export const REMIND_AFTER_MS = 5 * 24 * 3_600_000;
+export const NOTICE_MS = UNCONFIRMED_FOR_MS - REMIND_AFTER_MS;
 
 const NOT_FOUND = applicationError('NotFound', 'USER_NOT_FOUND', 'There is no such account.');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -192,10 +195,52 @@ export class RemoveUnconfirmedAccountsHandler {
     if (!permitted.ok) return err(permitted.error);
     const now = this.deps.clock.now();
     let removed = 0;
-    for (const account of await this.deps.accounts.unconfirmed(new Date(now.getTime() - UNCONFIRMED_FOR_MS))) {
+    for (const account of await this.deps.accounts.unconfirmed(new Date(now.getTime() - UNCONFIRMED_FOR_MS), new Date(now.getTime() - NOTICE_MS))) {
       const outcome = await this.deps.accounts.erase({ actorId: null, userId: account.userId, audit: record(context, 'UnconfirmedAccountRemoved', account.userId, now, this.deps.addressHash(account.email)) });
       if (outcome === 'done') removed += 1;
     }
     return ok({ removed });
+  }
+}
+
+export class RemindUnconfirmedAccountsHandler {
+  readonly name = 'RemindUnconfirmedAccounts';
+  readonly policy = REMOVE_UNCONFIRMED_POLICY;
+
+  constructor(
+    private readonly deps: {
+      readonly accounts: AccountStore;
+      readonly clock: Clock;
+      readonly oneTime: OneTimeTokenStore;
+      readonly tokens: TokenFactory;
+      readonly identifiers: IdentifierFactory;
+      readonly mail: MailPort;
+      readonly mailFailed?: MailFailureReport;
+      readonly publicUrl?: string | undefined;
+    },
+  ) {}
+
+  /** One message to each student who has not confirmed their address, before their account goes, with a fresh link that works until then. */
+  async handle(_command: Record<string, never>, context: ApplicationContext): Promise<Result<{ readonly reminded: number }, ApplicationError>> {
+    const permitted = authorize(this.policy, context);
+    if (!permitted.ok) return err(permitted.error);
+    const now = this.deps.clock.now();
+    const due = await this.deps.accounts.claimReminders(new Date(now.getTime() - REMIND_AFTER_MS), now);
+    for (const { userId, email } of due) {
+      const token = this.deps.tokens.newToken();
+      await this.deps.oneTime.issue({ tokenId: this.deps.identifiers.next(), userId, purpose: 'email_verification', tokenHash: this.deps.tokens.hashToken(token), createdAt: now, expiresAt: new Date(now.getTime() + NOTICE_MS) });
+      const link = this.deps.publicUrl === undefined ? '' : ` Or open ${this.deps.publicUrl}/#verify=${token}`;
+      await sendQuietly(
+        this.deps.mail,
+        {
+          to: email,
+          purpose: 'email_verification',
+          subject: 'Confirm your email address, or your account will be removed',
+          body: `Your account and the practice in it will be removed in 2 days unless you confirm your email address. Your confirmation code is ${token}. It works once, for 2 days.${link}`,
+        },
+        { report: this.deps.mailFailed, correlationId: context.correlationId },
+      );
+    }
+    return ok({ reminded: due.length });
   }
 }

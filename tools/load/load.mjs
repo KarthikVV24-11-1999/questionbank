@@ -25,7 +25,7 @@
 // printed with its result: the number of requests it made, and so the size of a per-request leak it could have seen.
 import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { BETA, BLOCKED, MIN_SAMPLES, SOAK, breachLines, combineRuns, derive, judge, operationsIn, relayGap, seeableLeakBytes, soakVerdict, stampedeVerdict, summarise, worthRepeating } from './model.mjs';
+import { BETA, BLOCKED, MIN_SAMPLES, SOAK, breachLines, combineRuns, judgeSoak, derive, judge, operationsIn, relayGap, seeableLeakBytes, soakVerdict, stampedeVerdict, summarise, worthRepeating } from './model.mjs';
 
 const BASE = (process.env.STACK_URL ?? 'http://localhost:8080').replace(/\/$/u, '');
 const METRICS = process.env.METRICS_URL ?? 'http://127.0.0.1:3000/metrics';
@@ -266,29 +266,32 @@ async function stampede() {
 
 async function main() {
   if (MODE === 'soak') {
-    const series = [];
-    const outcome = await runLoad(SECONDS, async (t) => {
-      try {
-        series.push({ t, ...(await scrape()) });
-      } catch {
-        // a scrape that fails is a gap in the series, and a series with gaps fails its own sample count
-      }
-    });
-    await outcome.ticker;
-    const results = Object.fromEntries(Object.entries(outcome.samples).map(([name, list]) => [name, summarise(list)]));
-    const verdict = report(results);
-    log(`\nSOAK: ${SECONDS} s of the profile, ${outcome.requestsMade} measured requests (and the setup's, and the polling for results), ${series.length} samples of /metrics`);
-    const leak = seeableLeakBytes(series, outcome.requestsMade);
-    log(`  arithmetic: the run made ${outcome.requestsMade} measured requests (and the setup's, and the polling for results, which are more). The RSS threshold is a rise of ${Math.round((SOAK.rssGrowth - 1) * 100)}% over the second quarter's median, so a leak is seen only if it is more than about ${Math.round(leak / 1024)} KiB for every measured request. A smaller leak passes, and so does one that needs a day, a restart or a different request mix to show.`);
-    await sleep(SOAK.drainedBySeconds * 1000);
-    const tail = await scrape();
-    const soak = soakVerdict(series, { depth: tail.depth });
-    for (const check of soak.checks) log(`  ${check.ok ? 'ok  ' : 'FAIL'} ${check.what}: ${check.detail}`);
-    for (const check of soak.checks.filter((c) => !c.ok)) log(`BREACH soak: ${check.what}: ${check.detail}`);
-    const gap = relayGap(series);
-    log(`  reported, not judged: the longest wait between relay drains was ${Math.round(gap.gapSeconds * 10) / 10} s, with the oldest unrelayed message ${Math.round(gap.oldestThenSeconds * 10) / 10} s old at that sample`);
-    log(`  refusals counted by the API over the run: ${tail.refusals.length === 0 ? 'none' : tail.refusals.join(', ')}`);
-    process.exit(soak.failed || verdict.failed ? 1 : 0);
+    const play = async () => {
+      const series = [];
+      const outcome = await runLoad(SECONDS, async (t) => {
+        try {
+          series.push({ t, ...(await scrape()) });
+        } catch {
+          // a scrape that fails is a gap in the series, and a series with gaps fails its own sample count
+        }
+      });
+      await outcome.ticker;
+      log(`\nSOAK: ${SECONDS} s of the profile, ${outcome.requestsMade} measured requests (and the setup's, and the polling for results), ${series.length} samples of /metrics`);
+      const leak = seeableLeakBytes(series, outcome.requestsMade);
+      log(`  arithmetic: the run made ${outcome.requestsMade} measured requests (and the setup's, and the polling for results, which are more). The RSS threshold is a rise of ${Math.round((SOAK.rssGrowth - 1) * 100)}% over the second quarter's median, so a leak is seen only if it is more than about ${Math.round(leak / 1024)} KiB for every measured request. A smaller leak passes, and so does one that needs a day, a restart or a different request mix to show.`);
+      await sleep(SOAK.drainedBySeconds * 1000);
+      const tail = await scrape();
+      const drift = soakVerdict(series, { depth: tail.depth });
+      for (const check of drift.checks) log(`  ${check.ok ? 'ok  ' : 'FAIL'} ${check.what}: ${check.detail}`);
+      for (const check of drift.checks.filter((c) => !c.ok)) log(`BREACH soak: ${check.what}: ${check.detail}`);
+      const gap = relayGap(series);
+      log(`  reported, not judged: the longest wait between relay drains was ${Math.round(gap.gapSeconds * 10) / 10} s, with the oldest unrelayed message ${Math.round(gap.oldestThenSeconds * 10) / 10} s old at that sample`);
+      log(`  refusals counted by the API over the run: ${tail.refusals.length === 0 ? 'none' : tail.refusals.join(', ')}`);
+      return { results: Object.fromEntries(Object.entries(outcome.samples).map(([name, list]) => [name, summarise(list)])), drift };
+    };
+    const soak = await judgeSoak(play, report);
+    if (soak.plays > 1) log('\nA 95th percentile was over its budget, so the soak was played three times and the last table is the median of the three (model.mjs judgeSoak).');
+    process.exit(soak.failed ? 1 : 0);
   }
   const once = async () => Object.fromEntries(Object.entries((await runLoad(SECONDS)).samples).map(([name, list]) => [name, summarise(list)]));
   const runs = [await once()];

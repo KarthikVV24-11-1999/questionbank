@@ -1,5 +1,6 @@
 import { seedPerson } from '../../testing/identity-people.js';
 import { randomUUID } from 'node:crypto';
+import { Agent } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import type { Pool } from 'pg';
 import request from 'supertest';
@@ -133,11 +134,14 @@ async function compose(options: { config?: Partial<AppConfig>; hasher?: Password
   open.push(app);
   const http = () => request(app.getHttpServer());
   const post = (path: string, body: object, source = '198.51.100.1', token?: string) => {
-    const call = http().post(`/v1/identity${path}`).set('X-Forwarded-For', source);
+    const call = http().post(`/v1/identity${path}`).set('X-Forwarded-For', source).agent(connections);
     return (token === undefined ? call : call.set('Authorization', `Bearer ${token}`)).send(body);
   };
   return { app, http, mail, lines, hits, reads: counted.reads, post, records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
 }
+
+/** A burst is every request asked for at once, over at most this many connections: macOS holds only 128 waiting to be accepted and resets the rest before the application sees them. */
+const connections = new Agent({ keepAlive: true, maxSockets: 100 });
 
 async function person(hasher: PasswordHasher, address = `person-${randomUUID().slice(0, 8)}@example.com`, credential?: StoredCredential): Promise<{ email: string; userId: string }> {
   const userId = randomUUID();

@@ -19,6 +19,8 @@ export interface StaffApi {
   /** Makes an account for a member of staff and sends them a link. `sent` is false when the account was made and the message did not go. */
   invite(email: string, roles: readonly string[], subjects: readonly string[]): Promise<{ readonly sent: boolean }>;
   inviteAgain(userId: string): Promise<{ readonly sent: boolean }>;
+  /** The address an invitation's link is for. */
+  invitation(code: string): Promise<{ readonly email: string }>;
   /** Chooses the first password with the code an invitation carried, and answers with the address it was for. */
   acceptInvitation(code: string, newPassword: string): Promise<{ readonly email: string }>;
   people(): Promise<readonly Person[]>;
@@ -59,6 +61,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   ACCOUNT_EXISTS: 'That address already has an account. Change their roles on their row instead.',
   INVITATION_TAKEN: 'That person has already chosen a password.',
   ACCOUNT_BLOCKED: 'That account is blocked.',
+  SIGN_IN_BLOCKED: 'Your account is blocked. Ask an administrator.',
   OWN_ACCOUNT: 'Another administrator does that to your account.',
   EMAIL_DOES_NOT_MATCH: 'That is not the address of this account.',
   INVITATION_OPEN: 'That person has not chosen a password yet. Send the invitation again instead.',
@@ -91,6 +94,7 @@ export function createStaffApi(client: ApiClient): StaffApi {
     deletePerson: (userId, email) => done('delete', { userId, email }),
     invite: (email, roles, subjects) => invitations('', { email, roles, subjects }, InvitedSchema),
     inviteAgain: (userId) => invitations('/again', { userId }, InvitedSchema),
+    invitation: (token) => invitations('/show', { token }, AcceptedSchema),
     acceptInvitation: (token, newPassword) => invitations('/accept', { token, newPassword }, AcceptedSchema),
     async me() {
       try {

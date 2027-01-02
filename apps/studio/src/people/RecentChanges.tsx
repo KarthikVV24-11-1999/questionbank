@@ -36,6 +36,8 @@ function sentence(change: AccountChange): string {
   }
 }
 
+export const day = (at: string): string => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
 export const when = (at: string): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** Who gave or removed what, and when, from the record that is kept of every change. */

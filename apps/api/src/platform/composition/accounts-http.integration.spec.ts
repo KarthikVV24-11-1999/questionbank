@@ -116,6 +116,9 @@ describe('what is done to a whole account', () => {
     const auth = await asBoss();
     expect((await post('/people/block', { userId: person.userId }, auth)).status).toBe(200);
     expect((await me(theirs)).status).toBe(401);
+    // told only to somebody who has the password; a guess is answered as it always was
+    expect((await signIn(person.email)).body).toMatchObject({ reason: 'SIGN_IN_BLOCKED', detail: 'This account is blocked. Ask an administrator.' });
+    expect((await post('/login', { email: person.email, password: 'not the password at all' })).body.reason).toBe('INVALID_CREDENTIALS');
     expect((await signIn(person.email)).status).toBe(401);
     expect((await post('/password/reset', { token: link, newPassword: PASSWORD })).status).toBe(400);
     expect((await post('/people/password-reset', { userId: person.userId }, auth)).body.reason).toBe('ACCOUNT_BLOCKED');
@@ -212,21 +215,56 @@ describe('what is done to a whole account', () => {
     expect(await rowsNaming(both.userId)).toContain('identity.app_user');
   });
 
-  it('removes an account never confirmed after seven days, and no other', async () => {
-    const job = unconfirmedAccountsJob({ pool: database.pool, clock: { now: clock }, identifiers: uuidFactory, audit: new PostgresAuditRecorder(database.pool), auditAddressKey: COMPOSED_CONFIG.auditAddressKey });
+  const housekeeping = () => unconfirmedAccountsJob({ pool: database.pool, clock: { now: clock }, identifiers: uuidFactory, audit: new PostgresAuditRecorder(database.pool), auditAddressKey: COMPOSED_CONFIG.auditAddressKey, mail, publicUrl: 'https://learn.example' });
+  const reminders = (to: string) => mail.sent.filter((message) => message.to === to && /will be removed/u.test(message.subject));
+
+  it('tells a student once, about the fifth day, that an unconfirmed account will be removed, and removes it on the seventh', async () => {
+    const job = housekeeping();
     const spam = await signUp('spam', false);
+    const late = await signUp('late', false);
     const real = await signUp('real');
     const waiting = await invited('not-yet', ['author'], await asBoss());
+    ahead = 5 * DAY - 60_000;
+    await job.run();
+    expect(reminders(spam.email)).toHaveLength(0);
+    ahead = 5 * DAY + 60_000;
+    await job.run();
+    await job.run();
+    expect(reminders(spam.email)).toHaveLength(1);
+    expect(reminders(spam.email)[0]!.body).toMatch(/removed in 2 days[\s\S]*https:\/\/learn\.example\/#verify=/u);
+    expect(reminders(real.email)).toHaveLength(0);
+    expect(reminders(waiting.email)).toHaveLength(0);
+    // the link in the reminder is what keeps the account
+    expect((await post('/email/verify', { token: codeIn(late.email) })).status).toBe(200);
     ahead = 7 * DAY - 60_000;
     await job.run();
     expect(await rowsNaming(spam.userId)).toContain('identity.app_user');
-    ahead = 7 * DAY + 60_000;
+    ahead = 7 * DAY + 120_000;
     await job.run();
     expect(await rowsNaming(spam.userId)).toEqual([]);
-    expect(await rowsNaming(real.userId)).toContain('identity.app_user');
-    expect(await rowsNaming(waiting.userId)).toContain('identity.app_user');
+    for (const kept of [late, real, waiting]) expect(await rowsNaming(kept.userId)).toContain('identity.app_user');
     const removed = await database.pool.query<{ principal_kind: string; justification: string }>(`SELECT principal_kind, justification FROM platform.audit_record WHERE action = 'UnconfirmedAccountRemoved' AND target_id = $1`, [spam.userId]);
     expect(removed.rows).toEqual([{ principal_kind: 'system', justification: expect.stringMatching(/^address:[0-9a-f]{64}$/u) }]);
+    ahead = 0;
+  });
+
+  it('gives two days from the reminder to an account that was old before it could be sent, and removes a blocked one by its age', async () => {
+    const job = housekeeping();
+    const overdue = await signUp('overdue', false);
+    const blocked = await signUp('blocked-unconfirmed', false);
+    await database.pool.query('UPDATE identity.app_user SET disabled_at = now() WHERE user_id = $1', [blocked.userId]);
+    ahead = 20 * DAY;
+    await job.run();
+    expect(reminders(overdue.email)).toHaveLength(1);
+    expect(reminders(blocked.email)).toHaveLength(0);
+    expect(await rowsNaming(blocked.userId)).toEqual([]);
+    expect(await rowsNaming(overdue.userId)).toContain('identity.app_user');
+    ahead = 22 * DAY - 60_000;
+    await job.run();
+    expect(await rowsNaming(overdue.userId)).toContain('identity.app_user');
+    ahead = 22 * DAY + 60_000;
+    await job.run();
+    expect(await rowsNaming(overdue.userId)).toEqual([]);
     ahead = 0;
   });
 });

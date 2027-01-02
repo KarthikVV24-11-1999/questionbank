@@ -156,7 +156,7 @@ printf '%s' someone@example.org | openssl dgst -sha256 -hmac "$AUDIT_ADDRESS_KEY
 $COMPOSE exec postgres psql -U postgres -d questionbank -c "select occurred_at, action, target_id from platform.audit_record where justification = 'address:<the hex above>' order by occurred_at"
 ```
 
-Accounts whose address is never confirmed are removed after 7 days, except those an administrator added.
+A student who has not confirmed their address is sent one reminder after 5 days, and the account is removed 2 days after that (7 days in all). Accounts an administrator added are not.
 
 ## 5. The nightly backup, and how to restore
 

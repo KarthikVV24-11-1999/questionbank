@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const log = join(mkdtempSync(join(tmpdir(), 'qb-events-')), 'events.ndjson');
+// QB_EVENT_LOG_OUT names where to keep the log, for a caller that replays it again (`pnpm verify`)
+const log = process.env.QB_EVENT_LOG_OUT ?? join(mkdtempSync(join(tmpdir(), 'qb-events-')), 'events.ndjson');
 writeFileSync(log, '');
 // the suites find the log through this marker, not the environment (see `event-log.ts`)
 const marker = join(tmpdir(), 'qb-event-log.path');

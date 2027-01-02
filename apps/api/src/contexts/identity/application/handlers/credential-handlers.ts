@@ -43,6 +43,8 @@ export const CHANGE_PASSWORD_POLICY = policy('ChangePassword', [ROLES.learner, R
 /** What a failed login says, whatever failed. */
 export const INVALID_CREDENTIALS = applicationError('Authentication', 'INVALID_CREDENTIALS', 'The email or password is not right.');
 /** What a recovery or verification token that does not hold says, whether it was never issued, is used, was replaced or has expired. */
+/** Said only to somebody who gave the right password, so it tells nothing to anybody who does not hold it. */
+export const SIGN_IN_BLOCKED = applicationError('Authentication', 'SIGN_IN_BLOCKED', 'This account is blocked. Ask an administrator.');
 export const TOKEN_INVALID = applicationError('Validation', 'TOKEN_INVALID', 'That link is not valid any longer.');
 
 const DEFAULT_ROLES: readonly string[] = [ROLES.learner];
@@ -124,10 +126,11 @@ export class LoginHandler {
     const email = normalizeEmail(command.email);
     const found = email.ok ? await this.deps.users.findByEmail(email.value) : null;
 
-    const real = found !== null && found.credential !== null && found.user.disabledAt === null;
+    const real = found !== null && found.credential !== null;
     const stored = real ? found.credential! : await this.decoy();
     const matched = await this.deps.hasher.verify(password, stored);
     if (!real || !matched) return err(INVALID_CREDENTIALS);
+    if (found.user.disabledAt !== null) return err(SIGN_IN_BLOCKED);
 
     const { user } = found;
     const now = this.deps.clock.now();

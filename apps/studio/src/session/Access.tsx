@@ -236,6 +236,15 @@ function Welcome({ api, code, onDone, onBack }: { readonly api: StaffApi; readon
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // whose account the link is for; a link that no longer holds is said before a password is typed for it
+  const [account, setAccount] = useState<string | null>(null);
+  const [dead, setDead] = useState<string | null>(null);
+  useEffect(() => {
+    api.invitation(code).then(
+      ({ email }) => setAccount(email),
+      (error: unknown) => setDead(error instanceof Error ? error.message : 'This link could not be opened.'),
+    );
+  }, [api, code]);
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -255,15 +264,25 @@ function Welcome({ api, code, onDone, onBack }: { readonly api: StaffApi; readon
   return (
     <main className="qb-studio-access">
       <h1>Welcome to the Studio</h1>
-      <p>Choose a password. You will sign in with it and your email address.</p>
-      <form onSubmit={submit}>
-        <label htmlFor={passwordId}>Password, at least 12 characters</label>
-        <input id={passwordId} type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
-        {problem === null ? null : <p role="alert">{problem}</p>}
-        <button type="submit" className="qb-button--main" disabled={busy}>
-          Set my password
-        </button>
-      </form>
+      {dead !== null ? (
+        <p role="alert">{dead}</p>
+      ) : account === null ? (
+        <p role="status">Opening your invitation…</p>
+      ) : (
+        <>
+          <p>
+            You are setting up <strong>{account}</strong>. Choose a password. You will sign in with it and that address.
+          </p>
+          <form onSubmit={submit}>
+            <label htmlFor={passwordId}>Password, at least 12 characters</label>
+            <input id={passwordId} type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
+            {problem === null ? null : <p role="alert">{problem}</p>}
+            <button type="submit" className="qb-button--main" disabled={busy}>
+              Set my password
+            </button>
+          </form>
+        </>
+      )}
       <button type="button" className="qb-button--quiet" onClick={onBack}>
         Back to sign in
       </button>

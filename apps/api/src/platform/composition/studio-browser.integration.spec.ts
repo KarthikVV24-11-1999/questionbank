@@ -664,7 +664,7 @@ describe('the whole path of a question, in a browser, through both apps as they 
     await theirs.page.getByLabel('Email', { exact: true }).fill(teacher);
     await theirs.page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await theirs.page.getByRole('button', { name: 'Sign in' }).click();
-    await theirs.page.getByRole('alert').getByText('That email and password do not match.').waitFor();
+    await theirs.page.getByRole('alert').getByText('Your account is blocked. Ask an administrator.').waitFor();
 
     // ---- unblocked, they are in again; deleted, they are gone and what they wrote stays ----
     await more(`Unblock ${teacher}`);

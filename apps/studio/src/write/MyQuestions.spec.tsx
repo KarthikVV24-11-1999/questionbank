@@ -118,6 +118,8 @@ describe('the list of a teacher\'s own questions', () => {
       await user.selectOptions(screen.getByLabelText('Which questions'), 'none');
       expect(screen.queryAllByRole('rowheader')).toEqual([]);
       expect(screen.getByRole('status')).toHaveTextContent('0 questions');
+      // a choice that leaves nothing shows no headings over nothing
+      expect(screen.queryByRole('table')).toBeNull();
     });
 
     it('opens on the upload it is asked to', async () => {
@@ -245,6 +247,9 @@ describe('questions not yet finished', () => {
     const list = await screen.findByRole('region', { name: 'Not finished' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByText('You have not written a question yet.')).toBeNull();
+    // the change is to a question this list does not have, so there are no rows, and no headings over none
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('0 questions')).toBeNull();
     await user.click(within(list).getByRole('button', { name: 'Keep writing: Half a question' }));
     expect(onOpenUnfinished).toHaveBeenCalledWith('h-1');
     await user.click(within(list).getByRole('button', { name: 'Delete: Half a question' }));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readMetrics } from './load.mjs';
-import { BETA, BLOCKED, BUDGETS, MIN_SAMPLES, SOAK, breachLines, combineRuns, worthRepeating, seeableLeakBytes, TARGETS, derive, judge, median, operationsIn, percentile, relayGap, soakVerdict, stampedeVerdict, summarise } from './model.mjs';
+import { BETA, BLOCKED, BUDGETS, MIN_SAMPLES, SOAK, breachLines, combineRuns, judgeSoak, worthRepeating, seeableLeakBytes, TARGETS, derive, judge, median, operationsIn, percentile, relayGap, soakVerdict, stampedeVerdict, summarise } from './model.mjs';
 
 const ok = (ms) => ({ status: 200, ms });
 const stream = (name, ms, count = 120) => [name, summarise(Array.from({ length: count }, () => ok(ms)))];
@@ -305,6 +305,27 @@ describe('a slow minute on the runner: three runs and the middle one', () => {
     assert.equal(worthRepeating(judge(run(over))), true);
     assert.equal(worthRepeating(judge(run(over, { ok: 199, failures: { 500: 1 } }))), false);
     assert.equal(worthRepeating(judge(run(fine))), false);
+  });
+
+  it('plays a soak twice more when only a 95th percentile is over, judges the median, and never repeats a drift away', async () => {
+    const drifted = { failed: true };
+    const steady = { failed: false };
+    const soak = async (...plays) => {
+      const queue = [...plays];
+      return judgeSoak(async () => queue.shift() ?? assert.fail('played more often than expected'));
+    };
+    const play = (ms, drift = steady, more = {}) => ({ results: run(ms, more), drift });
+
+    assert.deepEqual([(await soak(play(fine))).plays, (await soak(play(fine))).failed], [1, false]);
+    const once = await soak(play(over), play(fine), play(fine));
+    assert.deepEqual([once.plays, once.failed], [3, false]);
+    const twice = await soak(play(over), play(over), play(fine));
+    assert.deepEqual([twice.plays, twice.failed], [3, true]);
+    assert.equal((await soak(play(over, drifted))).plays, 1);
+    assert.equal((await soak(play(over, drifted))).failed, true);
+    assert.equal((await soak(play(over), play(fine, drifted), play(fine))).failed, true);
+    const errors = await soak(play(over, steady, { ok: 199, failures: { 500: 1 } }));
+    assert.deepEqual([errors.plays, errors.failed], [1, true]);
   });
 
   it('does not gate a stream because three runs of too few samples add up to enough', () => {

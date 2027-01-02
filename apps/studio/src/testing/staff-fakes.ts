@@ -50,6 +50,7 @@ export function memoryStaff(options: { me?: Me | null; people?: readonly Person[
       if (!state.steppedUp) throw new PasswordNeeded();
       return { sent: options.mailDown !== true };
     },
+    invitation: async (code) => (calls.push(`invitation ${code}`), { email: 'new@school.test' }),
     acceptInvitation: async (code, password) => {
       calls.push(`acceptInvitation ${code} ${password}`);
       return { email: 'new@school.test' };

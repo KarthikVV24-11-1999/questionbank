@@ -164,6 +164,21 @@ export function combineRuns(runs) {
 /** Whether two more runs could change the verdict: only a percentile over its budget is a matter of how fast the machine was that minute. */
 export const worthRepeating = (verdict) => verdict.rows.some((row) => row.fails) && verdict.rows.every((row) => !row.fails || row.breaches.every((breach) => breach.startsWith('p95 ')));
 
+/**
+ * A soak is judged the way the load test is: a play whose only breaches are 95th percentiles is followed by two more, and each stream is judged on the median of the three. `play` runs the profile once and
+ * answers `{ results, drift }`, the summaries by stream and `soakVerdict` of that play's samples; `judged` turns summaries into a verdict. The drift checks are never repeated away: a play that drifted ends
+ * the run there, and a drift in either later play fails it.
+ */
+export async function judgeSoak(play, judged = judge) {
+  const plays = [await play()];
+  let verdict = judged(plays[0].results);
+  if (!plays[0].drift.failed && worthRepeating(verdict)) {
+    plays.push(await play(), await play());
+    verdict = judged(combineRuns(plays.map((each) => each.results)));
+  }
+  return { plays: plays.length, verdict, failed: verdict.failed || plays.some((each) => each.drift.failed) };
+}
+
 /** One line for each stream that failed, said before anything else is, so that it is the part of a long log that survives being cut. */
 export const breachLines = (verdict) => verdict.rows.filter((row) => row.fails).map((row) => `BREACH ${row.name} (${row.target.what}): ${row.breaches.join('; ')}; samples ${row.result?.ok ?? 0}/${row.result?.count ?? 0}, p50 ${Math.round(row.result?.p50 ?? Number.NaN)} ms, p99 ${Math.round(row.result?.p99 ?? Number.NaN)} ms, max ${Math.round(row.result?.max ?? Number.NaN)} ms`);
 
